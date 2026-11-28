@@ -4,6 +4,8 @@
 
 use crate::render::Image;
 use objc2_core_foundation::{CFData, CFRetained, CGFloat, CGPoint, CGRect, CGSize};
+use std::ffi::c_void;
+use std::ptr::NonNull;
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGContext, CGDataProvider, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGInterpolationQuality, kCGColorSpaceSRGB,
 };
@@ -12,17 +14,42 @@ use objc2_core_graphics::{
 const BGRA: u32 = CGImageByteOrderInfo::Order32Little.0 | CGImageAlphaInfo::PremultipliedFirst.0;
 
 fn srgb() -> Option<CFRetained<CGColorSpace>> {
-    CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))
+    thread_local! {
+        /// Guardado por thread: criar o espaço a cada quadro custa, e ele não muda.
+        static SRGB: std::cell::OnceCell<Option<CFRetained<CGColorSpace>>> = const { std::cell::OnceCell::new() };
+    }
+    SRGB.with(|s| s.get_or_init(|| CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))).clone())
 }
 
-/// Copia um quadro para um `CGImage` (o conteúdo da camada da janela).
-pub fn to_cgimage(px: &[u32], w: usize, h: usize) -> Option<CFRetained<CGImage>> {
-    if w == 0 || h == 0 {
+/// Solta os pixels de um quadro quando o CoreGraphics não precisa mais deles.
+///
+/// # Safety
+/// `info` é o `Box<Vec<u32>>` que `to_cgimage` entregou ao `CGDataProvider`.
+unsafe extern "C-unwind" fn free_px(info: *mut c_void, _data: NonNull<c_void>, _size: usize) {
+    drop(unsafe { Box::from_raw(info.cast::<Vec<u32>>()) });
+}
+
+/// Um quadro vira um `CGImage` (o conteúdo da camada da janela). Os pixels são
+/// entregues ao CoreGraphics, sem `CFData` e sem outra cópia: ele chama o
+/// `free_px` quando termina. Falta pixel (`px` menor que `w`×`h`): `None`.
+pub fn to_cgimage(px: Vec<u32>, w: usize, h: usize) -> Option<CFRetained<CGImage>> {
+    let n = w.checked_mul(h)?;
+    if n == 0 || px.len() < n {
         return None;
     }
-    let bytes = unsafe { std::slice::from_raw_parts(px.as_ptr().cast::<u8>(), w * h * 4) };
-    let data = CFData::from_bytes(bytes);
-    let provider = CGDataProvider::with_cf_data(Some(&data))?;
+    // `n * 4` cabe: o `Vec` já tem esses bytes.
+    let size = n * 4;
+    let px = Box::new(px);
+    let data = px.as_ptr();
+    let info = Box::into_raw(px);
+    let provider = match unsafe { CGDataProvider::with_data(info.cast(), data.cast(), size, Some(free_px)) } {
+        Some(p) => p,
+        None => {
+            // Sem provider, ninguém chama o `free_px`.
+            drop(unsafe { Box::from_raw(info) });
+            return None;
+        }
+    };
     let space = srgb()?;
     unsafe { CGImage::new(w, h, 8, 32, w * 4, Some(&space), CGBitmapInfo(BGRA), Some(&provider), std::ptr::null(), false, CGColorRenderingIntent::RenderingIntentDefault) }
 }
@@ -90,6 +117,12 @@ pub fn decode_square(bytes: &[u8], size: usize) -> Option<Image> {
 }
 
 fn decode_with_nsimage(bytes: &[u8], size: usize) -> Option<Image> {
+    // Numa thread sem pool, o NSImage e os temporários ficariam na memória
+    // para sempre (V8).
+    objc2::rc::autoreleasepool(|_| decode_in_pool(bytes, size))
+}
+
+fn decode_in_pool(bytes: &[u8], size: usize) -> Option<Image> {
     use objc2::AllocAnyThread;
     use objc2_app_kit::NSImage;
     use objc2_foundation::{NSData, NSRect};
@@ -148,7 +181,7 @@ mod tests {
 
     fn cg(w: usize, h: usize, f: impl Fn(usize, usize) -> u32) -> CFRetained<CGImage> {
         let px: Vec<u32> = (0..w * h).map(|i| f(i % w, i / w)).collect();
-        to_cgimage(&px, w, h).expect("CGImage")
+        to_cgimage(px, w, h).expect("CGImage")
     }
 
     fn rgb(p: u32) -> [i32; 3] {

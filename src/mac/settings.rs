@@ -716,7 +716,7 @@ fn render_previews(s: &mut Settings, cfg: &Config) {
             Preview::Osd => osd_preview(&mut s.tr, cfg, &colors, pw, ph),
             Preview::None => continue,
         };
-        if let Some(cg) = gfx::to_cgimage(&px, pw, ph) {
+        if let Some(cg) = gfx::to_cgimage(px, pw, ph) {
             let img = NSImage::initWithCGImage_size(NSImage::alloc(), &cg, CGSize::new(pw as f64 / 2.0, ph as f64 / 2.0));
             iv.setImage(Some(&img));
         }

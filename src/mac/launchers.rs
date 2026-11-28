@@ -90,14 +90,18 @@ pub fn spawn(shared: Arc<Shared>, changed: fn()) {
         super::system::background_thread();
         let mut last: Vec<String> = Vec::new();
         while shared.is_running() {
-            let found = scan();
-            let ids: Vec<String> = found.iter().map(|l| l.id.clone()).collect();
-            if ids != last {
-                log::info(&format!("atalhos: {}", found.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(", ")));
-                last = ids;
-                *shared.launchers.lock().unwrap() = Arc::new(found);
-                changed();
-            }
+            // Um pool por volta: a thread não tem outro, e o `scan` cria objetos
+            // do Cocoa a cada vez (V8).
+            objc2::rc::autoreleasepool(|_| {
+                let found = scan();
+                let ids: Vec<String> = found.iter().map(|l| l.id.clone()).collect();
+                if ids != last {
+                    log::info(&format!("atalhos: {}", found.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(", ")));
+                    last = ids;
+                    *shared.launchers.lock().unwrap() = Arc::new(found);
+                    changed();
+                }
+            });
             // Dorme em passos curtos para sair logo quando o app fecha.
             let mut slept = Duration::ZERO;
             while slept < RESCAN && shared.is_running() {

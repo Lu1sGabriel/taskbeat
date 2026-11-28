@@ -889,7 +889,7 @@ impl Overlay {
             };
             view::draw(&mut cv, &mut self.tr, &geo, &v);
         }
-        let Some(img) = gfx::to_cgimage(&self.buf, w, h) else { return };
+        let Some(img) = gfx::to_cgimage(self.buf.clone(), w, h) else { return };
         let bs = self.bs as f64;
         let size = CGSize::new(w as f64 / bs, h as f64 / bs);
         // Arrastando, a janela fica onde o mouse a levou.

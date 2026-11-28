@@ -226,40 +226,49 @@ pub fn spawn(shared: Arc<Shared>, notify: fn()) {
             let mut script_wait = SCRIPT_POLL;
             let started = Instant::now();
             while shared.is_running() {
-                match rx.recv_timeout(SCRIPT_POLL) {
-                    Ok(Ev::Data(p, diff)) => {
-                        st.adapter_data(p, diff);
+                let next = rx.recv_timeout(SCRIPT_POLL);
+                // Um pool por volta: a thread não tem outro, e o adaptador, as
+                // consultas e o `app_info` criam objetos do Cocoa (V8).
+                let go_on = objc2::rc::autoreleasepool(|_| {
+                    match next {
+                        Ok(Ev::Data(p, diff)) => {
+                            st.adapter_data(p, diff);
+                        }
+                        Ok(Ev::Cmd(c)) => st.command(c, if live { adapter.as_ref() } else { None }),
+                        Ok(Ev::Modes(app, r)) => st.modes_read(app, r),
+                        Ok(Ev::AdapterGone) => {
+                            live = false;
+                            // Reinicia algumas vezes (ex.: o perl caiu); depois fica na reserva.
+                            if restarts < 3 && shared.is_running() {
+                                restarts += 1;
+                                std::thread::sleep(Duration::from_secs(2 * restarts as u64));
+                                live = adapter.as_ref().is_some_and(|a| a.stream(tx.clone()));
+                            }
+                        }
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => return false,
                     }
-                    Ok(Ev::Cmd(c)) => st.command(c, if live { adapter.as_ref() } else { None }),
-                    Ok(Ev::Modes(app, r)) => st.modes_read(app, r),
-                    Ok(Ev::AdapterGone) => {
-                        live = false;
-                        // Reinicia algumas vezes (ex.: o perl caiu); depois fica na reserva.
-                        if restarts < 3 && shared.is_running() {
-                            restarts += 1;
-                            std::thread::sleep(Duration::from_secs(2 * restarts as u64));
-                            live = adapter.as_ref().is_some_and(|a| a.stream(tx.clone()));
+                    // Reserva por AppleScript: sem adaptador, ou adaptador mudo com um player aberto.
+                    let silent = !live || (st.adapter_empty() && started.elapsed() > ADAPTER_SILENT);
+                    if silent && last_script.elapsed() >= script_wait {
+                        last_script = Instant::now();
+                        // Só com o Spotify ou a Música abertos: o AppleScript só lê
+                        // esses dois, e cada consulta abre processos (D1).
+                        let open = players_open();
+                        let read = if open { script::read() } else { None };
+                        // Fechados, a consulta da lista de apps não abre processo:
+                        // segue a cada 3 s. Abertos e sem resposta, espaça.
+                        script_wait = if open && read.is_none() { (script_wait * 2).min(SCRIPT_POLL_MAX) } else { SCRIPT_POLL };
+                        match read {
+                            Some(info) => st.script_data(info),
+                            None if !live => st.publish_empty(),
+                            None => {}
                         }
                     }
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => break,
-                }
-                // Reserva por AppleScript: sem adaptador, ou adaptador mudo com um player aberto.
-                let silent = !live || (st.adapter_empty() && started.elapsed() > ADAPTER_SILENT);
-                if silent && last_script.elapsed() >= script_wait {
-                    last_script = Instant::now();
-                    // Só com o Spotify ou a Música abertos: o AppleScript só lê
-                    // esses dois, e cada consulta abre processos (D1).
-                    let open = players_open();
-                    let read = if open { script::read() } else { None };
-                    // Fechados, a consulta da lista de apps não abre processo:
-                    // segue a cada 3 s. Abertos e sem resposta, espaça.
-                    script_wait = if open && read.is_none() { (script_wait * 2).min(SCRIPT_POLL_MAX) } else { SCRIPT_POLL };
-                    match read {
-                        Some(info) => st.script_data(info),
-                        None if !live => st.publish_empty(),
-                        None => {}
-                    }
+                    true
+                });
+                if !go_on {
+                    break;
                 }
             }
             shutdown();

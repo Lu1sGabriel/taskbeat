@@ -805,7 +805,7 @@ impl Notch {
         for y in ry0..ry1 {
             px.extend_from_slice(&self.buf[y * sw + rx0..y * sw + rx1]);
         }
-        let Some(img) = gfx::to_cgimage(&px, rw, rh) else { return };
+        let Some(img) = gfx::to_cgimage(px, rw, rh) else { return };
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         let frame = NSRect::new(CGPoint::new((rx0 as f32 / s) as f64, (ry0 as f32 / s) as f64), CGSize::new((rw as f32 / s) as f64, (rh as f32 / s) as f64));
