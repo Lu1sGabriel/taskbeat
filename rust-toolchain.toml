@@ -2,6 +2,6 @@
 # Os workflows instalam este arquivo (`rustup toolchain install`); não defina
 # `RUSTUP_TOOLCHAIN`, que passa por cima dele.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 profile = "minimal"
 components = ["clippy", "rustfmt"]
