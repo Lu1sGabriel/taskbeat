@@ -35,7 +35,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW};
 use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcess, INFINITE, OpenProcessToken, ResetEvent, SetEvent, WaitForSingleObject};
-use windows::core::{HSTRING, PCWSTR, PWSTR};
+use windows::core::{HSTRING, Owned, PCWSTR, PWSTR};
 
 /// Nome do host no registro do navegador (`NativeMessagingHosts\<nome>`).
 pub const HOST_NAME: &str = "com.taskbeat.ytmusic";
@@ -374,9 +374,14 @@ pub fn command(p: &ExtPlayer, cmd: &str) -> bool {
 
 /// Pipe com E/S sobreposta: uma thread lê enquanto outra escreve (num handle
 /// síncrono, a escrita esperaria a leitura terminar).
+///
+/// Um evento por direção, criado na primeira vez e reaproveitado (o `ReadFile`
+/// e o `WriteFile` zeram o evento ao começar). O `Mutex` de cada direção cobre
+/// a operação inteira: duas escritas ao mesmo tempo dividiriam o evento.
 struct Pipe {
     h: HANDLE,
-    write: Mutex<()>,
+    read: Mutex<Option<Owned<HANDLE>>>,
+    write: Mutex<Option<Owned<HANDLE>>>,
 }
 
 unsafe impl Send for Pipe {}
@@ -396,13 +401,17 @@ fn win_err(e: windows::core::Error) -> io::Error {
 
 impl Pipe {
     fn new(h: HANDLE) -> Self {
-        Self { h, write: Mutex::new(()) }
+        Self { h, read: Mutex::new(None), write: Mutex::new(None) }
     }
 
-    /// Uma leitura ou escrita, esperando ela terminar.
-    fn io(&self, read: Option<&mut [u8]>, write: Option<&[u8]>) -> io::Result<usize> {
+    /// Uma leitura ou escrita, esperando ela terminar. `ev` é o evento da
+    /// direção, com o `Mutex` dela travado por quem chama.
+    fn io(&self, ev: &mut Option<Owned<HANDLE>>, read: Option<&mut [u8]>, write: Option<&[u8]>) -> io::Result<usize> {
         unsafe {
-            let ev = CreateEventW(None, true, false, PCWSTR::null()).map_err(win_err)?;
+            let ev = match ev {
+                Some(e) => **e,
+                None => **ev.insert(Owned::new(CreateEventW(None, true, false, PCWSTR::null()).map_err(win_err)?)),
+            };
             let mut ov = OVERLAPPED { hEvent: ev, ..Default::default() };
             let r = match (read, write) {
                 (Some(b), _) => ReadFile(self.h, Some(b), None, Some(&mut ov)),
@@ -416,7 +425,6 @@ impl Pipe {
                     GetOverlappedResult(self.h, &ov, &mut n, true).map(|()| n as usize)
                 }
             };
-            let _ = CloseHandle(ev);
             out.map_err(win_err)
         }
     }
@@ -424,7 +432,8 @@ impl Pipe {
 
 impl Read for &Pipe {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match self.io(Some(buf), None) {
+        let mut ev = self.read.lock().unwrap();
+        match self.io(&mut ev, Some(buf), None) {
             // O outro lado fechou: fim (como um arquivo).
             Err(e) if e.raw_os_error() == Some(ERROR_BROKEN_PIPE.0 as i32) => Ok(0),
             r => r,
@@ -434,14 +443,15 @@ impl Read for &Pipe {
 
 impl Write for &Pipe {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.io(None, Some(buf))
+        let mut ev = self.write.lock().unwrap();
+        self.io(&mut ev, None, Some(buf))
     }
 
     fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
-        let _g = self.write.lock().unwrap();
+        let mut ev = self.write.lock().unwrap();
         let mut rest = buf;
         while !rest.is_empty() {
-            match self.io(None, Some(rest))? {
+            match self.io(&mut ev, None, Some(rest))? {
                 0 => return Err(io::ErrorKind::WriteZero.into()),
                 n => rest = &rest[n..],
             }
@@ -504,8 +514,11 @@ fn serve(shared: &Arc<Shared>) -> io::Result<()> {
     // Só este usuário (e o sistema) abre o pipe.
     let mut sd = PSECURITY_DESCRIPTOR::default();
     unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)")), SDDL_REVISION_1, &mut sd, None) }.map_err(win_err)?;
+    // "call the LocalFree function": vivo até o fim de `serve()`, porque o
+    // SECURITY_ATTRIBUTES aponta para ele em todo CreateNamedPipeW do laço.
+    let _sd = unsafe { Owned::new(HLOCAL(sd.0)) };
     let sa = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: false.into() };
-    let ready = unsafe { CreateEventW(None, true, false, &HSTRING::from(READY_EVENT)) }.map_err(win_err)?;
+    let ready = unsafe { Owned::new(CreateEventW(None, true, false, &HSTRING::from(READY_EVENT)).map_err(win_err)?) };
     let mut first = true;
     let mut tries = 0;
     while shared.is_running() {
@@ -531,7 +544,7 @@ fn serve(shared: &Arc<Shared>) -> io::Result<()> {
         let pipe = Arc::new(Pipe::new(h));
         // Pronto para um navegador: acorda os hosts que estão esperando.
         unsafe {
-            let _ = SetEvent(ready);
+            let _ = SetEvent(*ready);
         }
         if let Err(e) = accept(&pipe) {
             log::warn(&format!("extensão do navegador: conexão ({e})"));
@@ -549,8 +562,8 @@ fn serve(shared: &Arc<Shared>) -> io::Result<()> {
 /// Espera um host conectar no pipe.
 fn accept(pipe: &Pipe) -> io::Result<()> {
     unsafe {
-        let ev = CreateEventW(None, true, false, PCWSTR::null()).map_err(win_err)?;
-        let mut ov = OVERLAPPED { hEvent: ev, ..Default::default() };
+        let ev = Owned::new(CreateEventW(None, true, false, PCWSTR::null()).map_err(win_err)?);
+        let mut ov = OVERLAPPED { hEvent: *ev, ..Default::default() };
         let r = match ConnectNamedPipe(pipe.h, Some(&mut ov)) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => Ok(()),
@@ -560,7 +573,6 @@ fn accept(pipe: &Pipe) -> io::Result<()> {
             }
             Err(e) => Err(e),
         };
-        let _ = CloseHandle(ev);
         r.map_err(win_err)
     }
 }
@@ -656,10 +668,11 @@ fn host_pipe(slot: &Mutex<Option<Arc<Pipe>>>) {
     let Some((_, session)) = user_and_session() else { return };
     let name = HSTRING::from(pipe_name(session));
     let Ok(ready) = (unsafe { CreateEventW(None, true, false, &HSTRING::from(READY_EVENT)) }) else { return };
+    let ready = unsafe { Owned::new(ready) };
     loop {
         // Parado esperando: devolve ao Windows a memória que só serviu para abrir.
         crate::system::trim_memory();
-        let pipe = Arc::new(Pipe::new(connect_wait(&name, ready)));
+        let pipe = Arc::new(Pipe::new(connect_wait(&name, *ready)));
         *slot.lock().unwrap() = Some(pipe.clone());
         // O Taskbeat acabou de conectar: a extensão manda tudo que sabe.
         if to_browser(br#"{"t":"sync"}"#).is_err() {

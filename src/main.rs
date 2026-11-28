@@ -90,6 +90,8 @@ mod vsync;
 mod webext;
 #[cfg(windows)]
 mod webplayer;
+#[cfg(windows)]
+mod win;
 
 // Só macOS.
 #[cfg(target_os = "macos")]
@@ -118,7 +120,7 @@ use std::sync::atomic::Ordering;
 #[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
 #[cfg(windows)]
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 #[cfg(windows)]
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 #[cfg(windows)]
@@ -154,7 +156,7 @@ fn main() {
         // Para não mexer na configuração de verdade, use com outro `APPDATA`.
         if std::env::var_os("TASKBEAT_SETTINGS_ONLY").is_some() {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let _com = win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
             let cfg = config::Config::load();
             i18n::apply(cfg.language);
             let shared = Arc::new(Shared::new(cfg));
@@ -193,7 +195,8 @@ fn main() {
             return;
         }
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // Antes de tudo que usa COM nesta thread, para cair depois.
+        let _com = win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
 
         let first_run = !config::Config::exists();
         let mut cfg = config::Config::load();

@@ -32,7 +32,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern, TreeScope_Descendants, UIA_ClassNamePropertyId,
@@ -54,9 +54,7 @@ pub fn spawn(shared: Arc<Shared>) {
     let (tx, rx) = channel::<WebCmd>();
     *shared.web_tx.lock().unwrap() = Some(tx);
     let _ = std::thread::Builder::new().name("web-player".into()).spawn(move || {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
+        let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
         crate::system::background_thread();
         let Ok(uia) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }) else {
             log::warn("UI Automation indisponível: aleatório/repetir de navegador desligados");
@@ -519,20 +517,28 @@ fn button_pixels_full(hwnd: HWND, r: windows::Win32::Foundation::RECT) -> Option
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    use crate::win::guard::{Dc, Select, WindowDc};
     unsafe {
         let mut wr = RECT::default();
         GetWindowRect(hwnd, &mut wr).ok()?;
         let (ww, wh) = (wr.right - wr.left, wr.bottom - wr.top);
-        let screen = GetDC(None);
-        let dc = CreateCompatibleDC(Some(screen));
+        if ww <= 0 || wh <= 0 {
+            return None;
+        }
+        // Ordem: WindowDc, Dc, bitmap, Select (o Select cai primeiro).
+        let screen = WindowDc::get_dc(None)?;
+        let dc = Dc::compatible(Some(screen.get()))?;
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: ww, biHeight: -wh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
             ..Default::default()
         };
         let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        let bmp = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-        let old = SelectObject(dc, bmp.into());
-        let ok = PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(2)).as_bool();
+        let bmp = windows::core::Owned::new(CreateDIBSection(Some(dc.get()), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?);
+        if bits.is_null() {
+            return None;
+        }
+        let _sel = Select::new(dc.get(), (*bmp).into());
+        let ok = PrintWindow(hwnd, dc.get(), PRINT_WINDOW_FLAGS(2)).as_bool();
         let all = std::slice::from_raw_parts(bits as *const u32, (ww * wh) as usize);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         let mut out = Vec::with_capacity((w * h) as usize);
@@ -542,10 +548,6 @@ fn button_pixels_full(hwnd: HWND, r: windows::Win32::Foundation::RECT) -> Option
                 out.push(if sx >= 0 && sy >= 0 && sx < ww && sy < wh { all[(sy * ww + sx) as usize] } else { 0 });
             }
         }
-        SelectObject(dc, old);
-        let _ = DeleteObject(bmp.into());
-        let _ = DeleteDC(dc);
-        ReleaseDC(None, screen);
         ok.then_some(out)
     }
 }

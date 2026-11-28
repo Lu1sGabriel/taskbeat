@@ -670,9 +670,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 }
 
 fn run(inner: Arc<Inner>, cfg: Config, tx: Sender<Choice>) {
-    unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-    }
+    let _com = crate::win::guard::ComInit::new(windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
     crate::i18n::apply(cfg.language);
     // Tela cheia: espera (os avisos que somem sozinhos desistem em 1 minuto).
     let toast = texts(&inner.view.lock().unwrap()).life.is_some();

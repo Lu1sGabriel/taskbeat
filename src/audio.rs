@@ -31,9 +31,7 @@ pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
     std::thread::Builder::new()
         .name("audio-loopback".into())
         .spawn(move || {
-            unsafe {
-                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            }
+            let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
             crate::system::background_thread();
             let _ = shared.audio_thread.set(std::thread::current());
             while shared.is_running() {
@@ -52,7 +50,6 @@ pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
                     }
                 }
             }
-            unsafe { CoUninitialize() };
         })
         .expect("thread de áudio")
 }

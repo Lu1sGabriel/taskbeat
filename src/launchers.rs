@@ -24,7 +24,7 @@ use windows::Win32::Storage::FileSystem::{
 use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_NAME, RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW};
 use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects};
 use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_Programs, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoTaskMemFree};
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
     ShellExecuteW,
@@ -212,9 +212,7 @@ pub fn full_index(all: &[(Launcher, bool)], k: usize) -> Option<usize> {
 /// Procura os apps em segundo plano: logo ao abrir e de tempos em tempos.
 pub fn spawn(shared: Arc<Shared>) {
     let _ = std::thread::Builder::new().name("launchers".into()).spawn(move || {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        }
+        let _com = crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
         crate::system::background_thread();
         // Deixa o app abrir primeiro.
         std::thread::sleep(Duration::from_secs(3));
@@ -245,7 +243,6 @@ pub fn spawn(shared: Arc<Shared>) {
             }
         }
         drop(watch);
-        unsafe { CoUninitialize() };
     });
 }
 
@@ -372,13 +369,12 @@ pub fn open(id: &str) {
     let target = HSTRING::from(format!("shell:AppsFolder\\{id}"));
     let id = id.to_string();
     // O shell prefere uma thread STA; o card não fica esperando.
-    std::thread::spawn(move || unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let r = ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL);
+    std::thread::spawn(move || {
+        let _com = crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
+        let r = unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) };
         if r.0 as isize <= 32 {
             log::warn(&format!("não deu para abrir {id} (código {})", r.0 as isize));
         }
-        CoUninitialize();
     });
 }
 

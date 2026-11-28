@@ -10,7 +10,7 @@ use crate::config::{Anchor, Config};
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{CUIAutomation8, IUIAutomation, IUIAutomationElement, TreeScope_Descendants, UIA_AutomationIdPropertyId};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow};
@@ -234,9 +234,7 @@ fn start_reader() -> &'static Mutex<std::sync::mpsc::Sender<()>> {
     TX.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<()>();
         let _ = std::thread::Builder::new().name("taskbar-start".into()).spawn(move || {
-            unsafe {
-                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            }
+            let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
             crate::system::background_thread();
             let uia = unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.ok();
             while rx.recv().is_ok() {
@@ -271,9 +269,7 @@ fn widgets_rect() -> Option<RECT> {
 /// com o alinhamento da barra e de largura com o texto do tempo). Com o botão
 /// desligado só o registro é lido; ligado, uma leitura do retângulo a cada 2 s.
 fn watch_widgets() {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    }
+    let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
     crate::system::background_thread();
     let Ok(uia) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }) else {
         crate::audio::log::warn("UI Automation indisponível: posição do botão de Widgets desconhecida");
@@ -412,7 +408,7 @@ mod tests {
     #[ignore]
     fn uia_cost() {
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         let uia: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.unwrap();
         for id in ["StartButton", "WidgetsButton"] {

@@ -33,16 +33,14 @@ use windows::Win32::Media::Audio::{
     MMDeviceEnumerator, eCommunications, eConsole, eMultimedia, eRender,
 };
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
-use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ};
+use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoCreateInstance, CoTaskMemFree, STGM_READ};
 use windows::core::{BOOL, GUID, HSTRING, Interface, PCWSTR, Ref, Result, implement};
 
 pub fn spawn(shared: Arc<Shared>) {
     let (tx, rx) = channel::<MixCmd>();
     *shared.mixer_tx.lock().unwrap() = Some(tx.clone());
     let _ = std::thread::Builder::new().name("mixer".into()).spawn(move || {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
+        let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
         crate::system::background_thread();
         // Avisos das saídas (padrão trocada, saída nova ou removida).
         let watch = DeviceWatch::register(tx.clone());
@@ -339,9 +337,7 @@ impl Names {
         let done: Arc<Mutex<HashMap<String, Described>>> = Arc::new(Mutex::new(HashMap::new()));
         let out = done.clone();
         let _ = std::thread::Builder::new().name("mixer-names".into()).spawn(move || {
-            unsafe {
-                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            }
+            let _com = crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
             crate::system::background_thread();
             while let Ok((key, shown)) = rx.recv() {
                 let d = describe(&key, &shown);

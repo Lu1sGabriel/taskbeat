@@ -25,6 +25,10 @@ static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static mut ICON_SMALL: HICON = HICON(std::ptr::null_mut());
 static mut ICON_LARGE: HICON = HICON(std::ptr::null_mut());
+/// Os ícones acima são nossos (recebem `DestroyIcon`)? O de reserva do
+/// sistema (`LoadIconW(IDI_APPLICATION)`) é compartilhado e não pode.
+static ICON_SMALL_OWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ICON_LARGE_OWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 const ID_SETTINGS: usize = 100;
 const ID_MEDIA: usize = 101;
@@ -63,8 +67,12 @@ pub fn run(shared_state: Arc<Shared>) -> windows::core::Result<()> {
         let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, class, w!("Taskbeat"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst), None)?;
         shared().tray_hwnd.store(hwnd.0 as isize, Ordering::Relaxed);
         let dpi = GetDpiForSystem().max(96);
-        ICON_SMALL = load_icon(hinst, GetSystemMetricsForDpi(SM_CXSMICON, dpi));
-        ICON_LARGE = load_icon(hinst, GetSystemMetricsForDpi(SM_CXICON, dpi));
+        let (small, owned) = load_icon(hinst, GetSystemMetricsForDpi(SM_CXSMICON, dpi));
+        ICON_SMALL = small;
+        ICON_SMALL_OWNED.store(owned, Ordering::Relaxed);
+        let (large, owned) = load_icon(hinst, GetSystemMetricsForDpi(SM_CXICON, dpi));
+        ICON_LARGE = large;
+        ICON_LARGE_OWNED.store(owned, Ordering::Relaxed);
         add_icon(hwnd);
         // Primeira abertura pelo instalador: mostra as configurações para a pessoa
         // saber que o app está rodando (o widget só aparece com música tocando).
@@ -78,23 +86,33 @@ pub fn run(shared_state: Arc<Shared>) -> windows::core::Result<()> {
             DispatchMessageW(&msg);
         }
         remove_icon(hwnd);
-        let _ = DestroyIcon(ICON_SMALL);
-        let _ = DestroyIcon(ICON_LARGE);
+        // "Do not use this function to destroy a shared icon" (DestroyIcon).
+        if ICON_SMALL_OWNED.load(Ordering::Relaxed) {
+            let _ = DestroyIcon(ICON_SMALL);
+        }
+        if ICON_LARGE_OWNED.load(Ordering::Relaxed) {
+            let _ = DestroyIcon(ICON_LARGE);
+        }
     }
     Ok(())
 }
 
-/// Ícone embutido no .exe (recurso 1) no tamanho exato; sem ele, desenha o logo.
-unsafe fn load_icon(hinst: HINSTANCE, size: i32) -> HICON {
+/// Ícone embutido no .exe (recurso 1) no tamanho exato; sem ele, desenha o
+/// logo. `true`: o ícone é nosso (sem `LR_SHARED`) e recebe `DestroyIcon`.
+unsafe fn load_icon(hinst: HINSTANCE, size: i32) -> (HICON, bool) {
     unsafe {
         match LoadImageW(Some(hinst), PCWSTR(1 as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) {
-            Ok(h) if !h.is_invalid() => HICON(h.0),
-            _ => draw_icon(size),
+            Ok(h) if !h.is_invalid() => (HICON(h.0), true),
+            _ => match draw_icon(size) {
+                Some(icon) => (icon, true),
+                // Compartilhado: nunca recebe DestroyIcon.
+                None => (LoadIconW(None, IDI_APPLICATION).unwrap_or_default(), false),
+            },
         }
     }
 }
 
-unsafe fn draw_icon(size: i32) -> HICON {
+unsafe fn draw_icon(size: i32) -> Option<HICON> {
     unsafe {
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -109,19 +127,18 @@ unsafe fn draw_icon(size: i32) -> HICON {
             ..Default::default()
         };
         let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-        let Ok(color) = CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
-            return LoadIconW(None, IDI_APPLICATION).unwrap_or_default();
-        };
+        let color = windows::core::Owned::new(CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?);
+        if bits.is_null() {
+            return None;
+        }
         let px = std::slice::from_raw_parts_mut(bits as *mut u32, (size * size) as usize);
         let mut cv = Canvas::new(size as usize, size as usize, px);
         cv.clear();
         settings::draw_logo(&mut cv, RectF::new(0.0, 0.0, size as f32, size as f32));
-        let mask = CreateBitmap(size, size, 1, 1, None);
-        let info = ICONINFO { fIcon: TRUE, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
-        let icon = CreateIconIndirect(&info).unwrap_or_default();
-        let _ = DeleteObject(mask.into());
-        let _ = DeleteObject(color.into());
-        icon
+        // O CreateIconIndirect copia os dois bitmaps: os nossos caem na saída.
+        let mask = windows::core::Owned::new(CreateBitmap(size, size, 1, 1, None));
+        let info = ICONINFO { fIcon: TRUE, xHotspot: 0, yHotspot: 0, hbmMask: *mask, hbmColor: *color };
+        CreateIconIndirect(&info).ok().filter(|i| !i.is_invalid())
     }
 }
 

@@ -29,7 +29,7 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Checagem de segurança; o normal é acordar pelos eventos do Windows.
@@ -67,9 +67,7 @@ pub fn spawn(shared: Arc<Shared>) {
     std::thread::Builder::new()
         .name("media-sessions".into())
         .spawn(move || {
-            unsafe {
-                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            }
+            let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
             crate::system::background_thread();
             let manager = loop {
                 if !shared.is_running() {
@@ -671,7 +669,7 @@ mod tests {
     #[ignore]
     fn capa_da_sessao_agora() {
         unsafe {
-            let _ = super::CoInitializeEx(None, super::COINIT_MULTITHREADED);
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, super::COINIT_MULTITHREADED);
         }
         let c = super::current_cover(4096);
         println!("capa: {:?}", c.map(|(t, i)| (t, i.w, i.h)));

@@ -36,7 +36,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -548,9 +548,7 @@ fn register_class(name: windows::core::PCWSTR, proc_: WNDPROC) -> Option<HINSTAN
 }
 
 fn run(shared: Arc<Shared>) {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    }
+    let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
     let Some(hinst) = register_class(w!("TaskbeatLyrics"), Some(wndproc)) else { return finish() };
     let _ = register_class(w!("TaskbeatLyricsGuides"), Some(guides_proc));
     let made = unsafe {
@@ -902,9 +900,7 @@ impl St {
         self.hires_asked = Some(title.clone());
         let hwnd = self.hwnd.0 as isize;
         let _ = std::thread::Builder::new().name("lyrics-cover".into()).spawn(move || {
-            unsafe {
-                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            }
+            let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
             let from_web = web.as_deref().and_then(|u| crate::cover::fetch(u, 1600)).map(|img| (title, img));
             if let Some(c) = from_web.or_else(|| crate::media::current_cover(1600)) {
                 *HIRES.lock().unwrap() = Some(c);

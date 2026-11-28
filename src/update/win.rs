@@ -14,10 +14,6 @@ fn config(shared: &Shared) -> crate::config::Config {
 /// Logo depois de abrir: arruma o que a atualização deixou e, se este
 /// processo é a versão nova recém-instalada, avisa.
 pub fn after_start(shared: &Arc<Shared>) {
-    unsafe {
-        // Para o ShellExecute (abrir a página da release).
-        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-    }
     install::after_start();
     if let Some(from) = install::updated_from() {
         let me = Version::current();
