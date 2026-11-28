@@ -50,6 +50,9 @@ const ESTIMATE_AHEAD: Duration = Duration::from_secs(3);
 const ART_SETTLE: Duration = Duration::from_secs(6);
 /// Tocando: relê a posição a cada…
 const POS_POLL: Duration = Duration::from_secs(5);
+/// Reconexão ao D-Bus da sessão quando ele cai: de 1 s a 30 s entre tentativas.
+const RECONNECT_MIN: Duration = Duration::from_secs(1);
+const RECONNECT_MAX: Duration = Duration::from_secs(30);
 
 enum Ev {
     Cmd(MediaCmd),
@@ -197,13 +200,10 @@ pub fn spawn(shared: Arc<Shared>) {
         .name("media-mpris".into())
         .spawn(move || {
             system::background_thread();
-            // Conexão própria com o descritor exposto (para o `poll`).
-            let Ok(mut ch) = dbus::channel::Channel::get_private(dbus::channel::BusType::Session) else {
+            let Some(conn) = connect() else {
                 log::warn("mídia: sem D-Bus da sessão");
                 return;
             };
-            ch.set_watch_enabled(true);
-            let conn = LocalConnection::from(ch);
             let covers = Covers::spawn(tx.clone(), wake_w);
             let mut st = State {
                 shared: shared.clone(),
@@ -227,6 +227,24 @@ pub fn spawn(shared: Arc<Shared>) {
             st.run(rx, wake_r);
         })
         .expect("thread de mídia");
+}
+
+/// Esvazia o pipe de acordar.
+fn drain_wake(wake_r: i32) {
+    let mut b = [0u8; 64];
+    while unsafe { libc::read(wake_r, b.as_mut_ptr().cast(), b.len()) } > 0 {}
+}
+
+/// Conexão própria com o descritor exposto (para o `poll`).
+fn connect() -> Option<LocalConnection> {
+    let mut ch = dbus::channel::Channel::get_private(dbus::channel::BusType::Session).ok()?;
+    // Caiu logo depois de abrir: sem watch, o `watch()` do crate dá panic (e a
+    // release aborta). Conectada, o watch existe.
+    if !ch.is_connected() {
+        return None;
+    }
+    ch.set_watch_enabled(true);
+    Some(LocalConnection::from(ch))
 }
 
 /// Uma thread só para as capas, com fila de 1: a URL nova substitui a que
@@ -428,6 +446,64 @@ impl Player {
 
 impl State {
     fn run(&mut self, rx: Receiver<Ev>, wake_r: i32) {
+        let mut backoff = RECONNECT_MIN;
+        while self.shared.is_running() {
+            self.subscribe();
+            self.scan();
+            self.publish_current();
+            let t = Instant::now();
+            if !self.serve(&rx, wake_r) {
+                return; // o app está fechando
+            }
+            // Uma conexão que durou: a próxima tentativa começa do zero.
+            if t.elapsed() > Duration::from_secs(60) {
+                backoff = RECONNECT_MIN;
+            }
+            log::warn("mídia: o D-Bus da sessão caiu; reconectando");
+            // Os players sumiram com ele: some a música da tela até lá.
+            self.players.clear();
+            self.current = None;
+            self.publish_current();
+            loop {
+                if !self.wait(&rx, wake_r, backoff) {
+                    return;
+                }
+                backoff = (backoff * 2).min(RECONNECT_MAX);
+                if let Some(c) = connect() {
+                    self.conn = c;
+                    break;
+                }
+            }
+            log::info("mídia: reconectada");
+        }
+    }
+
+    /// Espera `max` (a reconexão), atendendo o que chega. `false`: o app fecha.
+    fn wait(&mut self, rx: &Receiver<Ev>, wake_r: i32, max: Duration) -> bool {
+        let t = Instant::now();
+        while t.elapsed() < max {
+            if !self.shared.is_running() {
+                return false;
+            }
+            while let Ok(ev) = rx.try_recv() {
+                match ev {
+                    // Sem D-Bus, não há para quem mandar.
+                    Ev::Cmd(_) => {}
+                    Ev::Art(url, img) => self.art_loaded(url, img),
+                }
+            }
+            let left = max.saturating_sub(t.elapsed());
+            let ms = left.min(Duration::from_millis(500)).as_millis() as i32;
+            let mut p = [libc::pollfd { fd: wake_r, events: libc::POLLIN, revents: 0 }];
+            unsafe { libc::poll(p.as_mut_ptr(), 1, ms.max(1)) };
+            if p[0].revents != 0 {
+                drain_wake(wake_r);
+            }
+        }
+        true
+    }
+
+    fn subscribe(&mut self) {
         for rule in [
             "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='org.mpris.MediaPlayer2'",
             "type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2'",
@@ -437,16 +513,27 @@ impl State {
                 log::warn(&format!("mídia: regra do D-Bus recusada: {e}"));
             }
         }
-        self.scan();
-        self.publish_current();
-        let fd = self.conn.channel().watch().fd;
+    }
+
+    /// Atende a conexão até o app fechar (`false`) ou ela cair (`true`).
+    ///
+    /// O libdbus fecha o socket quando ela cai e tira o watch; o `poll` num
+    /// descritor fechado acorda na hora com `POLLNVAL`, e o laço girava a 100%.
+    /// Qualquer sinal de queda (`Err` no `read_write`, `POLLHUP`, `POLLERR`,
+    /// `POLLNVAL`, desconectada) sai daqui.
+    fn serve(&mut self, rx: &Receiver<Ev>, wake_r: i32) -> bool {
+        let mut hup = false;
         while self.shared.is_running() {
             crate::stats::wake("media");
             // Tudo que já chegou.
+            let mut alive = true;
             loop {
-                let _ = self.conn.channel().read_write(Some(Duration::ZERO));
+                alive &= self.conn.channel().read_write(Some(Duration::ZERO)).is_ok();
                 let Some(msg) = self.conn.channel().pop_message() else { break };
                 self.message(msg);
+            }
+            if !alive || hup || !self.conn.channel().is_connected() {
+                return true;
             }
             while let Ok(ev) = rx.try_recv() {
                 match ev {
@@ -461,13 +548,23 @@ impl State {
                 self.publish_current();
             }
             let timeout = if playing { POS_POLL.as_millis() as i32 } else { -1 };
+            // Por último, antes do `poll`: uma chamada acima (bloqueante) pode
+            // ter visto a queda, e o número do descritor, já fechado pelo
+            // libdbus, pode ser de outro arquivo.
+            if !self.conn.channel().is_connected() {
+                return true;
+            }
+            let fd = self.conn.channel().watch().fd;
             let mut fds = [libc::pollfd { fd, events: libc::POLLIN, revents: 0 }, libc::pollfd { fd: wake_r, events: libc::POLLIN, revents: 0 }];
             unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
+            let bad = libc::POLLHUP | libc::POLLERR | libc::POLLNVAL;
+            // Na próxima volta: lê o que ainda chegou e sai.
+            hup = fds[0].revents & bad != 0;
             if fds[1].revents != 0 {
-                let mut b = [0u8; 64];
-                while unsafe { libc::read(wake_r, b.as_mut_ptr().cast(), b.len()) } > 0 {}
+                drain_wake(wake_r);
             }
         }
+        false
     }
 
     fn cur(&self) -> Option<&Player> {
@@ -721,6 +818,8 @@ impl State {
             drop(m);
             self.shared.media_version.fetch_add(1, Ordering::Relaxed);
             system::wake();
+            // Tocou ou parou: confere já se as barras precisam do som.
+            audio::poke();
         }
     }
 

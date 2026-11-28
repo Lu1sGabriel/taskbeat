@@ -5,7 +5,8 @@
 use crate::render::{Colors, Rgb};
 use std::os::fd::RawFd;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 pub const APP_ID: &str = "io.github.lu1sgabriel.taskbeat";
@@ -27,9 +28,17 @@ fn wake_pipe() -> &'static Wake {
     })
 }
 
+/// Byte de "acordar" e byte de "um sinal pediu para sair" (`SIGINT`/`SIGTERM`).
+const WAKE_BYTE: u8 = 1;
+const STOP_BYTE: u8 = 2;
+
+/// O lado de escrita do pipe para o tratador de sinal (que não pode usar o
+/// `OnceLock`): -1 até o pipe existir.
+static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
+
 /// Acorda a thread principal (de qualquer thread).
 pub fn wake() {
-    let b = 1u8;
+    let b = WAKE_BYTE;
     unsafe { libc::write(wake_pipe().write, (&b as *const u8).cast(), 1) };
 }
 
@@ -38,10 +47,46 @@ pub fn wake_fd() -> RawFd {
     wake_pipe().read
 }
 
-/// Esvazia o pipe depois de acordar.
-pub fn drain_wake() {
+/// Esvazia o pipe depois de acordar. `true`: um sinal pediu para o app sair.
+pub fn drain_wake() -> bool {
     let mut buf = [0u8; 64];
-    while unsafe { libc::read(wake_pipe().read, buf.as_mut_ptr().cast(), buf.len()) } > 0 {}
+    let mut stop = false;
+    loop {
+        let n = unsafe { libc::read(wake_pipe().read, buf.as_mut_ptr().cast(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        stop |= buf[..n as usize].contains(&STOP_BYTE);
+    }
+    stop
+}
+
+/// `SIGINT` e `SIGTERM` viram um byte no pipe de acordar: o tratador só pode
+/// chamar funções seguras em sinal, e `write` é uma delas. O pipe é criado
+/// antes de o tratador existir.
+pub fn stop_on_signals() {
+    SIGNAL_FD.store(wake_pipe().write, Ordering::Relaxed);
+    extern "C" fn on_signal(_: libc::c_int) {
+        let fd = SIGNAL_FD.load(Ordering::Relaxed);
+        if fd >= 0 {
+            let b = STOP_BYTE;
+            // SAFETY: `write` é seguro num tratador; o `errno` do código
+            // interrompido é devolvido como estava.
+            unsafe {
+                let errno = *libc::__errno_location();
+                libc::write(fd, (&b as *const u8).cast(), 1);
+                *libc::__errno_location() = errno;
+            }
+        }
+    }
+    unsafe {
+        let mut sa: libc::sigaction = std::mem::zeroed();
+        sa.sa_sigaction = on_signal as *const () as libc::sighandler_t;
+        libc::sigemptyset(&mut sa.sa_mask);
+        sa.sa_flags = libc::SA_RESTART;
+        libc::sigaction(libc::SIGINT, &sa, std::ptr::null_mut());
+        libc::sigaction(libc::SIGTERM, &sa, std::ptr::null_mut());
+    }
 }
 
 /// Threads de segundo plano: prioridade baixa (não disputa com o que o usuário faz).
@@ -60,32 +105,108 @@ pub fn colors(palette: crate::config::Palette) -> Colors {
     Colors { palette, accent, accent_light: light, light_taskbar: !dark.unwrap_or(true), album: None }
 }
 
+/// O que o portal disse (cor de destaque, tema escuro). Lido numa thread de
+/// fundo (a chamada espera o portal responder, até 600 ms) e atualizado pelo
+/// sinal `SettingChanged`: até chegar, valem os padrões.
+static APPEARANCE: Mutex<(Option<Rgb>, Option<bool>)> = Mutex::new((None, None));
+/// Sobe quando o portal muda algo: quem usa as cores relê.
+static APPEARANCE_VERSION: AtomicU64 = AtomicU64::new(0);
+
+const SETTINGS_IFACE: &str = "org.freedesktop.portal.Settings";
+const APPEARANCE_NS: &str = "org.freedesktop.appearance";
+
+/// Muda a cada mudança de aparência vinda do portal.
+pub fn appearance_version() -> u64 {
+    APPEARANCE_VERSION.load(Ordering::Relaxed)
+}
+
 fn portal_appearance() -> (Option<Rgb>, Option<bool>) {
-    static CACHE: OnceLock<(Option<Rgb>, Option<bool>)> = OnceLock::new();
-    *CACHE.get_or_init(|| {
-        use dbus::arg::{RefArg, Variant};
-        use dbus::blocking::Connection;
-        let Ok(conn) = Connection::new_session() else { return (None, None) };
-        let proxy = conn.with_proxy("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", Duration::from_millis(600));
-        let read = |key: &str| -> Option<Variant<Box<dyn RefArg>>> {
-            let (v,): (Variant<Box<dyn RefArg>>,) = proxy.method_call("org.freedesktop.portal.Settings", "ReadOne", ("org.freedesktop.appearance", key)).ok()?;
-            Some(v)
-        };
-        // O valor pode vir dentro de outro variant (versões antigas do portal).
-        fn inner(v: &dyn RefArg) -> &dyn RefArg {
-            match v.as_iter() {
-                Some(mut it) if v.signature().starts_with('v') => it.next().map(inner).unwrap_or(v),
-                _ => v,
+    *APPEARANCE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// O valor pode vir dentro de outro variant (versões antigas do portal).
+fn inner_variant(v: &dyn dbus::arg::RefArg) -> &dyn dbus::arg::RefArg {
+    match v.as_iter() {
+        Some(mut it) if v.signature().starts_with('v') => it.next().map(inner_variant).unwrap_or(v),
+        _ => v,
+    }
+}
+
+/// Guarda o valor de uma chave. `true` se mudou algo.
+fn apply_setting(key: &str, v: &dyn dbus::arg::RefArg) -> bool {
+    let v = inner_variant(v);
+    let mut cur = APPEARANCE.lock().unwrap_or_else(|e| e.into_inner());
+    let before = *cur;
+    match key {
+        "accent-color" => {
+            let c: Vec<f64> = v.as_iter().map(|it| it.filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
+            if c.len() == 3 && c.iter().all(|x| (0.0..=1.0).contains(x)) {
+                cur.0 = Some([c[0] as f32, c[1] as f32, c[2] as f32]);
             }
         }
-        let accent = read("accent-color").and_then(|v| {
-            let v = inner(&*v.0);
-            let c: Vec<f64> = v.as_iter()?.filter_map(|x| x.as_f64()).collect();
-            (c.len() == 3 && c.iter().all(|x| (0.0..=1.0).contains(x))).then(|| [c[0] as f32, c[1] as f32, c[2] as f32])
-        });
-        let dark = read("color-scheme").and_then(|v| inner(&*v.0).as_u64()).map(|s| s != 2);
-        (accent, dark)
-    })
+        "color-scheme" => {
+            if let Some(s) = v.as_u64() {
+                cur.1 = Some(s != 2);
+            }
+        }
+        _ => {}
+    }
+    *cur != before
+}
+
+fn publish_appearance() {
+    APPEARANCE_VERSION.fetch_add(1, Ordering::Relaxed);
+    wake();
+}
+
+/// Lê a aparência do portal numa thread de fundo e acompanha as mudanças.
+pub fn watch_portal() {
+    let _ = std::thread::Builder::new().name("portal".into()).spawn(|| {
+        background_thread();
+        loop {
+            portal_session();
+            // Sem D-Bus (ou o portal caiu): tenta de novo, sem pressa.
+            std::thread::sleep(Duration::from_secs(30));
+        }
+    });
+}
+
+/// Uma conexão com o portal, até ela cair.
+fn portal_session() {
+    use dbus::arg::{RefArg, Variant};
+    use dbus::blocking::Connection;
+    use dbus::message::MatchRule;
+    let Ok(conn) = Connection::new_session() else { return };
+    // Assina antes de ler (não perde uma mudança no meio).
+    let rule = MatchRule::new_signal(SETTINGS_IFACE, "SettingChanged").with_path("/org/freedesktop/portal/desktop");
+    let _ = conn.add_match(rule, |(ns, key, v): (String, String, Variant<Box<dyn RefArg>>), _, _| {
+        if ns == APPEARANCE_NS && apply_setting(&key, &*v.0) {
+            publish_appearance();
+        }
+        true
+    });
+    let proxy = conn.with_proxy("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", Duration::from_millis(600));
+    // O `ReadOne` só existe a partir da versão 2 do portal; antes, o `Read`.
+    let read = |key: &str| -> Option<Variant<Box<dyn RefArg>>> {
+        let one: Result<(Variant<Box<dyn RefArg>>,), _> = proxy.method_call(SETTINGS_IFACE, "ReadOne", (APPEARANCE_NS, key));
+        match one {
+            Ok((v,)) => Some(v),
+            Err(_) => {
+                let (v,): (Variant<Box<dyn RefArg>>,) = proxy.method_call(SETTINGS_IFACE, "Read", (APPEARANCE_NS, key)).ok()?;
+                Some(v)
+            }
+        }
+    };
+    let mut changed = false;
+    for key in ["accent-color", "color-scheme"] {
+        if let Some(v) = read(key) {
+            changed |= apply_setting(key, &*v.0);
+        }
+    }
+    if changed {
+        publish_appearance();
+    }
+    while conn.process(Duration::from_secs(60)).is_ok() && conn.channel().is_connected() {}
 }
 
 // ---------------------------------------------------------------- abrir ao iniciar a sessão
@@ -143,7 +264,14 @@ pub fn set_autostart(on: bool) {
 
 /// Abre um arquivo no app padrão (editor de texto para o config.toml).
 pub fn open_path(p: &std::path::Path) {
-    let _ = std::process::Command::new("xdg-open").arg(p).spawn();
+    use std::process::Stdio;
+    let spawned = std::process::Command::new("xdg-open").arg(p).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    // Espera numa thread (sem isso, o processo terminado fica como zumbi).
+    if let Ok(mut child) = spawned {
+        let _ = std::thread::Builder::new().name("xdg-open".into()).spawn(move || {
+            let _ = child.wait();
+        });
+    }
 }
 
 // ---------------------------------------------------------------- registro

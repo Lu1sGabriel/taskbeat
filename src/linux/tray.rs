@@ -23,7 +23,11 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::Sender as Tx;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Reconexão ao D-Bus da sessão quando ele cai: de 1 s a 30 s entre tentativas.
+const RECONNECT_MIN: Duration = Duration::from_secs(1);
+const RECONNECT_MAX: Duration = Duration::from_secs(30);
 
 pub const BUS_NAME: &str = "io.github.lu1sgabriel.Taskbeat";
 const APP_PATH: &str = "/io/github/lu1sgabriel/Taskbeat";
@@ -231,7 +235,37 @@ fn register(conn: &Connection, name: &str) -> bool {
     r.is_ok()
 }
 
-fn run(conn: Connection, ctx: Ctx) {
+/// Mantém a bandeja no ar: se o D-Bus cair, conecta de novo (com backoff) em
+/// vez de girar com a conexão morta (D13).
+fn run(mut conn: Connection, ctx: Ctx) {
+    let mut backoff = RECONNECT_MIN;
+    loop {
+        if !serve(&conn, &ctx) {
+            return; // o app está fechando
+        }
+        system::log::warn("bandeja: o D-Bus da sessão caiu; reconectando");
+        conn = loop {
+            let t = Instant::now();
+            while t.elapsed() < backoff {
+                if !ctx.shared.is_running() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            backoff = (backoff * 2).min(RECONNECT_MAX);
+            if let Ok(c) = Connection::new_session() {
+                // O nome do app (instância única) volta com a conexão nova.
+                let _ = c.request_name(BUS_NAME, false, false, true);
+                backoff = RECONNECT_MIN;
+                break c;
+            }
+        };
+        system::log::info("bandeja: reconectada");
+    }
+}
+
+/// `true`: a conexão caiu; `false`: o app está fechando.
+fn serve(conn: &Connection, ctx: &Ctx) -> bool {
     let mut cr = Crossroads::new();
 
     // Outra instância pediu para aparecer: abre as configurações.
@@ -344,13 +378,16 @@ fn run(conn: Connection, ctx: Ctx) {
             true
         }),
     );
-    register(&conn, &name);
+    register(conn, &name);
 
     let mut seen = (u64::MAX, u64::MAX, REVISION.load(Ordering::Relaxed));
     while ctx.shared.is_running() {
-        let _ = conn.process(Duration::from_millis(2000));
+        // Err: a conexão caiu (antes o laço girava com ela morta).
+        if conn.process(Duration::from_millis(2000)).is_err() || !conn.channel().is_connected() {
+            return true;
+        }
         if watcher_up.swap(false, Ordering::Relaxed) {
-            register(&conn, &name);
+            register(conn, &name);
         }
         let mv = ctx.shared.media_version.load(Ordering::Relaxed);
         let cv = ctx.shared.config_version.load(Ordering::Relaxed);
@@ -366,4 +403,5 @@ fn run(conn: Connection, ctx: Ctx) {
         }
         seen = (mv, cv, rev);
     }
+    false
 }

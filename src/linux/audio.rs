@@ -14,14 +14,19 @@
 use super::system::log;
 use crate::shared::Shared;
 use libpulse_sys::*;
+use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_void};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const RATE: u32 = 48000;
 /// Verifica se precisa gravar (barras visíveis, player mudou) a cada…
 const CHECK_US: u64 = 400_000;
+/// …e, sem nada para gravar (barras escondidas ou pausado), a cada 2 s: quem
+/// muda isso (música, card, opções) chama [`poke`] (D14).
+const IDLE_CHECK_US: u64 = 2_000_000;
 
 /// Volume da saída padrão (0..1, 1 = 100%) e mudo, atualizados pelos avisos do servidor.
 static VOL_LEVEL: AtomicU32 = AtomicU32::new(0);
@@ -72,6 +77,12 @@ pub fn set_muted(m: bool) {
     });
 }
 
+/// Algo mudou (a música começou ou parou, o card abriu, as opções): confere já
+/// o que gravar em vez de esperar a próxima verificação.
+pub fn poke() {
+    with_pulse(|p| schedule_check(p, 0));
+}
+
 /// Lê o volume de novo (o card abriu).
 pub fn refresh_volume() {
     with_pulse(|p| unsafe { query_sink(p) });
@@ -102,6 +113,11 @@ struct Pulse {
     /// Monitores das saídas (índice da saída → nome do monitor).
     monitors: Vec<(u32, String)>,
     last_player: Option<PlayerHint>,
+    /// Verificação periódica (um evento só, reprogramado).
+    check_ev: *mut pa_time_event,
+    /// Cache de "este processo descende daquele?" (lê o /proc uma vez a cada
+    /// 10 s, não a cada fluxo em cada volta: D14).
+    ancestors: HashMap<(u32, u32), (bool, Instant)>,
     ready: bool,
     /// O contexto caiu: reconectar na próxima verificação.
     ctx_retry: bool,
@@ -154,6 +170,8 @@ pub fn spawn(shared: Arc<Shared>) {
             inputs_fresh: false,
             monitors: Vec::new(),
             last_player: None,
+            check_ev: null_mut(),
+            ancestors: HashMap::new(),
             ready: false,
             ctx_retry: false,
         }));
@@ -162,7 +180,7 @@ pub fn spawn(shared: Arc<Shared>) {
         pa_threaded_mainloop_lock(ml);
         connect(&mut *p);
         // Verificação periódica (barras ligadas? player mudou?).
-        schedule_check(&mut *p);
+        schedule_check(&mut *p, CHECK_US);
         pa_threaded_mainloop_start(ml);
         pa_threaded_mainloop_unlock(ml);
     }
@@ -208,6 +226,15 @@ extern "C" fn on_context_state(c: *mut pa_context, ud: *mut c_void) {
         },
         PA_CONTEXT_FAILED | PA_CONTEXT_TERMINATED => {
             p.ready = false;
+            // O fluxo fica conosco até aqui (o contexto ainda não foi
+            // desfeito: o callback roda antes do unlink). Sem soltar, vaza.
+            if !p.stream.is_null() {
+                unsafe {
+                    pa_stream_set_read_callback(p.stream, None, null_mut());
+                    pa_stream_set_state_callback(p.stream, None, null_mut());
+                    pa_stream_unref(p.stream);
+                }
+            }
             p.stream = null_mut();
             p.target = None;
             // Tenta de novo depois (o servidor reiniciou ou ainda não subiu).
@@ -258,6 +285,8 @@ unsafe fn query_inputs(p: &mut Pulse) {
         // lista de fluxos já decide o que gravar.
         unref(pa_context_get_sink_info_list(p.ctx, Some(on_monitor), (p as *mut Pulse).cast()));
         p.inputs.clear();
+        // Os monitores de saídas que sumiram não ficam na lista para sempre (V12).
+        p.monitors.clear();
         unref(pa_context_get_sink_input_info_list(p.ctx, Some(on_input), (p as *mut Pulse).cast()));
     }
 }
@@ -306,23 +335,26 @@ extern "C" fn on_monitor(_c: *mut pa_context, i: *const pa_sink_info, eol: i32, 
     p.monitors.push((i.index, name));
 }
 
-fn schedule_check(p: &mut Pulse) {
+/// Programa a próxima verificação em `us` µs (reprograma a que já existe: duas
+/// não se acumulam).
+fn schedule_check(p: &mut Pulse, us: u64) {
     unsafe {
         let mut tv: libc::timeval = std::mem::zeroed();
         pa_gettimeofday(&mut tv);
-        pa_timeval_add(&mut tv, CHECK_US);
-        if let Some(new) = (*p.api).time_new {
-            new(p.api, &tv, Some(on_check), (p as *mut Pulse).cast());
+        pa_timeval_add(&mut tv, us);
+        if !p.check_ev.is_null() {
+            if let Some(restart) = (*p.api).time_restart {
+                restart(p.check_ev, &tv);
+            }
+        } else if let Some(new) = (*p.api).time_new {
+            p.check_ev = new(p.api, &tv, Some(on_check), (p as *mut Pulse).cast());
         }
     }
 }
 
-extern "C" fn on_check(a: *const pa_mainloop_api, e: *mut pa_time_event, _tv: *const libc::timeval, ud: *mut c_void) {
+extern "C" fn on_check(_a: *const pa_mainloop_api, _e: *mut pa_time_event, _tv: *const libc::timeval, ud: *mut c_void) {
     let p = unsafe { &mut *(ud as *mut Pulse) };
     unsafe {
-        if let Some(free) = (*a).time_free {
-            free(e);
-        }
         if p.ctx_retry {
             p.ctx_retry = false;
             connect(p);
@@ -340,7 +372,9 @@ extern "C" fn on_check(a: *const pa_mainloop_api, e: *mut pa_time_event, _tv: *c
         }
     }
     if p.shared.is_running() {
-        schedule_check(p);
+        // Sem nada para gravar, espaça (e o `poke` adianta).
+        let us = if p.ctx_retry || desired(p).is_some() { CHECK_US } else { IDLE_CHECK_US };
+        schedule_check(p, us);
     }
 }
 
@@ -365,16 +399,32 @@ fn descends_from(mut pid: u32, ancestor: u32) -> bool {
     false
 }
 
+/// `descends_from` com cache de 10 s.
+fn descends_cached(cache: &mut HashMap<(u32, u32), (bool, Instant)>, pid: u32, ancestor: u32) -> bool {
+    if let Some((r, at)) = cache.get(&(pid, ancestor))
+        && at.elapsed() < Duration::from_secs(10)
+    {
+        return *r;
+    }
+    if cache.len() > 64 {
+        cache.clear();
+    }
+    let r = descends_from(pid, ancestor);
+    cache.insert((pid, ancestor), (r, Instant::now()));
+    r
+}
+
 /// O que gravar agora.
-fn desired(p: &Pulse) -> Option<Target> {
+fn desired(p: &mut Pulse) -> Option<Target> {
     // Só com as barras visíveis e música tocando (pausado não há o que mostrar).
     if !p.shared.wants_audio() || !p.shared.media.lock().unwrap().playing {
         return None;
     }
     if p.shared.player_only() {
         if let Some(pl) = &p.last_player {
+            let cache = &mut p.ancestors;
             let hit = p.inputs.iter().find(|(_, _, pid, names)| {
-                (pl.pid != 0 && *pid != 0 && descends_from(*pid, pl.pid)) || pl.names.iter().any(|n| n.len() >= 3 && names.lines().any(|l| l == n || l.starts_with(n.as_str())))
+                (pl.pid != 0 && *pid != 0 && descends_cached(cache, *pid, pl.pid)) || pl.names.iter().any(|n| n.len() >= 3 && names.lines().any(|l| l == n || l.starts_with(n.as_str())))
             });
             if let Some((idx, sink, _, _)) = hit {
                 if let Some((_, source)) = p.monitors.iter().find(|(s, _)| s == sink) {

@@ -56,7 +56,10 @@ pub fn main() {
     crate::i18n::apply(cfg.language);
     log::info(&format!("Taskbeat {} no Linux; fonte: {:?}", env!("CARGO_PKG_VERSION"), crate::text::primary_font_file()));
     let shared = Arc::new(Shared::new(cfg));
-    stop_on_signals(shared.clone());
+    // Ctrl+C / `kill`: o tratador escreve no pipe de acordar, e a thread
+    // principal sai limpa.
+    system::stop_on_signals();
+    system::watch_portal();
 
     let (tx, rx) = channel::<App>();
     media::spawn(shared.clone());
@@ -72,22 +75,6 @@ pub fn main() {
     island::run(shared.clone(), rx);
     shared.running.store(false, Ordering::Relaxed);
     log::info("saindo");
-}
-
-/// Ctrl+C / `kill`: sai limpo (a thread principal acorda e vê o pedido).
-fn stop_on_signals(shared: Arc<Shared>) {
-    static SHARED: std::sync::OnceLock<Arc<Shared>> = std::sync::OnceLock::new();
-    let _ = SHARED.set(shared);
-    extern "C" fn on_signal(_: libc::c_int) {
-        if let Some(s) = SHARED.get() {
-            s.running.store(false, Ordering::Relaxed);
-        }
-        system::wake();
-    }
-    unsafe {
-        libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
-    }
 }
 
 /// Relê o `config.toml` quando ele é salvo (o usuário edita no editor de

@@ -112,6 +112,8 @@ pub struct Island {
     buf: Vec<u32>,
     cfg: Config,
     cfg_version: u64,
+    /// Aparência do portal já aplicada.
+    appearance_version: u64,
     colors: Colors,
     media: MediaInfo,
     media_version: u64,
@@ -178,6 +180,7 @@ impl Island {
             analyzer: Analyzer::new(cfg.bars, rate),
             colors: system::colors(cfg.palette),
             cfg_version: shared.config_version.load(Ordering::Relaxed),
+            appearance_version: 0,
             media,
             media_version: shared.media_version.load(Ordering::Relaxed),
             cfg,
@@ -297,6 +300,15 @@ impl Island {
 
     fn pull_config(&mut self) {
         let v = self.shared.config_version.load(Ordering::Relaxed);
+        // O portal mudou a cor de destaque ou o tema.
+        let av = system::appearance_version();
+        if av != self.appearance_version {
+            self.appearance_version = av;
+            self.colors = system::colors(self.cfg.palette);
+            self.last_sig = None;
+            self.last_still = None;
+            self.dirty = true;
+        }
         if v == self.cfg_version {
             return;
         }
@@ -312,6 +324,7 @@ impl Island {
         crate::i18n::apply(self.cfg.language);
         self.relayout();
         self.update_visibility();
+        audio::poke();
     }
 
     /// Esconde a ilha com "Mostrar música" desligado, ou sem música com
@@ -350,6 +363,7 @@ impl Island {
         }
         // Barras no card aberto mesmo com o visualizador da ilha desligado.
         self.shared.card_bars.store(open && self.cfg.show_visualizer, Ordering::Relaxed);
+        audio::poke();
         self.hover_since = None;
         self.leave_since = None;
         self.update_visibility();
@@ -823,11 +837,19 @@ pub fn run(shared: Arc<Shared>, rx: Receiver<App>) {
     let Some(win) = window::open(above) else {
         system::log::warn("sem janela: nem Wayland com layer-shell nem X11");
         // Sem onde mostrar a ilha: fica só a bandeja até o app ser fechado.
+        // Um sinal (Ctrl+C, `kill`) chega como byte no pipe de acordar.
+        let wake = system::wake_fd();
         while shared.is_running() {
-            if let Ok(App::Quit) = rx.recv_timeout(Duration::from_secs(1)) {
+            let mut fds = [libc::pollfd { fd: wake, events: libc::POLLIN, revents: 0 }];
+            unsafe { libc::poll(fds.as_mut_ptr(), 1, 1000) };
+            if fds[0].revents != 0 && system::drain_wake() {
+                break;
+            }
+            if rx.try_iter().any(|ev| matches!(ev, App::Quit)) {
                 break;
             }
         }
+        shared.running.store(false, Ordering::Relaxed);
         return;
     };
     system::log::info(&format!("janela: {} escala {}", win.name(), win.scale()));
@@ -842,8 +864,10 @@ pub fn run(shared: Arc<Shared>, rx: Receiver<App>) {
         let timeout = n.timeout();
         unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
         n.win.after_poll(fds[0].revents & libc::POLLIN != 0);
-        if fds[1].revents != 0 {
-            system::drain_wake();
+        if fds[1].revents != 0 && system::drain_wake() {
+            // SIGINT/SIGTERM: sai limpo.
+            shared.running.store(false, Ordering::Relaxed);
+            break;
         }
         if fds[0].revents & (libc::POLLHUP | libc::POLLERR) != 0 {
             system::log::warn("janela: conexão com o servidor gráfico caiu");

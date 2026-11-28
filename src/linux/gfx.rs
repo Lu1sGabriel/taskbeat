@@ -196,7 +196,13 @@ fn curl(url: &str) -> Option<Vec<u8>> {
         .spawn()
         .ok()?;
     let mut out = Vec::new();
-    child.stdout.take()?.take(MAX_BYTES).read_to_end(&mut out).ok()?;
+    let read_ok = child.stdout.take().is_some_and(|s| s.take(MAX_BYTES).read_to_end(&mut out).is_ok());
+    if !read_ok {
+        // Sem `wait`, o processo morto ficaria como zumbi.
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
     // Espera o curl terminar (com limite, para não ficar preso).
     let t = Instant::now();
     loop {
@@ -205,6 +211,7 @@ fn curl(url: &str) -> Option<Vec<u8>> {
             Ok(None) if t.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(20)),
             _ => {
                 let _ = child.kill();
+                let _ = child.wait();
                 return None;
             }
         }
