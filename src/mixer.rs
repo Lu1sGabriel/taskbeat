@@ -19,6 +19,7 @@ use crate::appicon;
 use crate::audio::log;
 use crate::render::Image;
 use crate::shared::{MixApp, MixCmd, MixerState, OutDevice, Shared};
+use crate::win::wait;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::Ordering;
@@ -326,7 +327,10 @@ type Described = (String, Option<Arc<Image>>);
 /// pode esperar. Até chegar, o app aparece com um nome provisório (o do
 /// pacote ou do .exe) e sem ícone; quando chega, o mixer relê.
 struct Names {
-    tx: Sender<(String, String)>,
+    /// `None` só enquanto cai (o `Drop` solta e acorda a thread para sair).
+    tx: Option<Sender<(String, String)>>,
+    /// Acorda a thread dos nomes depois de cada `send`.
+    wake: Option<Arc<wait::Event>>,
     done: Arc<Mutex<HashMap<String, Described>>>,
     asked: HashSet<String>,
 }
@@ -336,16 +340,44 @@ impl Names {
         let (tx, rx) = channel::<(String, String)>();
         let done: Arc<Mutex<HashMap<String, Described>>> = Arc::new(Mutex::new(HashMap::new()));
         let out = done.clone();
+        let wake = wait::Event::new().map(Arc::new);
+        let woken = wake.clone();
         let _ = std::thread::Builder::new().name("mixer-names".into()).spawn(move || {
             let _com = crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
             crate::system::background_thread();
-            while let Ok((key, shown)) = rx.recv() {
+            let one = |(key, shown): (String, String)| {
                 let d = describe(&key, &shown);
                 out.lock().unwrap_or_else(|e| e.into_inner()).insert(key, d);
                 let _ = refresh.send(MixCmd::Refresh);
+            };
+            match woken {
+                // STA: espera atendendo as mensagens da thread (o shell
+                // entrega chamadas por elas); um `recv()` puro travaria.
+                Some(ev) => loop {
+                    loop {
+                        match rx.try_recv() {
+                            Ok(job) => one(job),
+                            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                        }
+                    }
+                    // O evento fica sinalizado até alguém esperar: nenhum
+                    // `send` se perde. `None` aqui é erro: sem girar.
+                    if wait::co_wait(&[ev.handle()], None).is_none() {
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                },
+                None => rx.iter().for_each(one),
             }
         });
-        Names { tx, done, asked: HashSet::new() }
+        Names { tx: Some(tx), wake, done, asked: HashSet::new() }
+    }
+
+    /// Esquece os apps que não têm mais sessão de áudio (V6): o nome e o
+    /// ícone deles ficavam guardados para sempre.
+    fn prune(&mut self, alive: &HashSet<&str>) {
+        self.asked.retain(|k| alive.contains(k.as_str()));
+        self.done.lock().unwrap_or_else(|e| e.into_inner()).retain(|k, _| alive.contains(k.as_str()));
     }
 
     /// Nome e ícone do app `key` (provisórios enquanto não foram lidos).
@@ -353,10 +385,25 @@ impl Names {
         if let Some(d) = self.done.lock().unwrap_or_else(|e| e.into_inner()).get(key) {
             return d.clone();
         }
-        if self.asked.insert(key.to_string()) {
-            let _ = self.tx.send((key.to_string(), shown.to_string()));
+        if self.asked.insert(key.to_string())
+            && let Some(tx) = &self.tx
+        {
+            let _ = tx.send((key.to_string(), shown.to_string()));
+            if let Some(w) = &self.wake {
+                w.set();
+            }
         }
         (provisional_name(key, shown), None)
+    }
+}
+
+impl Drop for Names {
+    fn drop(&mut self) {
+        // Solta o canal e acorda a thread para ela ver que acabou.
+        self.tx = None;
+        if let Some(w) = &self.wake {
+            w.set();
+        }
     }
 }
 
@@ -510,6 +557,9 @@ impl Mixer {
                 }
             }
         }
+        // V6: o nome e o ícone de quem não tem mais sessão saem da memória.
+        let alive: HashSet<&str> = list.iter().map(|(_, _, _, _, key, _)| key.as_str()).collect();
+        self.names.prune(&alive);
         // Como no Windows: os sons do sistema primeiro; depois os que estão
         // tocando e os outros, por nome.
         apps.sort_by_key(|a| (!a.system, !a.active, a.name.to_lowercase()));
@@ -668,6 +718,18 @@ impl Mixer {
 #[cfg(test)]
 mod tests {
     use crate::audio::process::Proc;
+
+    /// V6: um app sem sessão de áudio sai dos nomes guardados e dos pedidos.
+    #[test]
+    fn nomes_sem_sessao_saem() {
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut n = super::Names::new(tx);
+        n.done.lock().unwrap().insert("a".into(), ("A".into(), None));
+        n.asked.extend(["a".to_string(), "b".to_string()]);
+        n.prune(&["b"].into_iter().collect());
+        assert!(n.done.lock().unwrap().is_empty());
+        assert_eq!(n.asked.iter().collect::<Vec<_>>(), ["b"]);
+    }
 
     fn p(pid: u32, parent: u32, stem: &str) -> Proc {
         Proc { pid, parent, stem: stem.into() }

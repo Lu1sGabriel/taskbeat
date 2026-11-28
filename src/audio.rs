@@ -152,6 +152,20 @@ fn process_client(pid: u32) -> Result<IAudioClient> {
 
 const PROCESS_RATE: u32 = 48_000;
 
+/// O loopback do sistema só sinaliza o evento a partir do Windows 10 1703
+/// (build 15063); antes disso, a leitura a cada 10 ms de sempre.
+const LOOPBACK_EVENT_BUILD: u32 = 15063;
+
+/// Espera por pacote no modo com evento. No silêncio não chegam pacotes, e o
+/// tempo limite só mantém as checagens (dispositivo, player, opção).
+const EVENT_WAIT_MS: u32 = 500;
+
+/// Modo compartilhado com evento: a doc do `IAudioClient::Initialize` pede
+/// `hnsBufferDuration = 0` e `hnsPeriodicity = 0` (o Windows usa o período
+/// dele). `fallback` é a duração de antes (100 ms), para quem recusar o 0.
+const EVENT_BUFFER: i64 = 0;
+const FALLBACK_BUFFER: i64 = 1_000_000;
+
 /// Captura do processo pronta para começar.
 struct Started {
     client: IAudioClient,
@@ -164,7 +178,7 @@ fn start_process_capture(pid: u32) -> Result<Started> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::CreateEventW;
     unsafe {
-        let client = process_client(pid)?;
+        let mut client = process_client(pid)?;
         // A captura por processo não informa o formato do mix: pedimos float
         // estéreo e o Windows converte.
         let fmt = WAVEFORMATEX {
@@ -176,14 +190,14 @@ fn start_process_capture(pid: u32) -> Result<Started> {
             wBitsPerSample: 32,
             cbSize: 0,
         };
-        client.Initialize(
-            AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-            1_000_000,
-            0,
-            &fmt,
-            None,
-        )?;
+        let flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        if let Err(e) = client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, EVENT_BUFFER, 0, &fmt, None) {
+            // Um segundo Initialize no mesmo cliente dá E_ALREADY_INITIALIZED:
+            // um cliente novo, com a duração de antes.
+            log::info(&format!("captura do player: buffer 0 recusado ({e}); usando 100 ms"));
+            client = process_client(pid)?;
+            client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, FALLBACK_BUFFER, 0, &fmt, None)?;
+        }
         let event = CreateEventW(None, false, false, None)?;
         let ready = client.SetEventHandle(event).and_then(|_| client.GetService::<IAudioCaptureClient>());
         match ready {
@@ -213,7 +227,7 @@ fn process_capture(shared: &Shared, app: &str, pid: u32, st: Started) -> Result<
                     return Ok(());
                 }
                 // Sem som o Windows não manda pacotes: o tempo limite mantém as checagens.
-                let _ = WaitForSingleObject(st.event, 100);
+                let _ = WaitForSingleObject(st.event, EVENT_WAIT_MS);
                 crate::stats::wake("audio-player");
                 if last_check.elapsed() > Duration::from_millis(1000) {
                     last_check = Instant::now();
@@ -242,10 +256,12 @@ fn process_capture(shared: &Shared, app: &str, pid: u32, st: Started) -> Result<
 /// achar o processo do player), até o player mudar (Ok), ou ocorrer um erro (Err).
 fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
     unsafe {
+        // Antes do cliente, para cair depois dele (o cliente sinaliza o evento).
+        let mut event: Option<windows::core::Owned<windows::Win32::Foundation::HANDLE>> = None;
         let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
         let id = device_id(&device)?;
-        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+        let mut client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
 
         let fmt_ptr = client.GetMixFormat()?;
         let fmt = *fmt_ptr;
@@ -273,29 +289,53 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
         };
         let block_align = fmt.nBlockAlign as usize;
 
-        // 100 ms de buffer, modo compartilhado + loopback.
-        let init = client.Initialize(
-            AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_LOOPBACK,
-            1_000_000,
-            0,
-            fmt_ptr,
-            None,
-        );
+        // Com evento (Windows 10 1703+): acorda só quando chega pacote. Sem ele,
+        // ou se o Windows recusar: 100 ms de buffer e leitura a cada 10 ms.
+        if crate::system::windows_build() >= LOOPBACK_EVENT_BUILD {
+            match windows::Win32::System::Threading::CreateEventW(None, false, false, None) {
+                Ok(h) => {
+                    let h = windows::core::Owned::new(h);
+                    let init = client
+                        .Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK, EVENT_BUFFER, 0, fmt_ptr, None)
+                        .and_then(|()| client.SetEventHandle(*h));
+                    match init {
+                        Ok(()) => event = Some(h),
+                        Err(e) => {
+                            log::info(&format!("loopback com evento recusado ({e}); lendo a cada 10 ms"));
+                            // Um segundo Initialize dá E_ALREADY_INITIALIZED.
+                            client = match device.Activate(CLSCTX_ALL, None) {
+                                Ok(c) => c,
+                                Err(e) => {
+                                    CoTaskMemFree(Some(fmt_ptr as _));
+                                    return Err(e);
+                                }
+                            };
+                        }
+                    }
+                }
+                Err(e) => log::info(&format!("loopback: evento indisponível ({e})")),
+            }
+        }
+        let init = if event.is_some() { Ok(()) } else { client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, FALLBACK_BUFFER, 0, fmt_ptr, None) };
         CoTaskMemFree(Some(fmt_ptr as _));
         init?;
 
         let capture: IAudioCaptureClient = client.GetService()?;
         shared.sample_rate.store(rate, Ordering::Relaxed);
         client.Start()?;
-        log::info(&format!("loopback iniciado: {rate} Hz, {channels} canais, {kind:?}"));
+        log::info(&format!("loopback iniciado: {rate} Hz, {channels} canais, {kind:?}, {}", if event.is_some() { "com evento" } else { "a cada 10 ms" }));
 
         let mut last_device_check = Instant::now();
         let result = loop {
             if !shared.is_running() {
                 break Ok(());
             }
-            std::thread::sleep(Duration::from_millis(10));
+            match &event {
+                Some(h) => {
+                    let _ = windows::Win32::System::Threading::WaitForSingleObject(**h, EVENT_WAIT_MS);
+                }
+                None => std::thread::sleep(Duration::from_millis(10)),
+            }
             crate::stats::wake("audio-loopback");
 
             if last_device_check.elapsed() > Duration::from_millis(1500) {

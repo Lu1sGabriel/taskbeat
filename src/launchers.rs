@@ -17,12 +17,13 @@ use crate::shared::{Launcher, Shared};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, WAIT_OBJECT_0};
+use crate::win::wait;
+use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE};
 use windows::Win32::Storage::FileSystem::{
     FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification,
 };
 use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_NAME, RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW};
-use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects};
+use windows::Win32::System::Threading::CreateEventW;
 use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_Programs, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoTaskMemFree};
 use windows::Win32::UI::Shell::{
@@ -259,6 +260,10 @@ enum Source {
 struct Watch {
     handles: Vec<HANDLE>,
     sources: Vec<Source>,
+    /// Sem nada para vigiar, a espera usa este evento (nunca sinalizado): o
+    /// `CoWaitForMultipleHandles` não aceita zero handles, e a thread (STA)
+    /// continua atendendo as mensagens dela.
+    idle: Option<wait::Event>,
 }
 
 impl Watch {
@@ -284,7 +289,7 @@ impl Watch {
     /// Vigia as pastas `dirs` (com as subpastas): arquivos ou pastas criados,
     /// renomeados ou apagados.
     fn dirs(dirs: &[String]) -> Self {
-        let mut w = Watch { handles: Vec::new(), sources: Vec::new() };
+        let mut w = Watch { handles: Vec::new(), sources: Vec::new(), idle: wait::Event::new() };
         for d in dirs.iter().filter(|d| !d.is_empty()) {
             let filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME;
             if let Ok(h) = unsafe { FindFirstChangeNotificationW(&HSTRING::from(d.as_str()), true, filter) } {
@@ -318,15 +323,24 @@ impl Watch {
 
     /// Espera até `max` por um aviso. `true` se algo mudou (e já volta a vigiar).
     fn wait(&self, max: Duration) -> bool {
+        // Thread STA: espera atendendo as mensagens dela (nunca MTA para o shell).
         if self.handles.is_empty() {
-            std::thread::sleep(max);
+            match &self.idle {
+                Some(ev) => {
+                    let _ = wait::co_wait(&[ev.handle()], Some(max));
+                }
+                None => std::thread::sleep(max),
+            }
             return false;
         }
-        let r = unsafe { WaitForMultipleObjects(&self.handles, false, max.as_millis() as u32) };
-        let i = r.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
-        if i >= self.handles.len() {
+        let t = Instant::now();
+        let Some(i) = wait::co_wait(&self.handles, Some(max)) else {
+            // Um erro (e não o tempo esgotado) volta na hora: sem girar.
+            if t.elapsed() < max / 2 {
+                std::thread::sleep(max);
+            }
             return false;
-        }
+        };
         unsafe {
             match self.sources[i] {
                 Source::Dir => {

@@ -19,6 +19,7 @@ use windows::Win32::UI::Shell::{
     QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
+    IsWindow,
     FindWindowExW, FindWindowW, GW_HWNDPREV, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowRect,
 };
 use windows::core::{PCWSTR, w};
@@ -70,8 +71,31 @@ fn keep_clear(mut x: i32, w: i32, lo: i32, hi: i32, avoid: &[(i32, i32)], margin
     x
 }
 
+/// A barra de tarefas principal. Guardada por até 2 s: este caminho roda em
+/// todo quadro do widget, e o `FindWindowW` olha todas as janelas. Uma barra
+/// fechada (Explorer reiniciando) cai na hora pelo `IsWindow`, e o
+/// `TaskbarCreated` (tray.rs) também a descarta.
 pub fn taskbar_hwnd() -> Option<HWND> {
-    unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok() }
+    let mut c = taskbar_cache().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((h, at)) = *c {
+        let hwnd = HWND(h as *mut core::ffi::c_void);
+        if at.elapsed() < Duration::from_secs(2) && unsafe { IsWindow(Some(hwnd)).as_bool() } {
+            return Some(hwnd);
+        }
+    }
+    let found = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok() };
+    *c = found.map(|h| (h.0 as isize, Instant::now()));
+    found
+}
+
+fn taskbar_cache() -> &'static Mutex<Option<(isize, Instant)>> {
+    static CACHE: Mutex<Option<(isize, Instant)>> = Mutex::new(None);
+    &CACHE
+}
+
+/// Esquece a barra guardada (`TaskbarCreated`: uma barra nova nasceu).
+pub fn forget_taskbar() {
+    *taskbar_cache().lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 fn rect_of(hwnd: HWND) -> Option<RECT> {

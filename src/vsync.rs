@@ -118,10 +118,52 @@ impl Drop for Pacer {
     }
 }
 
+/// Tentar de novo a saída de um monitor sem saída DXGI (a cada 30 s) e conferir
+/// se a lista de placas mudou (a cada 2 s).
+const RETRY_NONE: Duration = Duration::from_secs(30);
+const RETRY_ERR: Duration = Duration::from_secs(2);
+const CHECK_CURRENT: Duration = Duration::from_secs(2);
+
+/// A saída guardada do monitor seguido. Uma busca por quadro custaria caro, e
+/// guardar um `None` para sempre deixava o app no `DwmFlush` (V7): por isso a
+/// factory fica guardada, e a busca volta quando ela deixa de ser a atual (uma
+/// placa ou um monitor entrou ou saiu) ou a cada 30 s enquanto não há saída.
+struct Found {
+    mon: isize,
+    factory: Option<IDXGIFactory1>,
+    output: Option<IDXGIOutput>,
+    /// Sem saída: quando procurar de novo.
+    retry_at: Instant,
+    checked: Instant,
+}
+
+impl Found {
+    fn find(mon: isize) -> Found {
+        let factory = unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }.ok();
+        let output = factory.as_ref().and_then(|f| find_output(f, mon));
+        let now = Instant::now();
+        Found { mon, factory, output, retry_at: now + RETRY_NONE, checked: now }
+    }
+
+    /// Ainda serve para `mon`? (senão, procura de novo)
+    fn stale(&mut self, mon: isize) -> bool {
+        if self.mon != mon {
+            return true;
+        }
+        if self.output.is_none() && Instant::now() >= self.retry_at {
+            return true;
+        }
+        if self.checked.elapsed() > CHECK_CURRENT {
+            self.checked = Instant::now();
+            return self.factory.as_ref().is_some_and(|f| !unsafe { f.IsCurrent() }.as_bool());
+        }
+        false
+    }
+}
+
 /// Saída de vídeo (DXGI) do monitor `mon`; sem correspondência, a primeira.
-fn find_output(mon: isize) -> Option<IDXGIOutput> {
+fn find_output(factory: &IDXGIFactory1, mon: isize) -> Option<IDXGIOutput> {
     unsafe {
-        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
         let mut first = None;
         for i in 0.. {
             let Ok(adapter) = factory.EnumAdapters1(i) else { break };
@@ -140,7 +182,7 @@ fn find_output(mon: isize) -> Option<IDXGIOutput> {
 }
 
 fn run(inner: &Inner) {
-    let mut output: Option<(isize, Option<IDXGIOutput>)> = None;
+    let mut output: Option<Found> = None;
     let mut last = Instant::now();
     let mut interval = 1.0 / 60.0f32;
     let mut count = 0u32;
@@ -156,14 +198,22 @@ fn run(inner: &Inner) {
             continue;
         }
         let mon = inner.monitor.load(Ordering::Relaxed);
-        if output.as_ref().map(|o| o.0) != Some(mon) {
-            output = Some((mon, find_output(mon)));
+        if output.as_mut().is_none_or(|o| o.stale(mon)) {
+            output = Some(Found::find(mon));
         }
         let t0 = Instant::now();
-        let waited = match output.as_ref().and_then(|o| o.1.as_ref()) {
+        let waited = match output.as_ref().and_then(|o| o.output.as_ref()) {
             Some(o) => unsafe { o.WaitForVBlank().is_ok() },
             None => false,
         };
+        // A saída falhou (monitor desligado, placa trocada): some do cache, e a
+        // busca volta em 2 s (o `retry_at` segura o ritmo).
+        if !waited
+            && let Some(o) = &mut output
+            && o.output.take().is_some()
+        {
+            o.retry_at = Instant::now() + RETRY_ERR;
+        }
         if !waited {
             unsafe {
                 let _ = DwmFlush();

@@ -35,6 +35,27 @@ pub fn background_thread() {
 
 /// Devolve ao Windows as páginas que não estão em uso (ex.: as que só serviram
 /// para iniciar ou para a tela de configurações). Voltam sob demanda.
+/// Número da build do Windows (10.0.**19045**), pelo `RtlGetVersion`, que não
+/// mente conforme o manifesto como o `GetVersionEx`. 0 se não der para ler.
+pub fn windows_build() -> u32 {
+    static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *BUILD.get_or_init(|| {
+        #[repr(C)]
+        struct OsVersionInfoW {
+            size: u32,
+            major: u32,
+            minor: u32,
+            build: u32,
+            platform: u32,
+            csd: [u16; 128],
+        }
+        windows_core::link!("ntdll.dll" "system" fn RtlGetVersion(info: *mut OsVersionInfoW) -> i32);
+        let mut info = OsVersionInfoW { size: std::mem::size_of::<OsVersionInfoW>() as u32, major: 0, minor: 0, build: 0, platform: 0, csd: [0; 128] };
+        // STATUS_SUCCESS = 0.
+        if unsafe { RtlGetVersion(&mut info) } == 0 { info.build } else { 0 }
+    })
+}
+
 pub fn trim_memory() {
     unsafe {
         let _ = SetProcessWorkingSetSizeEx(GetCurrentProcess(), usize::MAX, usize::MAX, SETPROCESSWORKINGSETSIZEEX_FLAGS(0));

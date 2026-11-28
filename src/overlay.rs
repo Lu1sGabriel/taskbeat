@@ -36,6 +36,7 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CAPITAL, VK_ESCAPE, VK_NUMLOCK,
 };
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
@@ -94,6 +95,19 @@ thread_local! {
     static LOCK_DOWN: Cell<[bool; 2]> = const { Cell::new([false, false]) };
     /// O Windows avisou que tema/cor de destaque mudou (em vez de consultar sempre).
     static COLORS_DIRTY: Cell<bool> = const { Cell::new(false) };
+    /// A ordem das janelas pode ter mudado (o widget mudou de posição na pilha
+    /// ou outra janela ficou ativa): confere no próximo quadro se a barra de
+    /// tarefas subiu por cima do widget.
+    static Z_DIRTY: Cell<bool> = const { Cell::new(false) };
+}
+
+/// De quanto em quanto tempo conferir a ordem mesmo sem aviso (segurança).
+const Z_CHECK: Duration = Duration::from_secs(2);
+
+/// Outra janela veio para a frente (o menu Iniciar, a Pesquisa, o painel de
+/// notificações, um clique na barra): a barra pode ter subido.
+unsafe extern "system" fn foreground_changed(_h: HWINEVENTHOOK, _ev: u32, _hwnd: HWND, _obj: i32, _child: i32, _thread: u32, _time: u32) {
+    Z_DIRTY.with(|z| z.set(true));
 }
 
 fn push(win: Win, ev: Ev) {
@@ -162,6 +176,11 @@ unsafe extern "system" fn widget_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
         }
         if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED | WM_SYSCOLORCHANGE) {
             COLORS_DIRTY.with(|c| c.set(true));
+        }
+        // O `present` (UpdateLayeredWindow) não muda a ordem, mas mudar de
+        // posição pode subir a janela junto com a barra.
+        if msg == WM_WINDOWPOSCHANGED && lp.0 != 0 && !(*(lp.0 as *const WINDOWPOS)).flags.contains(SWP_NOZORDER) {
+            Z_DIRTY.with(|z| z.set(true));
         }
         mouse(Win::Widget, hwnd, msg, wp, lp).unwrap_or_else(|| DefWindowProcW(hwnd, msg, wp, lp))
     }
@@ -630,6 +649,10 @@ struct Overlay {
     // áudio / visibilidade
     last_written: u64,
     last_audio: Instant,
+    /// A ordem das janelas pode ter mudado (`Z_DIRTY`, tirado pelo laço).
+    z_dirty: bool,
+    /// Última conferência da ordem Z (`keep_on_top`).
+    last_z: Option<Instant>,
     /// `None` = nunca (ou forçar o silêncio).
     last_sound: Option<Instant>,
     /// `None` = refazer o layout no próximo tick.
@@ -855,6 +878,8 @@ fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
         seek_pending: None,
         last_written: 0,
         last_audio: now,
+        z_dirty: true,
+        last_z: None,
         last_sound: None,
         last_layout: None,
         last_colors: now,
@@ -901,6 +926,9 @@ fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
     ov.set_period(ACTIVE_PERIOD_MS);
     ov.update_hook();
     ov.attach_to_taskbar();
+    // Uma janela ativada (o menu Iniciar, a Pesquisa, o painel de notificações)
+    // pode fazer a barra subir: acorda o laço para conferir.
+    let fg_hook = unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(foreground_changed), 0, 0, WINEVENT_OUTOFCONTEXT) };
 
     let mut msg = MSG::default();
     let handles: Vec<HANDLE> = std::iter::once(ov.timer).chain(ov.pacer.as_ref().map(|p| p.event())).collect();
@@ -918,7 +946,11 @@ fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
         if !ov.shared.is_running() {
             break;
         }
-        let has_input = EVENTS.with(|e| !e.borrow().is_empty()) || LOCK_KEYS.with(|q| !q.borrow().is_empty());
+        // Consumido aqui (e não no `keep_on_top`): com o widget escondido ele
+        // não roda, e o aviso ficaria ligado para sempre.
+        let z_dirty = Z_DIRTY.with(|z| z.replace(false));
+        ov.z_dirty |= z_dirty;
+        let has_input = EVENTS.with(|e| !e.borrow().is_empty()) || LOCK_KEYS.with(|q| !q.borrow().is_empty()) || z_dirty;
         let vblank = handles.len() > 1 && r.0 == WAIT_OBJECT_0.0 + 1;
         let pacing = ov.pacer.as_ref().is_some_and(|p| p.active());
         if vblank {
@@ -937,6 +969,9 @@ fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
     }
 
     unsafe {
+        if !fg_hook.is_invalid() {
+            let _ = UnhookWinEvent(fg_hook);
+        }
         if let Some(h) = ov.hook.take() {
             let _ = UnhookWindowsHookEx(h);
         }
@@ -1544,8 +1579,15 @@ impl Overlay {
         (a < 1.0 || b < 1.0).then_some((a, b))
     }
 
-    /// Se o usuário clicou na barra, ela subiu na ordem Z: voltamos para cima dela.
-    fn keep_on_top(&self) {
+    /// Se o usuário clicou na barra, ela subiu na ordem Z: voltamos para cima
+    /// dela. Olhar a ordem custa até 256 `GetWindow`: só quando algo mudou
+    /// (`Z_DIRTY`) ou a cada 2 s.
+    fn keep_on_top(&mut self) {
+        let dirty = std::mem::take(&mut self.z_dirty);
+        if !dirty && self.last_z.is_some_and(|t| t.elapsed() < Z_CHECK) {
+            return;
+        }
+        self.last_z = Some(Instant::now());
         unsafe {
             if let Some(tray) = taskbar::taskbar_hwnd() {
                 if taskbar::taskbar_is_above(self.hwnd, tray) {

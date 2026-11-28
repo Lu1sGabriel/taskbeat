@@ -341,6 +341,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         // Explorer reiniciou: recoloca o ícone.
         m if m == tc && tc != 0 => {
+            crate::taskbar::forget_taskbar();
             add_icon(hwnd);
             LRESULT(0)
         }
