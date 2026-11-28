@@ -431,6 +431,8 @@ fn ns(s: &str) -> Retained<NSString> {
 pub fn open(mtm: MainThreadMarker) {
     if with(|s| s.window.makeKeyAndOrderFront(None)).is_some() {
         super::compat::activate(mtm);
+        // Estava escondida: os controles podem estar velhos.
+        refresh();
         return;
     }
     let s = build(mtm);
@@ -644,6 +646,11 @@ fn page_view(mtm: MainThreadMarker, page: &Page, rows: &mut Vec<RowView>, previe
 /// Atualiza controles, estados (opções dependentes) e prévias.
 pub fn refresh() {
     with(|s| {
+        // Escondida (fechada), não há o que atualizar: ao abrir, `open` chama
+        // de novo (D21).
+        if !s.window.isVisible() {
+            return;
+        }
         let cfg = shared().config();
         for r in &s.rows {
             let v = get(&cfg, r.key);

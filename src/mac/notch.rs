@@ -269,9 +269,10 @@ pub fn start(mtm: MainThreadMarker) {
     let monitor = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(NSEventMask::MouseMoved | NSEventMask::LeftMouseDragged, &block);
 
     // Temporizador lento (2 Hz): volume com o card aberto, sessão, etc.
-    // Common modes (B12): segue com o menu aberto. A tolerância e o invalidate
-    // quando não precisa ficam para o PR-24 (D4), que mexe nestas linhas.
-    let timer = super::compat::common_timer(0.5, &target(), sel!(tick:), 0.0);
+    // Common modes (B12): segue com o menu aberto. Tolerância de 10% (D4): o
+    // sistema junta as acordadas com outras (o OSD e a letra têm intervalos
+    // menores que 0,1 s, e a tolerância deles segue menor que o intervalo).
+    let timer = super::compat::common_timer(0.5, &target(), sel!(tick:), 0.05);
 
     let mut tr = TextRenderer::new();
     tr.set_scale(s);
@@ -438,6 +439,7 @@ pub fn tick() {
     with(|n| {
         n.pull_media();
         n.pull_config();
+        n.volume.flush();
         if n.open_target && n.last_volume_poll.elapsed() > Duration::from_millis(900) {
             n.volume.poll();
             n.last_volume_poll = Instant::now();
@@ -911,6 +913,7 @@ impl Notch {
     }
 
     fn mouse_up(&mut self, x: f32, y: f32) {
+        self.volume.flush();
         let open = self.open_target && self.open.value(Instant::now()) > 0.85;
         let hit = self.hit(x, y, open);
         let sh = shared();

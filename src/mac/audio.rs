@@ -17,6 +17,7 @@ use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFStri
 use objc2_foundation::{NSArray, NSNumber, NSString, NSUUID};
 use std::ptr::NonNull;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 fn addr(selector: u32, scope: u32) -> AudioObjectPropertyAddress {
@@ -39,6 +40,20 @@ pub(super) fn default_output() -> Option<AudioObjectID> {
 fn device_uid(dev: AudioObjectID) -> Option<CFRetained<CFString>> {
     let p: *const CFString = get(dev, addr(kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal), std::ptr::null())?;
     NonNull::new(p as *mut CFString).map(|p| unsafe { CFRetained::from_raw(p) })
+}
+
+/// Sobe quando o Core Audio avisa que a saída padrão mudou.
+static OUTPUT_GEN: AtomicU32 = AtomicU32::new(0);
+
+/// Registra o aviso da saída padrão (vale a vida inteira do app). `false`: sem
+/// aviso, e a saída é conferida a cada volta do laço, como antes.
+fn watch_default_output() -> bool {
+    let a = addr(kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal);
+    let block: RcBlock<dyn Fn(u32, NonNull<AudioObjectPropertyAddress>)> = RcBlock::new(|_n: u32, _a: NonNull<AudioObjectPropertyAddress>| {
+        OUTPUT_GEN.fetch_add(1, Ordering::Relaxed);
+    });
+    // O Core Audio copia o bloco e o guarda.
+    unsafe { AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject as u32, NonNull::from(&a), None, RcBlock::as_ptr(&block)) == 0 }
 }
 
 fn key(k: &std::ffi::CStr) -> CFRetained<CFString> {
@@ -285,6 +300,8 @@ pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
                 log::info("áudio: este macOS não tem captura do som do sistema (só no 14.2+); barras mostram o indicador");
                 return;
             }
+            let watched = watch_default_output();
+            let mut output_gen = OUTPUT_GEN.load(Ordering::Relaxed);
             let mut cap: Option<Capture> = None;
             let mut cap_since: Option<std::time::Instant> = None;
             let mut failures = 0u32;
@@ -309,7 +326,12 @@ pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
                     continue;
                 }
                 // Trocou a saída (fone, AirPods…): refaz o tap na nova.
-                if let Some(c) = &cap {
+                // O aviso do Core Audio diz quando olhar (sem ele, a cada volta).
+                let moved = output_gen != OUTPUT_GEN.load(Ordering::Relaxed);
+                if let Some(c) = &cap
+                    && (moved || !watched)
+                {
+                    output_gen = OUTPUT_GEN.load(Ordering::Relaxed);
                     let now = default_output().and_then(device_uid).map(|u| u.to_string());
                     if now.is_some_and(|u| u != c.output_uid) {
                         log::info("áudio: saída padrão mudou, recriando o tap");

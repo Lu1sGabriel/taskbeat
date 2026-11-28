@@ -53,8 +53,27 @@ const ESTIMATE_AHEAD: Duration = Duration::from_secs(3);
 const ART_SETTLE: Duration = Duration::from_secs(6);
 /// Consulta por AppleScript (só na reserva, sem o adaptador).
 const SCRIPT_POLL: Duration = Duration::from_secs(3);
+/// Sem um player respondendo, as consultas vão se espaçando até isto (D1).
+const SCRIPT_POLL_MAX: Duration = Duration::from_secs(30);
 /// Sem nenhuma resposta do adaptador por este tempo com um player aberto: usa a reserva.
 const ADAPTER_SILENT: Duration = Duration::from_secs(4);
+
+/// De onde veio uma capa: hash e tamanho do texto (o base64 ou o endereço).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+struct ArtKey {
+    hash: u64,
+    len: usize,
+}
+
+impl ArtKey {
+    fn of(s: &str) -> Self {
+        Self { hash: crate::text_cache::hash_text(s), len: s.len() }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
 
 enum Ev {
     Cmd(MediaCmd),
@@ -204,6 +223,7 @@ pub fn spawn(shared: Arc<Shared>, notify: fn()) {
             let mut live = adapter.as_ref().is_some_and(|a| a.stream(tx.clone()));
             let mut restarts = 0u32;
             let mut last_script = crate::clock::back(Instant::now(), SCRIPT_POLL);
+            let mut script_wait = SCRIPT_POLL;
             let started = Instant::now();
             while shared.is_running() {
                 match rx.recv_timeout(SCRIPT_POLL) {
@@ -226,18 +246,35 @@ pub fn spawn(shared: Arc<Shared>, notify: fn()) {
                 }
                 // Reserva por AppleScript: sem adaptador, ou adaptador mudo com um player aberto.
                 let silent = !live || (st.adapter_empty() && started.elapsed() > ADAPTER_SILENT);
-                if silent && last_script.elapsed() >= SCRIPT_POLL {
+                if silent && last_script.elapsed() >= script_wait {
                     last_script = Instant::now();
-                    if let Some(info) = script::read() {
-                        st.script_data(info);
-                    } else if !live {
-                        st.publish_empty();
+                    // Só com o Spotify ou a Música abertos: o AppleScript só lê
+                    // esses dois, e cada consulta abre processos (D1).
+                    let open = players_open();
+                    let read = if open { script::read() } else { None };
+                    // Fechados, a consulta da lista de apps não abre processo:
+                    // segue a cada 3 s. Abertos e sem resposta, espaça.
+                    script_wait = if open && read.is_none() { (script_wait * 2).min(SCRIPT_POLL_MAX) } else { SCRIPT_POLL };
+                    match read {
+                        Some(info) => st.script_data(info),
+                        None if !live => st.publish_empty(),
+                        None => {}
                     }
                 }
             }
             shutdown();
         })
         .expect("thread de mídia");
+}
+
+/// O Spotify ou a Música estão abertos? Uma consulta à lista de apps em
+/// execução, sem abrir processo.
+fn players_open() -> bool {
+    use objc2_app_kit::NSRunningApplication;
+    use objc2_foundation::NSString;
+    ["com.spotify.client", "com.apple.Music"]
+        .iter()
+        .any(|b| !NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(b)).is_empty())
 }
 
 /// Faixa atual e como ela terminou (troca automática × manual).
@@ -279,12 +316,13 @@ struct State {
     tracks: Tracks,
     last_manual: Option<Instant>,
     auto_seq: u64,
-    /// Capa decodificada e o texto base64 de onde veio.
+    /// Capa decodificada e a chave de onde veio (hash e tamanho do base64 ou
+    /// do endereço: comparar uma capa inteira, e cloná-la, custa megabytes).
     art: Option<Arc<Image>>,
-    art_src: String,
+    art_src: ArtKey,
     /// Troca de faixa: quando foi e qual capa havia (espera a nova chegar).
     changed_at: Option<Instant>,
-    art_at_change: String,
+    art_at_change: ArtKey,
     apps: HashMap<String, (String, Option<Arc<Image>>)>,
     /// Origem da última informação publicada pelo AppleScript (para os comandos).
     script_app: Option<&'static str>,
@@ -321,9 +359,9 @@ impl State {
             last_manual: None,
             auto_seq: 0,
             art: None,
-            art_src: String::new(),
+            art_src: ArtKey::default(),
             changed_at: None,
-            art_at_change: String::new(),
+            art_at_change: ArtKey::default(),
             apps: HashMap::new(),
             script_app: None,
         }
@@ -433,10 +471,11 @@ impl State {
             }
         }
         // Capa (base64): só decodifica quando muda.
-        let old_src = self.art_src.clone();
+        let old_src = self.art_src;
         let src = p.get("artworkData").and_then(Value::as_str).unwrap_or("");
-        if src != self.art_src {
-            self.art_src = src.to_string();
+        let key = ArtKey::of(src);
+        if key != self.art_src {
+            self.art_src = key;
             self.art = if src.is_empty() { None } else { gfx::base64_decode(src).and_then(|b| gfx::decode_square(&b, ART_SIZE)).map(Arc::new) };
         }
         info.art = self.art.clone();
@@ -464,9 +503,10 @@ impl State {
             can_seek: s.dur > 0.0,
             ..Default::default()
         };
-        let old_src = self.art_src.clone();
-        if s.art_url != self.art_src {
-            self.art_src = s.art_url.clone();
+        let old_src = self.art_src;
+        let key = ArtKey::of(&s.art_url);
+        if key != self.art_src {
+            self.art_src = key;
             self.art = script::fetch_art(&s.art_url).and_then(|b| gfx::decode_square(&b, ART_SIZE)).map(Arc::new);
         }
         let mut info = info;
@@ -476,7 +516,7 @@ impl State {
 
     /// Troca de faixa, app de origem e publicação.
     /// `old_art`: a capa que havia antes desta leitura (a da faixa anterior, se trocou).
-    fn finish(&mut self, mut info: MediaInfo, bundle: String, old_art: String) {
+    fn finish(&mut self, mut info: MediaInfo, bundle: String, old_art: ArtKey) {
         let now = Instant::now();
         let manual = self.last_manual.is_some_and(|t| t.elapsed() < MANUAL_WINDOW);
         let key = (bundle.clone(), info.title.clone(), info.artist.clone());
@@ -635,6 +675,11 @@ pub(super) fn app_info(bundle: &str) -> (String, Option<Arc<Image>>) {
 mod script {
     use crate::shared::MediaCmd;
     use std::process::Command;
+    use std::time::Duration;
+
+    /// Tempo máximo de um `osascript` (o app pode estar travado, ou o macOS
+    /// esperando a permissão).
+    const OSASCRIPT_MAX: Duration = Duration::from_secs(3);
 
     pub struct Info {
         pub app: &'static str,
@@ -656,12 +701,49 @@ mod script {
 
     /// Saída do script ou, se falhar, o erro (stderr).
     fn osascript_full(src: &str) -> Result<String, String> {
-        let out = Command::new("/usr/bin/osascript").arg("-e").arg(src).output().map_err(|e| e.to_string())?;
+        let out = run_timed(Command::new("/usr/bin/osascript").arg("-e").arg(src), OSASCRIPT_MAX)?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
         } else {
             Err(String::from_utf8_lossy(&out.stderr).trim_end().to_string())
         }
+    }
+
+    /// Roda um comando com tempo máximo e devolve o que ele escreveu.
+    ///
+    /// A entrada é nula e as saídas, pipes: sem isso o `spawn` herda as três
+    /// (as do app), e o `-1743` (permissão negada) não chegaria. Estourado o
+    /// tempo, mata e **sempre** espera (senão fica um processo zumbi).
+    fn run_timed(cmd: &mut Command, max: Duration) -> Result<std::process::Output, String> {
+        use std::io::Read;
+        use std::process::Stdio;
+        let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+        let t0 = std::time::Instant::now();
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(s)) => break Ok(s),
+                Ok(None) if t0.elapsed() < max => std::thread::sleep(Duration::from_millis(20)),
+                Ok(None) => break Err("tempo esgotado".to_string()),
+                Err(e) => break Err(e.to_string()),
+            }
+        };
+        let status = match status {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
+        };
+        // O processo acabou: o que ele escreveu está nos pipes (é pouco texto).
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        if let Some(mut s) = child.stdout.take() {
+            let _ = s.read_to_end(&mut out);
+        }
+        if let Some(mut s) = child.stderr.take() {
+            let _ = s.read_to_end(&mut err);
+        }
+        Ok(std::process::Output { status, stdout: out, stderr: err })
     }
 
     /// Nome do app no AppleScript a partir do identificador do pacote.

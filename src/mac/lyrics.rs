@@ -58,6 +58,8 @@ const LEVEL_FULL: isize = 24 + 2;
 const MARGIN: f64 = 24.0;
 /// Soltando o painel a menos disto do centro de um lugar pronto, ele gruda lá (pontos).
 const SNAP: f64 = 56.0;
+/// Quadros por segundo do fundo animado em tela cheia, sozinho.
+const BG_FPS: u32 = 12;
 
 /// Letra que chegou do buscador (outra thread): (música, letra).
 static FETCHED: Mutex<Option<(String, Lyrics)>> = Mutex::new(None);
@@ -124,6 +126,16 @@ pub fn tick() {
     with(|o| o.tick());
 }
 
+/// A música mudou: com a janela escondida, o temporizador está parado e é
+/// este aviso que a faz reaparecer.
+pub fn media_changed() {
+    with(|o| {
+        if o.timer.is_none() {
+            o.tick();
+        }
+    });
+}
+
 /// Quadro do vblank (animações).
 pub fn frame() {
     with(|o| {
@@ -152,7 +164,9 @@ struct Overlay {
     view: Retained<LyricsView>,
     content: Retained<CALayer>,
     ticker: Option<Ticker>,
-    timer: Retained<NSTimer>,
+    /// Só com a janela à vista (D4): um temporizador invalidado não volta, e
+    /// quem faz a letra aparecer (música, opções) a acorda (`sync_timer`).
+    timer: Option<Retained<NSTimer>>,
     cfg: Config,
     card_cfg: Config,
     cfg_version: u64,
@@ -234,7 +248,6 @@ impl Overlay {
         let area = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), rect, opts, Some(&view), None) };
         view.addTrackingArea(&area);
         window.setContentView(Some(&view));
-        let timer = super::compat::common_timer(TICK, &target(), sel!(lyricsTick:), 0.02);
         let cfg = shared().config();
         let now = Instant::now();
         let mut o = Overlay {
@@ -243,7 +256,7 @@ impl Overlay {
             view,
             content,
             ticker: None,
-            timer,
+            timer: None,
             card_cfg: card_config(&cfg),
             colors: system::colors(mtm, cfg.palette),
             cfg_version: u64::MAX,
@@ -291,8 +304,10 @@ impl Overlay {
         o
     }
 
-    fn close(self) {
-        self.timer.invalidate();
+    fn close(mut self) {
+        if let Some(t) = self.timer.take() {
+            t.invalidate();
+        }
         drop(self.ticker);
         self.window.orderOut(None);
         view::forget();
@@ -320,6 +335,7 @@ impl Overlay {
         if self.play_override.is_some_and(|(p, t)| p == self.media.playing || t.elapsed() > Duration::from_secs(2)) {
             self.play_override = None;
         }
+        self.volume.flush();
         if self.has_volume() && self.visible && self.last_vol_poll.is_none_or(|t| t.elapsed() > Duration::from_millis(900)) {
             self.volume.poll();
             self.last_vol_poll = Some(now);
@@ -329,11 +345,31 @@ impl Overlay {
         self.schedule();
     }
 
-    /// Animando: vblank a 60 Hz; parado, só o temporizador lento.
+    /// Com a janela escondida, o temporizador de 10 Hz para; à vista, anda.
+    fn sync_timer(&mut self) {
+        if self.visible {
+            if self.timer.is_none() {
+                self.timer = Some(super::compat::common_timer(TICK, &target(), sel!(lyricsTick:), 0.02));
+            }
+        } else if let Some(t) = self.timer.take() {
+            t.invalidate();
+        }
+    }
+
+    /// Animando: vblank a 60 Hz; só o fundo em tela cheia, 12 quadros por
+    /// segundo (D2: o fundo é desfocado e lento; a letra parada em cima dele
+    /// não precisa de 60); parado, só o temporizador lento.
     fn schedule(&mut self) {
-        let busy = self.visible && (self.anim.is_some() || self.change.is_some() || self.icons.running() || self.tools != self.tools_target() || self.lyr_at.is_some_and(|t| t.elapsed().as_secs_f32() < LYRIC_FADE) || self.bg_anim());
+        let busy = self.visible && (self.anim.is_some() || self.change.is_some() || self.icons.running() || self.tools != self.tools_target() || self.lyr_at.is_some_and(|t| t.elapsed().as_secs_f32() < LYRIC_FADE));
+        let rate = if busy {
+            60
+        } else if self.visible && self.bg_anim() {
+            BG_FPS
+        } else {
+            0
+        };
         let view = self.view.clone();
-        self.ticker.get_or_insert_with(|| Ticker::new(&view, sel!(lyricsFrame:))).set_rate(if busy { 60 } else { 0 });
+        self.ticker.get_or_insert_with(|| Ticker::new(&view, sel!(lyricsFrame:))).set_rate(rate);
     }
 
     fn tools_target(&self) -> f32 {
@@ -495,6 +531,7 @@ impl Overlay {
             self.buf = Vec::new();
             view::forget();
         }
+        self.sync_timer();
     }
 
     /// Travada com "o clique atravessa": a janela deixa o mouse passar.
@@ -678,6 +715,7 @@ impl Overlay {
     }
 
     fn mouse_up(&mut self, x: f32, y: f32) {
+        self.volume.flush();
         let h = self.hit_at(x, y);
         if let Some(f) = self.seek.take() {
             let pos = f as f64 * self.media.dur;

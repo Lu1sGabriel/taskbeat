@@ -40,7 +40,9 @@ struct Osd {
     blur: Retained<NSVisualEffectView>,
     image: Retained<CALayer>,
     ticker: Ticker,
-    _timer: Retained<NSTimer>,
+    /// Só com o aviso do Caps Lock ligado: um temporizador invalidado não
+    /// volta, então religar cria outro (`sync_timer`).
+    timer: Option<Retained<NSTimer>>,
     tr: TextRenderer,
     s: f32,
     cfg: Config,
@@ -110,8 +112,6 @@ pub fn start(mtm: MainThreadMarker) {
     root.addSubview(&holder);
     window.setContentView(Some(&root));
 
-    let timer = super::compat::common_timer(POLL, &target(), sel!(osdTick:), 0.04);
-
     let s = NSScreen::mainScreen(mtm).map(|sc| sc.backingScaleFactor() as f32).unwrap_or(2.0);
     let mut tr = TextRenderer::new();
     tr.set_scale(s);
@@ -126,7 +126,7 @@ pub fn start(mtm: MainThreadMarker) {
         root,
         blur,
         image,
-        _timer: timer,
+        timer: None,
         tr,
         s,
         colors: system::colors(mtm, cfg.palette),
@@ -143,12 +143,21 @@ pub fn start(mtm: MainThreadMarker) {
         clear: Image::plain(1, 1, vec![0]),
     };
     O.with(|c| *c.borrow_mut() = Some(o));
+    with(|o| o.sync_timer());
     if std::env::var_os("TV_DEMO_CAPS").is_some() {
         with(|o| {
             o.hold = true;
             o.show(true);
         });
     }
+}
+
+/// Configurações mudaram: o temporizador do Caps Lock liga ou desliga (D4).
+pub fn config_changed() {
+    with(|o| {
+        o.pull_config();
+        o.sync_timer();
+    });
 }
 
 /// "Mostrar agora" das configurações: mostra com o estado atual da tecla.
@@ -191,6 +200,20 @@ impl Osd {
             self.cfg_version = v;
             self.cfg = sh.config();
             self.colors = system::colors(self.mtm, self.cfg.palette);
+        }
+    }
+
+    /// O temporizador acompanha a opção (na thread principal, como pede o
+    /// `invalidate`). Desligado, nada acorda à toa; religado, um novo.
+    fn sync_timer(&mut self) {
+        if self.cfg.caps_lock_osd {
+            if self.timer.is_none() {
+                // Não conta como mudança a tecla que mudou com ele desligado.
+                self.caps = caps_on();
+                self.timer = Some(super::compat::common_timer(POLL, &target(), sel!(osdTick:), 0.04));
+            }
+        } else if let Some(t) = self.timer.take() {
+            t.invalidate();
         }
     }
 

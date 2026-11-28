@@ -4,6 +4,11 @@
 use super::audio::{default_output, get};
 use objc2_core_audio::{AudioObjectID, AudioObjectPropertyAddress, AudioObjectSetPropertyData, kAudioDevicePropertyMute, kAudioObjectPropertyElementMain};
 use std::ptr::NonNull;
+use std::time::{Duration, Instant};
+
+/// Intervalo mínimo entre gravações do volume: arrastando, o mouse manda até
+/// 120 por segundo, e cada gravação vai ao dispositivo (D20).
+const WRITE_GAP: Duration = Duration::from_millis(30);
 
 /// kAudioHardwareServiceDeviceProperty_VirtualMainVolume ('vmvc').
 const VIRTUAL_MAIN_VOLUME: u32 = 0x766d_7663;
@@ -23,11 +28,15 @@ fn set<T: Copy>(dev: AudioObjectID, sel: u32, v: T) -> bool {
 pub struct Volume {
     pub level: f32,
     pub muted: bool,
+    last_write: Option<Instant>,
+    /// A última gravação que ainda não foi (dentro do intervalo).
+    pending: Option<f32>,
 }
 
 impl Volume {
     /// Lê o volume e o mudo atuais (chamado com o card aberto).
     pub fn poll(&mut self) {
+        self.flush();
         let Some(dev) = default_output() else { return };
         if let Some(v) = get(dev, addr(VIRTUAL_MAIN_VOLUME), 0f32) {
             self.level = v.clamp(0.0, 1.0);
@@ -37,8 +46,33 @@ impl Volume {
         }
     }
 
+    /// Muda o volume: no máximo uma gravação a cada 30 ms. A que passa do
+    /// limite fica guardada e vai no `flush` (soltar o botão, o próximo tique):
+    /// a última sempre vai.
     pub fn set_level(&mut self, v: f32) {
+        if !v.is_finite() {
+            return;
+        }
         let v = v.clamp(0.0, 1.0);
+        if self.last_write.is_some_and(|t| t.elapsed() < WRITE_GAP) {
+            // O card mostra o valor já.
+            self.level = v;
+            self.pending = Some(v);
+            return;
+        }
+        self.pending = None;
+        self.write(v);
+    }
+
+    /// Grava o que ficou guardado.
+    pub fn flush(&mut self) {
+        if let Some(v) = self.pending.take() {
+            self.write(v);
+        }
+    }
+
+    fn write(&mut self, v: f32) {
+        self.last_write = Some(Instant::now());
         if let Some(dev) = default_output() {
             if set(dev, VIRTUAL_MAIN_VOLUME, v) {
                 self.level = v;
@@ -51,6 +85,7 @@ impl Volume {
     }
 
     pub fn toggle_mute(&mut self) {
+        self.flush();
         if let Some(dev) = default_output() {
             if set(dev, kAudioDevicePropertyMute, (!self.muted) as u32) {
                 self.muted = !self.muted;

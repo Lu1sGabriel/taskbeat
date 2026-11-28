@@ -83,6 +83,7 @@ pub fn main() {
 
     media::spawn(shared.clone(), || {
         dispatch2::DispatchQueue::main().exec_async(notch::media_changed);
+        dispatch2::DispatchQueue::main().exec_async(lyrics::media_changed);
     });
     launchers::spawn(shared.clone(), || {
         dispatch2::DispatchQueue::main().exec_async(notch::launchers_changed);
@@ -108,6 +109,7 @@ pub(crate) fn quit(mtm: MainThreadMarker) {
 /// Configurações mudaram (tela de configurações ou menu): todos reagem.
 pub(crate) fn config_changed() {
     notch::config_changed();
+    osd::config_changed();
     statusbar::config_changed();
     if let Some(mtm) = MainThreadMarker::new() {
         lyrics::sync(mtm);
