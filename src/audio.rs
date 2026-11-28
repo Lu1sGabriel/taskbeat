@@ -160,6 +160,37 @@ const LOOPBACK_EVENT_BUILD: u32 = 15063;
 /// tempo limite só mantém as checagens (dispositivo, player, opção).
 const EVENT_WAIT_MS: u32 = 500;
 
+/// Silêncio por este tempo: a leitura passa a ser a cada `QUIET_POLL`.
+///
+/// A doc diz que no silêncio não chegam pacotes, mas medido na build 26300 o
+/// evento bate a cada 10 ms mesmo assim, no loopback do sistema e no por
+/// processo (que manda silêncio o tempo todo com o player pausado): 100
+/// despertares por segundo parado (D5).
+const QUIET_AFTER: Duration = Duration::from_secs(2);
+/// O atraso máximo das barras quando o som volta depois de um silêncio.
+const QUIET_POLL: Duration = Duration::from_millis(100);
+/// Abaixo disto (−86 dBFS, sob o piso das barras) é silêncio.
+const QUIET_LEVEL: f32 = 5e-5;
+
+/// Há quanto tempo só vem silêncio.
+#[derive(Default)]
+struct Quiet(Option<Instant>);
+
+impl Quiet {
+    fn heard(&mut self, sound: bool) {
+        if sound {
+            self.0 = None;
+        } else {
+            self.0.get_or_insert_with(Instant::now);
+        }
+    }
+
+    /// Só silêncio faz tempo: dá para ler devagar.
+    fn resting(&self) -> bool {
+        self.0.is_some_and(|t| t.elapsed() > QUIET_AFTER)
+    }
+}
+
 /// Modo compartilhado com evento: a doc do `IAudioClient::Initialize` pede
 /// `hnsBufferDuration = 0` e `hnsPeriodicity = 0` (o Windows usa o período
 /// dele). `fallback` é a duração de antes (100 ms), para quem recusar o 0.
@@ -222,12 +253,17 @@ fn process_capture(shared: &Shared, app: &str, pid: u32, st: Started) -> Result<
             st.client.Start()?;
             log::info(&format!("captura só do player: {app} (pid {pid}), {PROCESS_RATE} Hz"));
             let mut last_check = Instant::now();
+            let mut quiet = Quiet::default();
             loop {
                 if !shared.is_running() {
                     return Ok(());
                 }
-                // Sem som o Windows não manda pacotes: o tempo limite mantém as checagens.
-                let _ = WaitForSingleObject(st.event, EVENT_WAIT_MS);
+                // O tempo limite mantém as checagens, se não vier pacote.
+                if quiet.resting() {
+                    std::thread::park_timeout(QUIET_POLL);
+                } else {
+                    let _ = WaitForSingleObject(st.event, EVENT_WAIT_MS);
+                }
                 crate::stats::wake("audio-player");
                 if last_check.elapsed() > Duration::from_millis(1000) {
                     last_check = Instant::now();
@@ -240,7 +276,7 @@ fn process_capture(shared: &Shared, app: &str, pid: u32, st: Started) -> Result<
                         return Ok(());
                     }
                 }
-                drain(&st.capture, shared, 2, 8, SampleKind::F32)?;
+                quiet.heard(drain(&st.capture, shared, 2, 8, SampleKind::F32)?);
             }
         })();
         let _ = st.client.Stop();
@@ -326,11 +362,13 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
         log::info(&format!("loopback iniciado: {rate} Hz, {channels} canais, {kind:?}, {}", if event.is_some() { "com evento" } else { "a cada 10 ms" }));
 
         let mut last_device_check = Instant::now();
+        let mut quiet = Quiet::default();
         let result = loop {
             if !shared.is_running() {
                 break Ok(());
             }
             match &event {
+                _ if quiet.resting() => std::thread::park_timeout(QUIET_POLL),
                 Some(h) => {
                     let _ = windows::Win32::System::Threading::WaitForSingleObject(**h, EVENT_WAIT_MS);
                 }
@@ -358,8 +396,9 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
                 }
             }
 
-            if let Err(e) = drain(&capture, shared, channels, block_align, kind) {
-                break Err(e);
+            match drain(&capture, shared, channels, block_align, kind) {
+                Ok(sound) => quiet.heard(sound),
+                Err(e) => break Err(e),
             }
         };
         let _ = client.Stop();
@@ -367,18 +406,20 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
     }
 }
 
+/// Passa o que chegou para o anel. `true`: veio algum som (não só silêncio).
 unsafe fn drain(
     capture: &IAudioCaptureClient,
     shared: &Shared,
     channels: usize,
     block_align: usize,
     kind: SampleKind,
-) -> Result<()> {
+) -> Result<bool> {
+    let mut sound = false;
     unsafe {
         loop {
             let packet = capture.GetNextPacketSize()?;
             if packet == 0 {
-                return Ok(());
+                return Ok(sound);
             }
             let mut data: *mut u8 = std::ptr::null_mut();
             let mut frames: u32 = 0;
@@ -400,7 +441,9 @@ unsafe fn drain(
                         for c in 0..channels {
                             acc += read_sample(frame, c, kind);
                         }
-                        ring.push(acc / channels as f32);
+                        let v = acc / channels as f32;
+                        sound |= v.abs() > QUIET_LEVEL;
+                        ring.push(v);
                     }
                 }
             }
@@ -572,6 +615,22 @@ pub mod log {
 
 #[cfg(test)]
 mod tests {
+    /// Só depois de um tempo em silêncio a leitura fica lenta; qualquer som
+    /// volta ao normal na hora.
+    #[test]
+    fn silencio_longo_le_devagar() {
+        use super::*;
+        let mut q = Quiet::default();
+        assert!(!q.resting());
+        q.heard(false);
+        assert!(!q.resting(), "acabou de silenciar");
+        q.0 = Some(crate::clock::back(Instant::now(), QUIET_AFTER + Duration::from_millis(50)));
+        q.heard(false);
+        assert!(q.resting(), "o começo do silêncio não é empurrado");
+        q.heard(true);
+        assert!(!q.resting());
+    }
+
     use super::*;
 
     /// Capta 2 s só do player que o Windows diz que está tocando agora e

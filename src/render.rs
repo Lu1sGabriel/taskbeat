@@ -444,7 +444,7 @@ impl RectF {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Colors {
     pub palette: Palette,
     pub accent: Rgb,

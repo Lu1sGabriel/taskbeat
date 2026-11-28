@@ -1290,8 +1290,13 @@ impl Overlay {
         }
         if COLORS_DIRTY.with(|c| c.replace(false)) || now - self.last_colors > Duration::from_secs(30) {
             self.last_colors = now;
-            self.colors = system::colors(self.cfg.palette);
-            self.last_sig = None;
+            let new = system::colors(self.cfg.palette);
+            // Iguais (quase sempre): nada a redesenhar (D6). O `album` é da
+            // música, e não daqui.
+            if (Colors { album: None, ..self.colors }) != new {
+                self.last_sig = None;
+            }
+            self.colors = new;
         }
 
         // Mídia: só copia quando a thread de mídia publicou algo novo.
