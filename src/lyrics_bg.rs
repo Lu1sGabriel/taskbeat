@@ -50,6 +50,16 @@ struct Cache {
     dither: Vec<u16>,
     /// x de origem e peso (0..256) de cada coluna da tela.
     xs: Vec<(u32, u32)>,
+    /// Rascunhos do quadro (a grade, a suavização e a da música anterior):
+    /// um quadro do fundo animado não aloca (D15).
+    scratch: Scratch,
+}
+
+#[derive(Default)]
+struct Scratch {
+    f: Vec<[f32; 3]>,
+    tmp: Vec<[f32; 3]>,
+    old: Vec<u32>,
 }
 
 thread_local! {
@@ -105,18 +115,30 @@ fn sample(src: &[[f32; 3]], u: f32, v: f32) -> [f32; 3] {
 fn layer(field: &mut [[f32; 3]], lw: usize, lh: usize, src: &[[f32; 3]], cx: f32, cy: f32, size: f32, rot: f32, alpha: f32, flip: bool) {
     let (sn, cs) = rot.sin_cos();
     let half = size / 2.0;
+    // Raios ao quadrado: até `r0` a camada é inteira (d ≤ 0,7); de `r1` (d ≥
+    // 1,25) em diante, nada.
+    let (r0, r1) = ((0.7 * half) * (0.7 * half), (1.25 * half) * (1.25 * half));
     let (x0, x1) = ((cx - half * 1.42).floor().max(0.0) as usize, ((cx + half * 1.42).ceil().max(0.0) as usize).min(lw));
     let (y0, y1) = ((cy - half * 1.42).floor().max(0.0) as usize, ((cy + half * 1.42).ceil().max(0.0) as usize).min(lh));
     for y in y0..y1 {
         for x in x0..x1 {
             let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
-            // Distância ao centro (0..1 na borda do círculo inscrito): some suave.
-            let d = (dx * dx + dy * dy).sqrt() / half;
-            let m = ((1.25 - d) / 0.55).clamp(0.0, 1.0);
-            if m <= 0.0 {
+            // Distância ao centro (0..1 na borda do círculo inscrito): some
+            // suave. Compara ao quadrado, e a raiz só no anel da suavização.
+            let d2 = dx * dx + dy * dy;
+            if d2 >= r1 {
                 continue;
             }
-            let m = m * m * (3.0 - 2.0 * m) * alpha;
+            let m = if d2 <= r0 {
+                alpha
+            } else {
+                let d = d2.sqrt() / half;
+                let m = ((1.25 - d) / 0.55).clamp(0.0, 1.0);
+                if m <= 0.0 {
+                    continue;
+                }
+                m * m * (3.0 - 2.0 * m) * alpha
+            };
             let u = (dx * cs + dy * sn) / size + 0.5;
             let v = (-dx * sn + dy * cs) / size + 0.5;
             let c = sample(src, if flip { 1.0 - u } else { u }, v);
@@ -135,12 +157,14 @@ fn turn(t: f64, k: f64) -> f32 {
     (t * k).rem_euclid(std::f64::consts::TAU) as f32
 }
 
-/// Monta a grade do quadro no tempo `t` (s).
-fn field(src: &[[f32; 3]], lw: usize, lh: usize, t: f64) -> Vec<u32> {
+/// Monta a grade do quadro no tempo `t` (s) em `out`, com os rascunhos de `s`.
+fn field_into(src: &[[f32; 3]], lw: usize, lh: usize, t: f64, s: &mut Scratch, out: &mut Vec<u32>) {
     use std::f64::consts::TAU;
     let (w, h) = (lw as f32, lh as f32);
     let big = w.max(h);
-    let mut f = vec![[0.0f32; 3]; lw * lh];
+    let f = &mut s.f;
+    f.clear();
+    f.resize(lw * lh, [0.0f32; 3]);
     // Fundo: a capa inteira cobrindo tudo, girando bem devagar.
     let a0 = turn(t, 0.035);
     let diag = (w * w + h * h).sqrt();
@@ -161,15 +185,16 @@ fn field(src: &[[f32; 3]], lw: usize, lh: usize, t: f64) -> Vec<u32> {
         (w / 2.0 + rx * a.cos(), h / 2.0 + ry * a.sin())
     };
     let (x1, y1) = orbit(26.0, 0.0, w * 0.30, h * 0.30);
-    layer(&mut f, lw, lh, src, x1, y1, big * 0.95, -turn(t, 0.08), 0.85, false);
+    layer(f, lw, lh, src, x1, y1, big * 0.95, -turn(t, 0.08), 0.85, false);
     let (x2, y2) = orbit(-34.0, 2.1, w * 0.34, h * 0.26);
-    layer(&mut f, lw, lh, src, x2, y2, big * 0.80, turn(t, 0.06) + 1.3, 0.75, true);
+    layer(f, lw, lh, src, x2, y2, big * 0.80, turn(t, 0.06) + 1.3, 0.75, true);
     let (x3, y3) = orbit(41.0, 4.2, w * 0.22, h * 0.34);
-    layer(&mut f, lw, lh, src, x3, y3, big * 0.70, turn(t, 0.11) + 2.6, 0.65, false);
-    smooth(&mut f, lw, lh);
+    layer(f, lw, lh, src, x3, y3, big * 0.70, turn(t, 0.11) + 2.6, 0.65, false);
+    smooth(f, &mut s.tmp, lw, lh);
     // Película: escurece (mais embaixo e nas bordas) e satura um pouco.
     let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
-    let mut out = vec![0u32; lw * lh];
+    out.clear();
+    out.resize(lw * lh, 0);
     for y in 0..lh {
         let vy = y as f32 / h;
         for x in 0..lw {
@@ -181,6 +206,13 @@ fn field(src: &[[f32; 3]], lw: usize, lh: usize, t: f64) -> Vec<u32> {
             out[y * lw + x] = 0xff00_0000 | (q(sat(c[0])) << 16) | (q(sat(c[1])) << 8) | q(sat(c[2]));
         }
     }
+}
+
+/// A grade num `Vec` novo (testes e medição).
+#[cfg(test)]
+fn field(src: &[[f32; 3]], lw: usize, lh: usize, t: f64) -> Vec<u32> {
+    let mut out = Vec::new();
+    field_into(src, lw, lh, t, &mut Scratch::default(), &mut out);
     out
 }
 
@@ -205,8 +237,9 @@ fn blend_rows(out: &mut [u32], a: &[u32], b: &[u32], f: u32, d: &[u16]) {
 
 /// Suaviza a grade com [1 2 1]/4 nas duas direções (tira as quinas que o
 /// bilinear mostra ao ampliar muito).
-fn smooth(f: &mut [[f32; 3]], lw: usize, lh: usize) {
-    let mut tmp = f.to_vec();
+fn smooth(f: &mut [[f32; 3]], tmp: &mut Vec<[f32; 3]>, lw: usize, lh: usize) {
+    tmp.clear();
+    tmp.resize(lw * lh, [0.0; 3]);
     for y in 0..lh {
         for x in 0..lw {
             let (l, r) = (x.saturating_sub(1), (x + 1).min(lw - 1));
@@ -257,21 +290,26 @@ pub fn fill(cv: &mut Canvas, art: Option<&Image>, t: Option<f64>, mix: f32) {
         let mut cell = cell.borrow_mut();
         let id = art.map(|a| a.id);
         if cell.as_ref().is_none_or(|c| c.art != id) {
-            let prev = cell.take().map(|c| c.src);
-            *cell = Some(Cache { art: id, src: source(art), prev, field: (0, 0, u32::MAX, Vec::new()), rows: Vec::new(), xs: Vec::new(), dither: Vec::new() });
+            // Os rascunhos passam para a próxima música.
+            let (prev, scratch) = cell.take().map(|c| (c.src, c.scratch)).unzip();
+            let scratch = scratch.unwrap_or_default();
+            *cell = Some(Cache { art: id, src: source(art), prev, field: (0, 0, u32::MAX, Vec::new()), rows: Vec::new(), xs: Vec::new(), dither: Vec::new(), scratch });
         }
         let c = cell.as_mut().unwrap();
         if mix >= 1.0 {
             c.prev = None;
         }
         if c.field.0 != lw || c.field.1 != lh || c.field.2 != tk {
-            let mut f = field(&c.src, lw, lh, t);
+            let mut f = std::mem::take(&mut c.field.3);
+            field_into(&c.src, lw, lh, t, &mut c.scratch, &mut f);
             if let Some(p) = c.prev.as_ref().filter(|_| mix < 1.0) {
-                let old = field(p, lw, lh, t);
+                let mut old = std::mem::take(&mut c.scratch.old);
+                field_into(p, lw, lh, t, &mut c.scratch, &mut old);
                 let k = (mix.clamp(0.0, 1.0) * 256.0) as u32;
-                for (n, o) in f.iter_mut().zip(old) {
+                for (n, &o) in f.iter_mut().zip(&old) {
                     *n = lerp(o, *n, k);
                 }
+                c.scratch.old = old;
             }
             c.field = (lw, lh, tk, f);
             c.rows.clear();

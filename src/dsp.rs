@@ -24,7 +24,9 @@ pub struct Analyzer {
     input: Vec<f32>,
     spectrum: Vec<Complex<f32>>,
     scratch: Vec<Complex<f32>>,
-    mags: Vec<f32>,
+    /// Potência (módulo ao quadrado) de cada frequência: o dB sai do `log10`
+    /// da potência, sem a raiz de cada uma.
+    pows: Vec<f32>,
     bands: Vec<Band>,
     targets: Vec<f32>,
     dbs: Vec<f32>,
@@ -47,7 +49,7 @@ impl Analyzer {
             input: fft.make_input_vec(),
             spectrum: fft.make_output_vec(),
             scratch: fft.make_scratch_vec(),
-            mags: vec![0.0; FFT_SIZE / 2 + 1],
+            pows: vec![0.0; FFT_SIZE / 2 + 1],
             fft,
             window,
             window_gain,
@@ -100,9 +102,11 @@ impl Analyzer {
         {
             return;
         }
+        // `2/window_gain` vai ao quadrado junto com o módulo (o `norm_sqr`).
         let norm = 2.0 / self.window_gain;
-        for (m, c) in self.mags.iter_mut().zip(&self.spectrum) {
-            *m = c.norm() * norm;
+        let norm2 = norm * norm;
+        for (m, c) in self.pows.iter_mut().zip(&self.spectrum) {
+            *m = c.norm_sqr() * norm2;
         }
 
         // 1) Valor em dB por banda (+3 dB/oitava para compensar o espectro "rosa" da música).
@@ -111,21 +115,24 @@ impl Analyzer {
         let mut dbs = std::mem::take(&mut self.dbs);
         dbs.resize(n, 0.0);
         for (i, b) in self.bands.iter().enumerate() {
-            let mag = if b.hi - b.lo < 1.0 {
-                // Banda mais estreita que um bin: interpola no centro.
+            // Em potência: `10·log10` (e o piso vai ao quadrado: 1e-18).
+            let db = if b.hi - b.lo < 1.0 {
+                // Banda mais estreita que um bin: interpola o módulo no centro
+                // (duas raízes só para as poucas bandas assim; interpolar a
+                // potência não daria o mesmo dB).
                 let c = (b.lo + b.hi) * 0.5;
                 let i0 = c.floor() as usize;
                 let t = c - i0 as f32;
-                let a = self.mags.get(i0).copied().unwrap_or(0.0);
-                let bb = self.mags.get(i0 + 1).copied().unwrap_or(0.0);
-                a + (bb - a) * t
+                let a = self.pows.get(i0).copied().unwrap_or(0.0).sqrt();
+                let bb = self.pows.get(i0 + 1).copied().unwrap_or(0.0).sqrt();
+                20.0 * (a + (bb - a) * t).max(1e-9).log10()
             } else {
                 let i0 = b.lo.floor() as usize;
-                let i1 = (b.hi.ceil() as usize).min(self.mags.len() - 1);
-                self.mags[i0..=i1].iter().copied().fold(0.0, f32::max)
+                let i1 = (b.hi.ceil() as usize).min(self.pows.len() - 1);
+                10.0 * self.pows[i0..=i1].iter().copied().fold(0.0, f32::max).max(1e-18).log10()
             };
             let tilt = 3.0 * (b.center_hz / 1000.0).log2();
-            let db = 20.0 * mag.max(1e-9).log10() + tilt;
+            let db = db + tilt;
             dbs[i] = db;
             frame_max_db = frame_max_db.max(db);
         }
@@ -173,5 +180,55 @@ impl Analyzer {
 
     pub fn energy(&self) -> f32 {
         self.values.iter().copied().fold(0.0, f32::max)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Os dB das bandas saem iguais aos da conta antiga (módulo com raiz e
+    /// `20·log10`) até 0,1 dB, nas bandas estreitas (interpoladas) e nas largas.
+    #[test]
+    fn bandas_iguais_a_antes_ate_um_decimo_de_db() {
+        for (bands, sr) in [(8usize, 48_000u32), (24, 48_000), (64, 44_100), (128, 96_000)] {
+            let mut a = Analyzer::new(bands, sr);
+            let s: Vec<f32> = (0..FFT_SIZE)
+                .map(|i| {
+                    let t = i as f32 / sr as f32;
+                    let sines: f32 = [55.0f32, 110.0, 440.0, 1000.0, 5000.0, 9000.0].iter().enumerate().map(|(k, f)| (std::f32::consts::TAU * f * t).sin() * 0.3 / (1.0 + k as f32)).sum();
+                    // Um pouco de ruído (todos os bins têm alguma coisa).
+                    let noise = ((i as f32 * 12.9898).sin() * 43_758.547).fract() * 0.01;
+                    sines + noise
+                })
+                .collect();
+            a.update(&s, 0.016, 0.0);
+            let norm = 2.0 / a.window_gain;
+            let mags: Vec<f32> = a.spectrum.iter().map(|c| c.norm() * norm).collect();
+            for (i, b) in a.bands.iter().enumerate() {
+                let mag = if b.hi - b.lo < 1.0 {
+                    let c = (b.lo + b.hi) * 0.5;
+                    let i0 = c.floor() as usize;
+                    let t = c - i0 as f32;
+                    let (x, y) = (mags.get(i0).copied().unwrap_or(0.0), mags.get(i0 + 1).copied().unwrap_or(0.0));
+                    x + (y - x) * t
+                } else {
+                    let i0 = b.lo.floor() as usize;
+                    let i1 = (b.hi.ceil() as usize).min(mags.len() - 1);
+                    mags[i0..=i1].iter().copied().fold(0.0, f32::max)
+                };
+                let db = 20.0 * mag.max(1e-9).log10() + 3.0 * (b.center_hz / 1000.0).log2();
+                assert!((db - a.dbs[i]).abs() < 0.1, "{bands} bandas, {sr} Hz, banda {i}: {db} x {}", a.dbs[i]);
+            }
+        }
+    }
+
+    /// Silêncio não dá infinito nem NaN (o piso em potência é 1e-18).
+    #[test]
+    fn silencio_tem_piso() {
+        let mut a = Analyzer::new(24, 48_000);
+        a.update(&vec![0.0; FFT_SIZE], 0.016, 0.0);
+        assert!(a.dbs.iter().all(|d| d.is_finite()));
+        assert!(a.values.iter().all(|v| v.is_finite()));
     }
 }

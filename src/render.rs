@@ -37,26 +37,51 @@ pub type SizedKey = [u32; 6];
 /// Reduções guardadas por imagem (widget, card, notch e prévias usam tamanhos diferentes).
 const SIZED_KEEP: usize = 4;
 
-/// Média de área numa dimensão: para cada pixel de destino, o primeiro pixel
-/// de origem que ele cobre e o peso de cada um a partir dele.
-fn area_weights(start: f32, len: f32, n: usize, max: usize) -> Vec<(usize, Vec<f32>)> {
-    let step = len / n as f32;
-    (0..n)
-        .map(|i| {
+/// Pesos da média de área numa dimensão, num array só (sem um `Vec` por pixel
+/// de destino): de cada pixel de destino, o primeiro pixel de origem que ele
+/// cobre e o peso de cada um a partir dele.
+#[derive(Default)]
+struct AreaWeights {
+    /// (primeiro pixel de origem, início do trecho em `w`).
+    at: Vec<(usize, usize)>,
+    w: Vec<f32>,
+}
+
+impl AreaWeights {
+    /// Refaz os pesos no lugar (os buffers servem à próxima redução).
+    fn fill(&mut self, start: f32, len: f32, n: usize, max: usize) {
+        self.at.clear();
+        self.w.clear();
+        let step = len / n as f32;
+        for i in 0..n {
             let a = (start + i as f32 * step).clamp(0.0, max as f32);
             let b = (a + step).clamp(0.0, max as f32);
             let first = (a.floor() as usize).min(max - 1);
             let last = (b.ceil() as usize).clamp(first + 1, max);
-            let mut w: Vec<f32> = (first..last).map(|j| ((j + 1) as f32).min(b) - (j as f32).max(a)).map(|v| v.max(0.0)).collect();
-            let sum: f32 = w.iter().sum();
+            let s0 = self.w.len();
+            self.w.extend((first..last).map(|j| (((j + 1) as f32).min(b) - (j as f32).max(a)).max(0.0)));
+            let sum: f32 = self.w[s0..].iter().sum();
             if sum > 0.0 {
-                w.iter_mut().for_each(|v| *v /= sum);
+                self.w[s0..].iter_mut().for_each(|v| *v /= sum);
             } else {
-                w = vec![1.0];
+                self.w.truncate(s0);
+                self.w.push(1.0);
             }
-            (first, w)
-        })
-        .collect()
+            self.at.push((first, s0));
+        }
+    }
+
+    /// (primeiro pixel de origem, pesos) do pixel de destino `i`.
+    fn get(&self, i: usize) -> (usize, &[f32]) {
+        let (first, s0) = self.at[i];
+        let end = self.at.get(i + 1).map_or(self.w.len(), |n| n.1);
+        (first, &self.w[s0..end])
+    }
+}
+
+thread_local! {
+    /// Rascunhos do `resampled`: os pesos das duas dimensões e a passada horizontal.
+    static RESAMPLE: std::cell::RefCell<(AreaWeights, AreaWeights, Vec<[f32; 4]>)> = std::cell::RefCell::new(Default::default());
 }
 
 pub(crate) fn rgb_to_hsv(c: Rgb) -> (f32, f32, f32) {
@@ -132,40 +157,50 @@ impl Image {
             cache.insert(0, hit);
             return img;
         }
-        let xs = area_weights(src.x, src.w, tw, self.w);
-        let ys = area_weights(src.y, src.h, th, self.h);
-        let y_lo = ys.first().map(|y| y.0).unwrap_or(0);
-        let y_hi = ys.last().map(|(y, w)| y + w.len()).unwrap_or(0).min(self.h);
-        // Horizontal (só as linhas usadas), depois vertical.
-        let mut rows = vec![[0f32; 4]; tw * (y_hi - y_lo)];
-        for y in y_lo..y_hi {
-            let row = &self.px[y * self.w..(y + 1) * self.w];
-            let out = &mut rows[(y - y_lo) * tw..(y - y_lo + 1) * tw];
-            for (o, (x0, wts)) in out.iter_mut().zip(&xs) {
-                let mut acc = [0f32; 4];
-                for (k, wt) in wts.iter().enumerate() {
-                    let p = unpack(row[x0 + k]);
-                    for c in 0..4 {
-                        acc[c] += p[c] * wt;
-                    }
-                }
-                *o = acc;
-            }
-        }
         let mut px = vec![0u32; tw * th];
-        for (j, (y0, wts)) in ys.iter().enumerate() {
-            for i in 0..tw {
-                let mut acc = [0f32; 4];
-                for (k, wt) in wts.iter().enumerate() {
-                    let p = rows[(y0 + k - y_lo) * tw + i];
-                    for c in 0..4 {
-                        acc[c] += p[c] * wt;
+        RESAMPLE.with_borrow_mut(|(xs, ys, rows)| {
+            xs.fill(src.x, src.w, tw, self.w);
+            ys.fill(src.y, src.h, th, self.h);
+            let y_lo = if th > 0 { ys.get(0).0 } else { 0 };
+            let y_hi = if th > 0 {
+                let (y, w) = ys.get(th - 1);
+                (y + w.len()).min(self.h)
+            } else {
+                0
+            };
+            // Horizontal (só as linhas usadas), depois vertical.
+            rows.clear();
+            rows.resize(tw * y_hi.saturating_sub(y_lo), [0f32; 4]);
+            for y in y_lo..y_hi {
+                let row = &self.px[y * self.w..(y + 1) * self.w];
+                let out = &mut rows[(y - y_lo) * tw..(y - y_lo + 1) * tw];
+                for (i, o) in out.iter_mut().enumerate() {
+                    let (x0, wts) = xs.get(i);
+                    let mut acc = [0f32; 4];
+                    for (k, wt) in wts.iter().enumerate() {
+                        let p = unpack(row[x0 + k]);
+                        for c in 0..4 {
+                            acc[c] += p[c] * wt;
+                        }
                     }
+                    *o = acc;
                 }
-                let q = |v: f32| (v + 0.5).clamp(0.0, 255.0) as u32;
-                px[j * tw + i] = (q(acc[3]) << 24) | (q(acc[0]) << 16) | (q(acc[1]) << 8) | q(acc[2]);
             }
-        }
+            for j in 0..th {
+                let (y0, wts) = ys.get(j);
+                for i in 0..tw {
+                    let mut acc = [0f32; 4];
+                    for (k, wt) in wts.iter().enumerate() {
+                        let p = rows[(y0 + k - y_lo) * tw + i];
+                        for c in 0..4 {
+                            acc[c] += p[c] * wt;
+                        }
+                    }
+                    let q = |v: f32| (v + 0.5).clamp(0.0, 255.0) as u32;
+                    px[j * tw + i] = (q(acc[3]) << 24) | (q(acc[0]) << 16) | (q(acc[1]) << 8) | q(acc[2]);
+                }
+            }
+        });
         let img = std::sync::Arc::new(Image::plain(tw, th, px));
         cache.insert(0, (key, img.clone()));
         cache.truncate(SIZED_KEEP);
@@ -204,48 +239,77 @@ impl Image {
         mips.get(level - 1).or(mips.last()).unwrap_or(self)
     }
 
-    /// Desfoque gaussiano aproximado (3 passadas de box blur separável).
+    /// Desfoque gaussiano aproximado (3 passadas de box blur separável), com
+    /// soma deslizante: o custo não depende do raio. Em inteiro, com 8 bits
+    /// fracionários entre as passadas (o resultado fica a ±1 por canal do
+    /// cálculo em `f32`; ver o teste).
     pub fn blurred(&self, radius: usize) -> Image {
         let (w, h) = (self.w, self.h);
-        let mut ch: Vec<[f32; 4]> = self.px.iter().map(|&p| unpack(p)).collect();
-        let mut tmp = ch.clone();
-        let r = radius.max(1) as isize;
-        let norm = 1.0 / (2 * r + 1) as f32;
+        let r = radius.max(1);
+        let done = |px: Vec<u32>| Image { w, h, px, avg: self.avg, vibrant: self.vibrant, mips: Default::default(), sized: Default::default(), id: next_image_id() };
+        if w == 0 || h == 0 {
+            return done(Vec::new());
+        }
+        // Canal em 8.8 (0..65280): BGRA na ordem dos bytes do `u32`.
+        let mut a: Vec<[u16; 4]> = self.px.iter().map(|&p| p.to_le_bytes().map(|b| (b as u16) << 8)).collect();
+        let mut b = vec![[0u16; 4]; w * h];
+        let n = (2 * r + 1) as u64;
+        // Divisão por `n` como multiplicação (o erro é menor que 1/256 de nível).
+        let mul = (1u64 << 40) / n + 1;
+        let half = n / 2;
+        let div = |s: u32| (((s as u64 + half) * mul) >> 40) as u16;
+        let mut acc = vec![[0u32; 4]; w];
         for _ in 0..3 {
             for y in 0..h {
-                for x in 0..w {
-                    let mut acc = [0f32; 4];
-                    for k in -r..=r {
-                        let xx = (x as isize + k).clamp(0, w as isize - 1) as usize;
-                        let p = ch[y * w + xx];
-                        for i in 0..4 {
-                            acc[i] += p[i];
-                        }
+                let row = &a[y * w..(y + 1) * w];
+                let out = &mut b[y * w..(y + 1) * w];
+                // Janela do primeiro pixel (a borda se repete).
+                let mut sum = [0u32; 4];
+                for c in 0..4 {
+                    sum[c] = (r as u32 + 1) * row[0][c] as u32;
+                }
+                for k in 1..=r {
+                    let p = row[k.min(w - 1)];
+                    for c in 0..4 {
+                        sum[c] += p[c] as u32;
                     }
-                    tmp[y * w + x] = acc.map(|v| v * norm);
+                }
+                for x in 0..w {
+                    out[x] = sum.map(div);
+                    let (add, sub) = (row[(x + r + 1).min(w - 1)], row[x.saturating_sub(r)]);
+                    for c in 0..4 {
+                        sum[c] = sum[c] + add[c] as u32 - sub[c] as u32;
+                    }
+                }
+            }
+            // Vertical, linha por linha (a soma de cada coluna anda junto).
+            for (x, s) in acc.iter_mut().enumerate() {
+                let p0 = b[x];
+                *s = p0.map(|v| (r as u32 + 1) * v as u32);
+            }
+            for k in 1..=r {
+                let row = &b[k.min(h - 1) * w..(k.min(h - 1) + 1) * w];
+                for (s, p) in acc.iter_mut().zip(row) {
+                    for c in 0..4 {
+                        s[c] += p[c] as u32;
+                    }
                 }
             }
             for y in 0..h {
+                let (add, sub) = ((y + r + 1).min(h - 1), y.saturating_sub(r));
+                let out = &mut a[y * w..(y + 1) * w];
                 for x in 0..w {
-                    let mut acc = [0f32; 4];
-                    for k in -r..=r {
-                        let yy = (y as isize + k).clamp(0, h as isize - 1) as usize;
-                        let p = tmp[yy * w + x];
-                        for i in 0..4 {
-                            acc[i] += p[i];
-                        }
+                    out[x] = acc[x].map(div);
+                }
+                let (add, sub) = (&b[add * w..(add + 1) * w], &b[sub * w..(sub + 1) * w]);
+                for ((s, p), q) in acc.iter_mut().zip(add).zip(sub) {
+                    for c in 0..4 {
+                        s[c] = s[c] + p[c] as u32 - q[c] as u32;
                     }
-                    ch[y * w + x] = acc.map(|v| v * norm);
                 }
             }
         }
-        let px = ch
-            .iter()
-            .map(|c| {
-                ((c[3].min(255.0) as u32) << 24) | ((c[0].min(255.0) as u32) << 16) | ((c[1].min(255.0) as u32) << 8) | (c[2].min(255.0) as u32)
-            })
-            .collect();
-        Image { w, h, px, avg: self.avg, vibrant: self.vibrant, mips: Default::default(), sized: Default::default(), id: next_image_id() }
+        done(a.iter().map(|c| u32::from_le_bytes(c.map(|v| (v >> 8) as u8))).collect())
     }
 }
 
@@ -1273,6 +1337,180 @@ mod tests {
         // Segunda chamada: a mesma redução guardada.
         let again = img.resampled(RectF::new(0.0, 0.0, 4.0, 4.0), 2, 2);
         assert!(std::sync::Arc::ptr_eq(&r, &again));
+    }
+
+    /// Como o `blurred` era: soma em `f32` sem arredondar entre as passadas.
+    fn blurred_f32(img: &Image, radius: usize) -> Vec<u32> {
+        let (w, h) = (img.w, img.h);
+        let mut ch: Vec<[f32; 4]> = img.px.iter().map(|&p| unpack(p)).collect();
+        let mut tmp = ch.clone();
+        let r = radius.max(1) as isize;
+        let norm = 1.0 / (2 * r + 1) as f32;
+        for _ in 0..3 {
+            for y in 0..h {
+                for x in 0..w {
+                    let mut acc = [0f32; 4];
+                    for k in -r..=r {
+                        let p = ch[y * w + (x as isize + k).clamp(0, w as isize - 1) as usize];
+                        for i in 0..4 {
+                            acc[i] += p[i];
+                        }
+                    }
+                    tmp[y * w + x] = acc.map(|v| v * norm);
+                }
+            }
+            for y in 0..h {
+                for x in 0..w {
+                    let mut acc = [0f32; 4];
+                    for k in -r..=r {
+                        let p = tmp[(y as isize + k).clamp(0, h as isize - 1) as usize * w + x];
+                        for i in 0..4 {
+                            acc[i] += p[i];
+                        }
+                    }
+                    ch[y * w + x] = acc.map(|v| v * norm);
+                }
+            }
+        }
+        ch.iter().map(|c| ((c[3].min(255.0) as u32) << 24) | ((c[0].min(255.0) as u32) << 16) | ((c[1].min(255.0) as u32) << 8) | (c[2].min(255.0) as u32)).collect()
+    }
+
+    fn noise_image(w: usize, h: usize) -> Image {
+        // Ruído com faixas duras (o pior caso do arredondamento).
+        let mut s = 0x1234_5678u32;
+        let px = (0..w * h)
+            .map(|i| {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                let a = 255;
+                let v = |sh: u32| if (i / w + i % w).is_multiple_of(17) { 255 } else { (s >> sh) & 0xff };
+                (a << 24) | (v(0) << 16) | (v(8) << 8) | v(16)
+            })
+            .collect();
+        Image::plain(w, h, px)
+    }
+
+    /// O desfoque em inteiro fica a ±1 por canal do antigo.
+    #[test]
+    fn blur_igual_ao_antigo() {
+        for (w, h, r) in [(64, 48, 4), (40, 40, 9), (13, 7, 30), (96, 2, 5), (1, 1, 3)] {
+            let img = noise_image(w, h);
+            let new = img.blurred(r);
+            let old = blurred_f32(&img, r);
+            for (i, (a, b)) in new.px.iter().zip(&old).enumerate() {
+                for k in 0..4 {
+                    let (x, y) = ((a >> (8 * k)) & 0xff, (b >> (8 * k)) & 0xff);
+                    assert!(x.abs_diff(y) <= 1, "{w}x{h} r{r} pixel {i} canal {k}: {x} x {y}");
+                }
+            }
+        }
+    }
+
+    /// Como o `resampled` era: um `Vec` de pesos por pixel de destino.
+    fn resampled_old(img: &Image, src: RectF, tw: usize, th: usize) -> Vec<u32> {
+        fn weights(start: f32, len: f32, n: usize, max: usize) -> Vec<(usize, Vec<f32>)> {
+            let step = len / n as f32;
+            (0..n)
+                .map(|i| {
+                    let a = (start + i as f32 * step).clamp(0.0, max as f32);
+                    let b = (a + step).clamp(0.0, max as f32);
+                    let first = (a.floor() as usize).min(max - 1);
+                    let last = (b.ceil() as usize).clamp(first + 1, max);
+                    let mut w: Vec<f32> = (first..last).map(|j| ((j + 1) as f32).min(b) - (j as f32).max(a)).map(|v| v.max(0.0)).collect();
+                    let sum: f32 = w.iter().sum();
+                    if sum > 0.0 {
+                        w.iter_mut().for_each(|v| *v /= sum);
+                    } else {
+                        w = vec![1.0];
+                    }
+                    (first, w)
+                })
+                .collect()
+        }
+        let (xs, ys) = (weights(src.x, src.w, tw, img.w), weights(src.y, src.h, th, img.h));
+        let mut out = vec![0u32; tw * th];
+        for (j, (y0, wy)) in ys.iter().enumerate() {
+            for (i, (x0, wx)) in xs.iter().enumerate() {
+                let mut acc = [0f32; 4];
+                for (ky, wt_y) in wy.iter().enumerate() {
+                    let mut row = [0f32; 4];
+                    for (kx, wt_x) in wx.iter().enumerate() {
+                        let p = unpack(img.px[(y0 + ky) * img.w + x0 + kx]);
+                        for c in 0..4 {
+                            row[c] += p[c] * wt_x;
+                        }
+                    }
+                    for c in 0..4 {
+                        acc[c] += row[c] * wt_y;
+                    }
+                }
+                let q = |v: f32| (v + 0.5).clamp(0.0, 255.0) as u32;
+                out[j * tw + i] = (q(acc[3]) << 24) | (q(acc[0]) << 16) | (q(acc[1]) << 8) | q(acc[2]);
+            }
+        }
+        out
+    }
+
+    /// A redução com pesos num array só fica igual (±1 pela ordem das somas).
+    #[test]
+    fn resample_igual_ao_antigo() {
+        for (w, h, tw, th, x, y) in [(96, 80, 37, 29, 1.5, 3.25), (64, 64, 64, 64, 0.0, 0.0), (33, 40, 5, 7, 0.4, 0.0)] {
+            let img = noise_image(w, h);
+            let src = RectF::new(x, y, w as f32 - 2.0 * x, h as f32 - 2.0 * y);
+            let new = img.resampled(src, tw, th);
+            let old = resampled_old(&img, src, tw, th);
+            for (a, b) in new.px.iter().zip(&old) {
+                for k in 0..4 {
+                    let (p, q) = ((a >> (8 * k)) & 0xff, (b >> (8 * k)) & 0xff);
+                    assert!(p.abs_diff(q) <= 1, "{w}x{h}->{tw}x{th}");
+                }
+            }
+        }
+    }
+
+    /// Custo do desfoque e da redução (rode em release; o mínimo de várias
+    /// repetições, que é o que menos varia com o que mais roda na máquina):
+    /// `cargo test --release blur_custo -- --ignored --nocapture`
+    /// `cargo test --release resample_custo -- --ignored --nocapture`
+    fn min_us(reps: usize, mut f: impl FnMut()) -> f64 {
+        (0..reps)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                f();
+                t.elapsed().as_secs_f64() * 1e6
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    fn bench_image(w: usize, h: usize) -> Image {
+        let px = (0..w * h).map(|i| 0xff00_0000 | ((((i * 7919) & 0xff) as u32) << 16) | ((((i * 104_729) & 0xff) as u32) << 8) | ((i * 31) & 0xff) as u32).collect();
+        Image::plain(w, h, px)
+    }
+
+    #[test]
+    #[ignore]
+    fn blur_custo() {
+        let img = bench_image(384, 384);
+        for r in [4usize, 8, 14, 27] {
+            println!("blur 384x384 raio {r}: {:.0} us", min_us(40, || drop(std::hint::black_box(img.blurred(r)))));
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn resample_custo() {
+        let img = bench_image(384, 384);
+        let src = RectF::new(0.0, 0.0, 384.0, 384.0);
+        // Um tamanho novo por vez (como numa animação): nada sai do cache.
+        for base in [40usize, 72, 145] {
+            let mut k = 0;
+            let us = min_us(400, || {
+                k = (k + 1) % 16;
+                drop(std::hint::black_box(img.resampled(src, base + k, base + k)));
+            });
+            println!("reduzir 384x384 para ~{base}: {us:.0} us");
+        }
     }
 
     #[test]
