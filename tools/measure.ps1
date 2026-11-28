@@ -66,7 +66,11 @@ if ($AttachPid -gt 0) {
     exit 0
 }
 
-if (Get-Process -Name taskbeat -ErrorAction SilentlyContinue) {
+# O host do Native Messaging (aberto pelo navegador, com a extensão instalada)
+# não é o app: não tem a instância única nem desenha nada.
+$open = Get-CimInstance Win32_Process -Filter "Name='taskbeat.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -notmatch 'chrome-extension://|--native-host' }
+if ($open) {
     throw "já há um Taskbeat aberto: feche-o (a instância é única) ou use -AttachPid"
 }
 $exePath = (Resolve-Path $Exe).Path
