@@ -19,7 +19,7 @@ use super::volume::Volume;
 use super::{gfx, shared, system, target};
 use crate::config::Config;
 use crate::lyrics::config::{Layout, LyricsConfig, Position};
-use crate::lyrics::fetch::{Fetcher, Response};
+use crate::lyrics::fetch::Fetcher;
 use crate::lyrics::{self, Line, Lyrics, Track};
 use crate::lyrics_view::{self as view, Geo, LHit, LyricFrame, View};
 use crate::render::{Canvas, Colors};
@@ -85,12 +85,6 @@ fn with<R>(f: impl FnOnce(&mut Overlay) -> R) -> Option<R> {
             None
         }
     }
-}
-
-/// Transporte do buscador: o `curl` do sistema (`crate::http`).
-fn http_get(host: &str, path: &str, ua: &str) -> Result<Response, String> {
-    let r = crate::http::get(&format!("https://{host}{path}"), &[("User-Agent", ua), ("Accept", "application/json")], 2 << 20)?;
-    Ok(Response { status: r.status, body: String::from_utf8_lossy(&r.body).into_owned(), retry_after: None })
 }
 
 // ---------------------------------------------------------------- de fora
@@ -444,7 +438,7 @@ impl Overlay {
             return;
         }
         if self.fetcher.is_none() {
-            self.fetcher = Fetcher::spawn(http_get, |key, l| {
+            self.fetcher = Fetcher::spawn(lyrics::fetch::http_transport, |key, l| {
                 *FETCHED.lock().unwrap() = Some((key, l));
                 dispatch2::DispatchQueue::main().exec_async(arrived);
             });

@@ -70,6 +70,21 @@ fn stamp(t: f64) -> String {
     format!("[{:02}:{:02}.{:02}]", cs / 6000, (cs / 100) % 60, cs % 100)
 }
 
+/// A chave como fica no arquivo (numa linha só).
+fn stored_key(key: &str) -> String {
+    key.replace('\n', " | ")
+}
+
+/// A linha `#key` do cabeçalho de um arquivo do cache.
+fn key_of(text: &str) -> Option<&str> {
+    let mut lines = text.lines();
+    if lines.next()? != HEADER {
+        return None;
+    }
+    // `#kind`, `#time` e `#key` ficam antes do corpo.
+    lines.take(3).find_map(|l| l.strip_prefix("#key "))
+}
+
 /// Texto do arquivo do cache para uma letra (`None`: não se guarda, ex.: falhou).
 pub fn encode(l: &Lyrics, key: &str, now: u64) -> Option<String> {
     let (kind, body) = match l {
@@ -79,7 +94,7 @@ pub fn encode(l: &Lyrics, key: &str, now: u64) -> Option<String> {
         Lyrics::NotFound => ("none", String::new()),
         _ => return None,
     };
-    Some(format!("{HEADER}\n#kind {kind}\n#time {now}\n#key {}\n{body}\n", key.replace('\n', " | ")))
+    Some(format!("{HEADER}\n#kind {kind}\n#time {now}\n#key {}\n{body}\n", stored_key(key)))
 }
 
 /// Lê um arquivo do cache. `None` se não for nosso ou se o "sem letra" venceu.
@@ -132,6 +147,11 @@ impl Cache {
 
     pub fn get(&self, key: &str) -> Option<Lyrics> {
         let text = std::fs::read_to_string(self.file(key)).ok()?;
+        // O nome do arquivo é só um hash da música: a linha `#key` diz se ele
+        // é mesmo desta (outra música com o mesmo hash, ou um arquivo copiado).
+        if key_of(&text) != Some(stored_key(key).as_str()) {
+            return None;
+        }
         decode(&text, unix_now())
     }
 
@@ -139,6 +159,9 @@ impl Cache {
         let Some(text) = encode(l, key, unix_now()) else { return };
         // Atômico: uma gravação interrompida não deixa um `.lrc` pela metade.
         let _ = crate::files::write_atomic(&self.file(key), text.as_bytes());
+        // Também ao gravar: antes só na abertura da thread, e uma sessão longa
+        // passava do limite (V13).
+        self.prune();
     }
 
     /// Apaga tudo; devolve quantos arquivos saíram.
@@ -209,6 +232,24 @@ pub fn local(dir: &Path, t: &Track) -> Option<Lyrics> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Um arquivo com o nome certo e outra música dentro não vale (V13).
+    #[test]
+    fn chave_do_arquivo_e_conferida() {
+        let dir = std::env::temp_dir().join(format!("taskbeat-cache-key-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = Cache::new(dir.clone());
+        let l = Lyrics::Plain(vec!["oi".into()]);
+        let (a, b) = ("artista a\nmúsica\n", "artista b\nmúsica\n");
+        c.put(a, &l);
+        assert_eq!(c.get(a), Some(l.clone()));
+        // Mesmo conteúdo, posto no lugar da outra.
+        std::fs::copy(c.file(a), c.file(b)).unwrap();
+        assert_eq!(c.get(b), None);
+        assert_eq!(c.get(a), Some(l));
+        assert_eq!(key_of(&std::fs::read_to_string(c.file(a)).unwrap()), Some("artista a | música | "));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn ida_e_volta_no_arquivo() {

@@ -880,7 +880,7 @@ impl St {
         }
         if self.fetcher.is_none() {
             let hwnd = self.hwnd.0 as isize;
-            self.fetcher = Fetcher::spawn(lyrics::http_win::get, move |key, l| {
+            self.fetcher = Fetcher::spawn(lyrics::fetch::http_transport, move |key, l| {
                 *FETCHED.lock().unwrap() = Some((key, l));
                 unsafe {
                     let _ = PostMessageW(Some(HWND(hwnd as _)), WM_APP_LYRICS, WPARAM(0), LPARAM(0));

@@ -4,8 +4,8 @@
 //! O macOS acha o app pelo identificador do pacote (Launch Services), esteja
 //! ele em /Applications, ~/Applications ou em outro lugar. Os apps instalados
 //! pelo navegador (YouTube Music no Chrome, Brave ou Edge) também têm um. A
-//! lista é refeita de tempos em tempos numa thread própria; abrir é o mesmo que
-//! `open -b <id>` (traz para a frente se já estiver aberto).
+//! lista é refeita de tempos em tempos numa thread própria; abrir é pelo
+//! NSWorkspace (traz para a frente se já estiver aberto).
 
 use super::system::log;
 use crate::config::{Config, NotchLaunchers, NotchWing};
@@ -69,19 +69,28 @@ pub fn pick(found: &[Launcher], cfg: &Config, playing: &str) -> (Vec<Launcher>, 
     (card, wing)
 }
 
-/// Abre (ou traz para a frente) o app.
+/// Abre (ou traz para a frente) o app de identificador `id`.
 pub fn open(id: &str) {
-    if id.is_empty() || id.starts_with('-') {
+    use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
+    use objc2_foundation::{NSError, NSString};
+    if id.is_empty() {
         return;
     }
-    match std::process::Command::new("/usr/bin/open").arg("-b").arg(id).spawn() {
-        Ok(mut child) => {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
+    let ws = NSWorkspace::sharedWorkspace();
+    let Some(url) = ws.URLForApplicationWithBundleIdentifier(&NSString::from_str(id)) else {
+        log::warn(&format!("atalho: {id} não está instalado"));
+        return;
+    };
+    let cfg = NSWorkspaceOpenConfiguration::configuration();
+    let id = id.to_string();
+    // Só para registrar a falha (a abertura continua fora daqui).
+    let done = block2::RcBlock::new(move |_app: *mut NSRunningApplication, e: *mut NSError| {
+        // SAFETY: nulo ou um NSError vivo durante a chamada do bloco.
+        if let Some(e) = unsafe { e.as_ref() } {
+            log::warn(&format!("atalho: não abriu {id}: {}", e.localizedDescription()));
         }
-        Err(e) => log::warn(&format!("atalho: não abriu {id}: {e}")),
-    }
+    });
+    ws.openApplicationAtURL_configuration_completionHandler(&url, &cfg, Some(&done));
 }
 
 /// Procura os apps agora e depois de tempos em tempos; `changed` avisa a ilha.

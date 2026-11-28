@@ -13,10 +13,11 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO, PrivateExtractIconsW};
+use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{
+    SHDefExtractIconW,
     FOLDERID_AppsFolder, IShellItem, IShellItemImageFactory, KF_FLAG_DEFAULT, SHCreateItemInKnownFolder,
     SIGDN_NORMALDISPLAY, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
@@ -293,18 +294,18 @@ pub(crate) fn exe_path(pid: u32) -> Option<String> {
 
 /// Ícone de um .exe.
 pub(crate) fn exe_icon(path: &str) -> Option<Image> {
-    let mut name = [0u16; 260];
-    for (d, s) in name.iter_mut().zip(path.encode_utf16().take(259)) {
-        *d = s;
-    }
     unsafe {
-        let mut icons = [HICON::default()];
-        let n = PrivateExtractIconsW(&name, 0, SIZE_PX, SIZE_PX, Some(&mut icons), None, 0);
-        if n == 0 || n == u32::MAX || icons[0].is_invalid() {
+        // `PrivateExtractIconsW` é desaconselhada ("not intended for general
+        // use"); a do shell é a documentada e serve em MTA e em STA.
+        let mut icon = HICON::default();
+        // Baixo: tamanho do ícone grande; alto: do pequeno (não pedido).
+        let size = (SIZE_PX as u32) | ((SIZE_PX as u32) << 16);
+        let hr = SHDefExtractIconW(&HSTRING::from(path), 0, 0, Some(&mut icon), None, size);
+        if hr.is_err() || icon.is_invalid() {
             return None;
         }
-        let img = hicon_to_image(icons[0]);
-        let _ = DestroyIcon(icons[0]);
+        let img = hicon_to_image(icon);
+        let _ = DestroyIcon(icon);
         img
     }
 }

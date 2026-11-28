@@ -2,14 +2,12 @@
 //! busca no LRCLIB (lrclib.net) e cache em disco.
 //!
 //! Independente de plataforma: o Windows, o Mac e o Linux usam o mesmo código;
-//! cada um só entrega o transporte HTTP (`fetch::Transport`; no Windows,
-//! `http_win`, com o WinHTTP do sistema) e desenha a letra do seu jeito.
+//! todos usam o `http::get` do app (`fetch::http_transport`) e cada um desenha
+//! a letra do seu jeito.
 
 pub mod cache;
 pub mod config;
 pub mod fetch;
-#[cfg(windows)]
-pub mod http_win;
 pub mod lrclib;
 
 /// Uma linha da letra sincronizada: começa em `t` segundos.

@@ -13,12 +13,13 @@ use std::collections::HashMap;
 use crate::text_cache::TextCache;
 use std::rc::Rc;
 use windows::Win32::Foundation::{COLORREF, RECT};
+use windows::Win32::Globalization::GetUserDefaultLocaleName;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
-use windows::core::{HSTRING, w};
+use windows::core::HSTRING;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Font {
@@ -188,6 +189,14 @@ struct Dw {
     formats: HashMap<Font, IDWriteTextFormat>,
 }
 
+/// Idioma do usuário no Windows (ex.: `ja-JP`); sem ele, o português do Brasil.
+fn user_locale() -> HSTRING {
+    // 85 = LOCALE_NAME_MAX_LENGTH.
+    let mut buf = [0u16; 85];
+    let n = unsafe { GetUserDefaultLocaleName(&mut buf) };
+    if n > 1 { HSTRING::from_wide(&buf[..n as usize - 1]) } else { HSTRING::from("pt-BR") }
+}
+
 impl Dw {
     fn new() -> Option<Self> {
         unsafe {
@@ -234,6 +243,9 @@ impl Dw {
         let text = if self.family_exists("Segoe UI Variable Text") { "Segoe UI Variable Text" } else { "Segoe UI" };
         let display = if self.family_exists("Segoe UI Variable Display") { "Segoe UI Variable Display" } else { text };
         let icon = if self.family_exists("Segoe Fluent Icons") { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" };
+        // O locale do usuário decide as fontes de reserva (um título em japonês
+        // num sistema japonês usa os glifos de lá).
+        let locale = user_locale();
         for f in ALL_FONTS {
             let (px, weight, face) = spec(f);
             let family = match face {
@@ -249,7 +261,7 @@ impl Dw {
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
                     px * scale,
-                    w!("pt-br"),
+                    &locale,
                 ) else {
                     continue;
                 };

@@ -21,6 +21,15 @@ pub struct Response {
 /// GET em `https://{host}{path}` com o User-Agent dado.
 pub type Transport = fn(host: &str, path: &str, user_agent: &str) -> Result<Response, String>;
 
+/// Maior resposta aceita (uma letra tem poucos KB; uma busca, algumas dezenas).
+const MAX_BODY: usize = 2 << 20;
+
+/// Transporte de verdade: o `http::get` do app, com os prazos da letra.
+pub fn http_transport(host: &str, path: &str, user_agent: &str) -> Result<Response, String> {
+    let r = crate::http::get_with(&format!("https://{host}{path}"), &[("User-Agent", user_agent), ("Accept", "application/json")], MAX_BODY, crate::http::TIMEOUTS_LYRICS)?;
+    Ok(Response { status: r.status, body: String::from_utf8_lossy(&r.body).into_owned(), retry_after: r.retry_after })
+}
+
 /// Pedido de letra: a música e se pode perguntar ao LRCLIB.
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -143,6 +152,21 @@ fn run(rx: Receiver<Request>, transport: Transport, cache: Option<Cache>, user: 
 
 #[cfg(test)]
 mod tests {
+    /// Pede uma letra de verdade ao LRCLIB (precisa de internet):
+    /// `cargo test lrclib_ao_vivo -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn lrclib_ao_vivo() {
+        let ua = super::super::lrclib::user_agent();
+        let r = super::http_transport("lrclib.net", "/api/get?artist_name=Coldplay&track_name=Yellow&duration=269", &ua).unwrap();
+        println!("status {} ({} bytes)", r.status, r.body.len());
+        assert_eq!(r.status, 200);
+        let rec = super::super::lrclib::parse_record(&r.body).unwrap();
+        assert!(rec.lyrics().is_text());
+        let r = super::http_transport("lrclib.net", "/api/get?artist_name=Ningu%C3%A9m&track_name=N%C3%A3o%20existe%20xyz%20123", &ua).unwrap();
+        assert_eq!(r.status, 404);
+    }
+
     use super::*;
     use std::sync::Mutex;
     use std::sync::mpsc::RecvTimeoutError;
