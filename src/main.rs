@@ -17,6 +17,13 @@
 // Subtrair `Duration` de `Instant` pode dar panic (veja `clock.rs`).
 #![warn(clippy::unchecked_time_subtraction)]
 
+// Só nos testes: conta as alocações de um quadro (PR-23).
+#[cfg(test)]
+mod alloc_count;
+#[cfg(test)]
+#[global_allocator]
+static ALLOC: alloc_count::CountingAlloc = alloc_count::CountingAlloc;
+
 // Comuns aos dois sistemas: configurações, análise do áudio, traduções e desenho.
 mod anim;
 mod clock;
@@ -34,6 +41,7 @@ mod png;
 mod render;
 mod shared;
 mod stats;
+mod text_cache;
 mod ui;
 mod update;
 // Mesma interface nos três sistemas; DirectWrite no Windows, CoreText no Mac,

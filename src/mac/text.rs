@@ -19,6 +19,7 @@ use objc2_core_graphics::{CGAffineTransformIdentity, CGBitmapContextCreate, CGCo
 use objc2_core_text::{CTFont, CTLine, CTLineTruncationType, kCTFontAttributeName, kCTForegroundColorFromContextAttributeName};
 use objc2_foundation::{NSRect, NSString};
 use std::collections::HashMap;
+use crate::text_cache::TextCache;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -158,25 +159,27 @@ fn weight(w: i32) -> NSFontWeight {
     }
 }
 
-type Key = (String, Font, i32, i32, Align);
+
+/// Cache das máscaras (16 MB de máscaras: a tela de configurações (900 textos) cabe com folga).
+fn new_cache() -> TextCache<Font, Align, Mask> {
+    TextCache::new(160, 16 << 20, |m| m.cov.len())
+}
 
 pub struct TextRenderer {
     scale: f32,
     fonts: HashMap<Font, Retained<NSFont>>,
     /// Cache com descarte dos menos usados recentemente.
-    cache: HashMap<Key, (Rc<Mask>, u64)>,
-    tick: u64,
-    capacity: usize,
+    cache: TextCache<Font, Align, Mask>,
 }
 
 impl TextRenderer {
     pub fn new() -> Self {
-        Self { scale: 0.0, fonts: HashMap::new(), cache: HashMap::new(), tick: 0, capacity: 160 }
+        Self { scale: 0.0, fonts: HashMap::new(), cache: new_cache() }
     }
 
     /// Máximo de máscaras guardadas (a tela de configurações usa bem mais textos).
     pub fn set_capacity(&mut self, n: usize) {
-        self.capacity = n.max(16);
+        self.cache.set_capacity(n);
     }
 
     pub fn set_scale(&mut self, scale: f32) {
@@ -201,19 +204,10 @@ impl TextRenderer {
 
     /// Máscara do texto em uma caixa `w`×`h` (centralizado na vertical, com "…" se não couber).
     pub fn mask(&mut self, text: &str, font: Font, w: i32, h: i32, align: Align) -> Rc<Mask> {
-        self.tick += 1;
-        let key: Key = (text.to_string(), font, w, h, align);
-        if let Some((m, used)) = self.cache.get_mut(&key) {
-            *used = self.tick;
-            return m.clone();
+        if let Some(m) = self.cache.get(text, font, w, h, align) {
+            return m;
         }
-        if self.cache.len() >= self.capacity {
-            // Descarta a metade usada há mais tempo.
-            let mut ticks: Vec<u64> = self.cache.values().map(|(_, t)| *t).collect();
-            ticks.sort_unstable();
-            let cut = ticks[ticks.len() / 2];
-            self.cache.retain(|_, (_, t)| *t > cut);
-        }
+        let (key_w, key_h) = (w, h);
         let (w, h) = (w.max(1) as usize, h.max(1) as usize);
         let mut m = match spec(font).2 {
             Face::Icon => self.rasterize_symbol(text, font, w, h),
@@ -222,25 +216,17 @@ impl TextRenderer {
         .unwrap_or_else(|| Mask { w, h, cov: vec![0; w * h] });
         m.crop_right();
         let m = Rc::new(m);
-        self.cache.insert(key, (m.clone(), self.tick));
+        self.cache.insert(text, font, key_w, key_h, align, m.clone());
         m
     }
 
     /// Máscara do texto quebrado em até `max_lines` linhas na largura `w`
     /// (a última com "…" se não couber). A altura é a das linhas usadas.
     pub fn mask_wrapped(&mut self, text: &str, font: Font, w: i32, max_lines: i32, align: Align) -> Rc<Mask> {
-        self.tick += 1;
         // Altura negativa na chave: "quebrado em N linhas" (como no Windows).
-        let key: Key = (text.to_string(), font, w, -max_lines.max(1), align);
-        if let Some((m, used)) = self.cache.get_mut(&key) {
-            *used = self.tick;
-            return m.clone();
-        }
-        if self.cache.len() >= self.capacity {
-            let mut ticks: Vec<u64> = self.cache.values().map(|(_, t)| *t).collect();
-            ticks.sort_unstable();
-            let cut = ticks[ticks.len() / 2];
-            self.cache.retain(|_, (_, t)| *t > cut);
+        let (key_w, key_h) = (w, -max_lines.max(1));
+        if let Some(m) = self.cache.get(text, font, key_w, key_h, align) {
+            return m;
         }
         let w = w.max(1) as usize;
         let mut m = self.rasterize_wrapped(text, font, w, max_lines.max(1) as usize, align).unwrap_or_else(|| {
@@ -249,7 +235,7 @@ impl TextRenderer {
         });
         m.crop_right();
         let m = Rc::new(m);
-        self.cache.insert(key, (m.clone(), self.tick));
+        self.cache.insert(text, font, key_w, key_h, align, m.clone());
         m
     }
 

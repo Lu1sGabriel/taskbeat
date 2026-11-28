@@ -110,6 +110,31 @@ fn busy_wallpaper(cv: &mut Canvas, r: RectF, radius: f32) {
     }
 }
 
+/// Alocações de um quadro do widget parado (caches quentes).
+#[test]
+fn quadro_parado_do_widget_aloca_pouco() {
+    let cfg = Config::default();
+    let media = ui::sample_media();
+    let pb = playback(&media);
+    let c = colors(&cfg, &media);
+    let mut tr = TextRenderer::new();
+    tr.set_scale(S);
+    let wl = WLayout::build(S, 40.0 * S, &cfg, true, false);
+    let (w, h) = (wl.width.ceil() as usize, (40.0 * S) as usize);
+    let mut px = vec![0u32; w * h];
+    let theme = ui::widget_theme(&cfg, &c, &media);
+    let f = WidgetFrame { cfg: &cfg, media: &media, theme, colors: &c, it: Interact::default(), pb, time: 1.0, viz: None, flyout_open: false, s: S, change: None, launchers: &[] };
+    for _ in 0..3 {
+        ui::draw_widget(&mut Canvas::new(w, h, &mut px), &mut tr, &wl, &f);
+    }
+    let mut total = 0;
+    for _ in 0..4 {
+        total += crate::alloc_count::count(|| ui::draw_widget(&mut Canvas::new(w, h, &mut px), &mut tr, &wl, &f)).1;
+    }
+    println!("widget parado: {} alocações por quadro", total / 4);
+    assert!(total / 4 <= 2, "widget: {} alocações por quadro", total / 4);
+}
+
 #[test]
 #[ignore]
 fn shots() {

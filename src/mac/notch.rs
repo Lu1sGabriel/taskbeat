@@ -137,6 +137,11 @@ struct Notch {
     last_frame: Instant,
     /// Assinatura do último quadro mostrado (pula quadros iguais).
     last_sig: Option<u64>,
+    /// O que o mouse e os ícones faziam no último quadro (comparação direta,
+    /// sem `format!` por quadro: D9).
+    last_it: Option<Interact>,
+    /// Rascunho da asa direita (`nd::draw`).
+    wing_px: Vec<u32>,
     hidden: bool,
 }
 
@@ -318,6 +323,8 @@ pub fn start(mtm: MainThreadMarker) {
         t0: Instant::now(),
         last_frame: Instant::now(),
         last_sig: None,
+        last_it: None,
+        wing_px: Vec::new(),
         hidden: true,
     };
     n.place(&screen);
@@ -731,7 +738,7 @@ impl Notch {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
             ((open * 1000.0) as i32, (peek * 1000.0) as i32, rx0, rx1, ry1).hash(&mut h);
-            (self.media_version, self.cfg_version, format!("{:?}", self.it), self.seek_preview.map(|v| (v * 1000.0) as i32)).hash(&mut h);
+            (self.media_version, self.cfg_version, self.seek_preview.map(|v| (v * 1000.0) as i32)).hash(&mut h);
             (self.volume.level.to_bits(), self.volume.muted, self.hint.map(|h| h.0)).hash(&mut h);
             if self.continuous() || self.animating(now) {
                 ((time * 60.0) as u64).hash(&mut h);
@@ -741,10 +748,12 @@ impl Notch {
             }
             h.finish()
         };
-        if !force && self.last_sig == Some(sig) {
+        let it_same = self.last_it == Some(self.it);
+        if !force && it_same && self.last_sig == Some(sig) {
             return;
         }
         self.last_sig = Some(sig);
+        self.last_it = Some(self.it);
 
         let theme = nd::theme(&self.cfg, &self.colors, &self.media);
         let colors = Colors { album: self.media.art.as_ref().map(|a| a.vibrant), ..self.colors };
@@ -785,7 +794,7 @@ impl Notch {
             let mut cv = Canvas::new(sw, sh_, &mut self.buf);
             cv.set_clip(RectF::new(rx0 as f32, ry0 as f32, (rx1 - rx0) as f32, (ry1 - ry0) as f32));
             cv.fill_clip(0);
-            nd::draw(&mut cv, &mut self.tr, l, &f);
+            nd::draw(&mut cv, &mut self.tr, l, &f, &mut self.wing_px);
         }
         let t_present = t_draw.map(|_| Instant::now());
         // Copia só a região para a camada.

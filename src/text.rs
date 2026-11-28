@@ -10,6 +10,7 @@
 
 use crate::render::Mask;
 use std::collections::HashMap;
+use crate::text_cache::TextCache;
 use std::rc::Rc;
 use windows::Win32::Foundation::{COLORREF, RECT};
 use windows::Win32::Graphics::Direct2D::Common::*;
@@ -177,7 +178,6 @@ const ALL_FONTS: [Font; 33] = [
     Font::SubtitleXl,
 ];
 
-type Key = (String, Font, i32, i32, Align);
 
 /// Direct2D (software) + DirectWrite.
 struct Dw {
@@ -267,6 +267,11 @@ impl Dw {
     }
 }
 
+/// Cache das máscaras (só a contagem limita (a tela de configurações usa 900)).
+fn new_cache() -> TextCache<Font, Align, Mask> {
+    TextCache::new(160, 0, |m| m.cov.len())
+}
+
 pub struct TextRenderer {
     dc: HDC,
     scale: f32,
@@ -276,20 +281,18 @@ pub struct TextRenderer {
     /// Versões 4x das fontes de ícone (supersampling, só no fallback GDI).
     fonts_ss: HashMap<Font, HFONT>,
     /// Cache com descarte dos menos usados recentemente.
-    cache: HashMap<Key, (Rc<Mask>, u64)>,
-    tick: u64,
-    capacity: usize,
+    cache: TextCache<Font, Align, Mask>,
 }
 
 impl TextRenderer {
     pub fn new() -> Self {
         let dc = unsafe { CreateCompatibleDC(None) };
-        Self { dc, scale: 0.0, dw: Dw::new(), fonts: HashMap::new(), fonts_ss: HashMap::new(), cache: HashMap::new(), tick: 0, capacity: 160 }
+        Self { dc, scale: 0.0, dw: Dw::new(), fonts: HashMap::new(), fonts_ss: HashMap::new(), cache: new_cache() }
     }
 
     /// Máximo de máscaras guardadas (a tela de configurações usa bem mais textos).
     pub fn set_capacity(&mut self, n: usize) {
-        self.capacity = n.max(16);
+        self.cache.set_capacity(n);
     }
 
     fn face_exists(&self, face: &str) -> bool {
@@ -363,41 +366,23 @@ impl TextRenderer {
 
     /// Máscara do texto em uma caixa `w`×`h` (centralizado na vertical, com "…" se não couber).
     pub fn mask(&mut self, text: &str, font: Font, w: i32, h: i32, align: Align) -> Rc<Mask> {
-        self.tick += 1;
-        let key: Key = (text.to_string(), font, w, h, align);
-        if let Some((m, used)) = self.cache.get_mut(&key) {
-            *used = self.tick;
-            return m.clone();
-        }
-        if self.cache.len() >= self.capacity {
-            // Descarta a metade usada há mais tempo.
-            let mut ticks: Vec<u64> = self.cache.values().map(|(_, t)| *t).collect();
-            ticks.sort_unstable();
-            let cut = ticks[ticks.len() / 2];
-            self.cache.retain(|_, (_, t)| *t > cut);
+        if let Some(m) = self.cache.get(text, font, w, h, align) {
+            return m;
         }
         let mut m = self.rasterize(text, font, w.max(1), h.max(1), align);
         m.crop_right();
         let m = Rc::new(m);
-        self.cache.insert(key, (m.clone(), self.tick));
+        self.cache.insert(text, font, w, h, align, m.clone());
         m
     }
 
     /// Máscara do texto quebrado em até `max_lines` linhas na largura `w`
     /// (a última com "…" se não couber). A altura é a das linhas usadas.
     pub fn mask_wrapped(&mut self, text: &str, font: Font, w: i32, max_lines: i32, align: Align) -> Rc<Mask> {
-        self.tick += 1;
         // Altura negativa na chave: "quebrado em N linhas".
-        let key: Key = (text.to_string(), font, w, -max_lines.max(1), align);
-        if let Some((m, used)) = self.cache.get_mut(&key) {
-            *used = self.tick;
-            return m.clone();
-        }
-        if self.cache.len() >= self.capacity {
-            let mut ticks: Vec<u64> = self.cache.values().map(|(_, t)| *t).collect();
-            ticks.sort_unstable();
-            let cut = ticks[ticks.len() / 2];
-            self.cache.retain(|_, (_, t)| *t > cut);
+        let key_h = -max_lines.max(1);
+        if let Some(m) = self.cache.get(text, font, w, key_h, align) {
+            return m;
         }
         let w = w.max(1);
         let m = self
@@ -408,7 +393,7 @@ impl TextRenderer {
         let mut m = m;
         m.crop_right();
         let m = Rc::new(m);
-        self.cache.insert(key, (m.clone(), self.tick));
+        self.cache.insert(text, font, w, key_h, align, m.clone());
         m
     }
 

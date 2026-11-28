@@ -82,7 +82,7 @@ pub struct Theme {
     pub style: Style,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Interact {
     pub hover: Option<Hit>,
     pub pressed: Option<Hit>,
@@ -193,7 +193,7 @@ impl IconAnims {
 }
 
 /// Animação dos ícones num quadro: tempo (s) desde o acionamento de cada um.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IconFx {
     pub on: bool,
     age: [f32; 6],

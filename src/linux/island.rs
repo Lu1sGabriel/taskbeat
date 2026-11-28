@@ -141,6 +141,11 @@ pub struct Island {
     last_frame: Instant,
     last_sig: Option<u64>,
     last_still: Option<u64>,
+    /// O que o mouse e os ícones faziam no último quadro mostrado (o `Hash`
+    /// não dá para um `f32`: comparação direta, sem alocar).
+    last_it: Option<Interact>,
+    /// Rascunho da asa direita (`nd::draw`).
+    wing: Vec<u32>,
     last_pos_sec: u64,
     /// Quadro desenhado mas ainda não mostrado (a janela não estava pronta).
     dirty: bool,
@@ -203,6 +208,8 @@ impl Island {
             last_frame: Instant::now(),
             last_sig: None,
             last_still: None,
+            last_it: None,
+            wing: Vec::new(),
             last_pos_sec: 0,
             dirty: false,
             full: true,
@@ -535,13 +542,14 @@ impl Island {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
             ((open * 1000.0) as i32, (peek * 1000.0) as i32, self.hidden, sw, sh_).hash(&mut h);
-            (self.media_version, self.cfg_version, format!("{:?}", self.it), self.seek_preview.map(|v| (v * 1000.0) as i32)).hash(&mut h);
+            (self.media_version, self.cfg_version, self.seek_preview.map(|v| (v * 1000.0) as i32)).hash(&mut h);
             (self.volume.level.to_bits(), self.volume.muted, self.hint.map(|h| h.0)).hash(&mut h);
             h.finish()
         };
+        let it_same = self.last_it == Some(self.it);
         let pos_sec = if self.open_target { self.media.position_now() as u64 } else { 0 };
         // Card aberto e parado: só as barras mudam (e o tempo, a cada segundo).
-        let quiet_open = !force && !self.full && !self.dirty && !animating && open >= 0.999 && peek <= 0.0005 && self.last_still == Some(still);
+        let quiet_open = !force && !self.full && !self.dirty && !animating && open >= 0.999 && peek <= 0.0005 && it_same && self.last_still == Some(still);
         let region = if self.full {
             RectF::new(0.0, 0.0, l.w, l.h)
         } else if quiet_open {
@@ -576,7 +584,7 @@ impl Island {
             }
             h.finish()
         };
-        if !force && !self.full && !self.dirty && self.last_sig == Some(sig) {
+        if !force && !self.full && !self.dirty && it_same && self.last_sig == Some(sig) {
             return;
         }
 
@@ -623,7 +631,7 @@ impl Island {
                     launchers: &[],
                     wing_app: None,
                 };
-                nd::draw(&mut cv, &mut self.tr, l, &f);
+                nd::draw(&mut cv, &mut self.tr, l, &f, &mut self.wing);
             }
         }
         if let Some(p) = &mut self.perf {
@@ -638,14 +646,13 @@ impl Island {
         if shown {
             self.last_sig = Some(sig);
             self.last_still = Some(still);
+            self.last_it = Some(self.it);
             self.last_pos_sec = pos_sec;
             self.dirty = false;
             self.full = false;
         } else {
             self.dirty = true;
         }
-        // A forma mudou (abrindo/fechando): a área de clique acompanha.
-        self.update_input();
     }
 
     // ------------------------------------------------------------ mouse

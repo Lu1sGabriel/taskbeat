@@ -306,7 +306,9 @@ pub struct NotchFrame<'a> {
     pub wing_app: Option<&'a Launcher>,
 }
 
-pub fn draw(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame) {
+/// `scratch`: rascunho da asa direita (as barras), reaproveitado entre quadros
+/// para o quadro parado não alocar.
+pub fn draw(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame, scratch: &mut Vec<u32>) {
     let (s, th, m, cfg) = (l.s, &f.theme, f.media, f.cfg);
     let (shape, radius) = l.shape(f.open, f.peek);
     let p = f.open.max(f.peek).clamp(0.0, 1.0);
@@ -389,7 +391,7 @@ pub fn draw(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame)
     // ---- fechada
     if closed_a > 0.0 {
         if l.c_right.w > 0.0 {
-            right_wing(cv, l.c_right, f, closed_a, s);
+            right_wing(cv, l.c_right, f, closed_a, s, scratch);
         }
         if let (Some(r), Some(app)) = (l.c_app, f.wing_app) {
             // Mouse em cima: um círculo claro atrás (é um botão, não abre o card).
@@ -407,7 +409,7 @@ pub fn draw(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame)
 
     // ---- aberta
     if open_a > 0.0 {
-        draw_open(cv, tr, l, f, open_a);
+        draw_open(cv, tr, l, f, open_a, scratch);
     }
 
     // ---- "A seguir"
@@ -445,15 +447,16 @@ fn art(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, radius: f32, m: &MediaI
 }
 
 /// Asa direita: barras de áudio ou, sem áudio, o indicador "tocando agora".
-fn right_wing(cv: &mut Canvas, r: RectF, f: &NotchFrame, alpha: f32, s: f32) {
+fn right_wing(cv: &mut Canvas, r: RectF, f: &NotchFrame, alpha: f32, s: f32, px: &mut Vec<u32>) {
     match f.viz {
         Some((values, peaks)) if f.cfg.show_visualizer && f.media.present() => {
-            let mut px = vec![0u32; (r.w.ceil() * r.h.ceil()) as usize];
+            px.clear();
+            px.resize((r.w.ceil() * r.h.ceil()) as usize, 0);
             {
-                let mut layer = Canvas::new(r.w.ceil() as usize, r.h.ceil() as usize, &mut px);
+                let mut layer = Canvas::new(r.w.ceil() as usize, r.h.ceil() as usize, px);
                 crate::render::draw(&mut layer, RectF::new(0.0, 0.0, r.w, r.h), &Frame { style: f.cfg.style, values, peaks, show_peaks: f.cfg.show_peaks, colors: f.colors, scale: s, square: f.cfg.bar_shape == crate::config::BarShape::Square });
             }
-            cv.composite(r.x.round() as i32, r.y.round() as i32, &px, r.w.ceil() as usize, r.h.ceil() as usize, alpha);
+            cv.composite(r.x.round() as i32, r.y.round() as i32, px, r.w.ceil() as usize, r.h.ceil() as usize, alpha);
         }
         _ if f.cfg.playing_indicator && f.media.present() => {
             ui::eq_indicator(cv, r, f.theme.accent, f.pb.playing, f.time, s, alpha * if f.pb.playing { 1.0 } else { 0.5 });
@@ -462,7 +465,7 @@ fn right_wing(cv: &mut Canvas, r: RectF, f: &NotchFrame, alpha: f32, s: f32) {
     }
 }
 
-fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame, a: f32) {
+fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame, a: f32, scratch: &mut Vec<u32>) {
     let (s, th, m, cfg) = (l.s, &f.theme, f.media, f.cfg);
     // Sobe um pouco ao aparecer.
     let dy = ((1.0 - a) * 6.0 * s).round();
@@ -483,7 +486,7 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
     }
 
     // Barras (ou indicador) à direita do título.
-    right_wing(cv, l.viz.offset(0.0, dy), f, a, s);
+    right_wing(cv, l.viz.offset(0.0, dy), f, a, s, scratch);
 
     // Progresso com os tempos embaixo.
     if let (Some(r), Some((x0, x1))) = (l.seek, l.seek_track()) {
@@ -696,7 +699,7 @@ pub fn preview_sized(tr: &mut TextRenderer, s: f32, g: Geom, cfg: &Config, color
     };
     let (sw, sh) = (l.w.ceil() as usize, l.h.ceil() as usize);
     let mut layer = vec![0u32; sw * sh];
-    draw(&mut Canvas::new(sw, sh, &mut layer), tr, &l, &f);
+    draw(&mut Canvas::new(sw, sh, &mut layer), tr, &l, &f, &mut Vec::new());
 
     let (iw, ih) = size.unwrap_or(((sw as f32 + 120.0 * s) as usize, sh + (24.0 * s) as usize));
     let mut px = vec![0u32; iw * ih];
@@ -734,6 +737,57 @@ mod tests {
     use crate::config::{Config, NotchBg};
 
     const S: f32 = 2.0;
+
+    /// Alocações de um quadro da ilha, com os caches já quentes.
+    fn allocs_of_a_frame(open: f32, rounds: usize) -> u64 {
+        let g = Geom { notch_w: 196.0 * S, notch_h: 32.0 * S };
+        let cfg = Config::default();
+        let l = NLayout::build(S, g, &cfg, true);
+        let media = ui::sample_media();
+        let colors = Colors { palette: crate::config::Palette::Album, accent: [0.0, 0.48, 1.0], accent_light: [0.25, 0.6, 1.0], light_taskbar: false, album: media.art.as_ref().map(|a| a.vibrant) };
+        let mut tr = TextRenderer::new();
+        tr.set_scale(S);
+        let f = NotchFrame {
+            cfg: &cfg,
+            colors: &colors,
+            media: &media,
+            theme: theme(&cfg, &colors, &media),
+            it: Interact::default(),
+            pb: Playback { playing: true, pos: media.pos, volume: 0.62, ..Default::default() },
+            time: 1.3,
+            viz: None,
+            open,
+            peek: 0.0,
+            peek_t: 0.0,
+            peek_total: 5.0,
+            hint: None,
+            change: None,
+            launchers: &[],
+            wing_app: None,
+        };
+        let (w, h) = (l.w.ceil() as usize, l.h.ceil() as usize);
+        let (mut px, mut scratch) = (vec![0u32; w * h], Vec::new());
+        // Esquenta os caches (texto, formas, desfoque da capa).
+        for _ in 0..3 {
+            draw(&mut Canvas::new(w, h, &mut px), &mut tr, &l, &f, &mut scratch);
+        }
+        let mut total = 0;
+        for _ in 0..rounds {
+            total += crate::alloc_count::count(|| draw(&mut Canvas::new(w, h, &mut px), &mut tr, &l, &f, &mut scratch)).1;
+        }
+        total / rounds as u64
+    }
+
+    /// A ilha fechada, parada, desenha um quadro sem alocar nada. O card
+    /// aberto aloca pouco: o texto do tempo (`fmt_time` e o `format!` do tempo
+    /// que falta) muda a cada segundo.
+    #[test]
+    fn quadro_parado_nao_aloca() {
+        assert_eq!(allocs_of_a_frame(0.0, 4), 0, "ilha fechada");
+        let open = allocs_of_a_frame(1.0, 4);
+        println!("card aberto parado: {open} alocações por quadro");
+        assert!(open <= 7, "card aberto: {open} alocações por quadro");
+    }
 
     fn out(name: &str) -> std::path::PathBuf {
         let d = std::env::var_os("TASKBEAT_SHOTS_DIR")
@@ -782,7 +836,7 @@ mod tests {
         };
         let (w, h) = (l.w.ceil() as usize, l.h.ceil() as usize);
         let mut px = vec![0u32; w * h];
-        draw(&mut Canvas::new(w, h, &mut px), tr, &l, &f);
+        draw(&mut Canvas::new(w, h, &mut px), tr, &l, &f, &mut Vec::new());
         (l, px)
     }
 
@@ -912,7 +966,7 @@ mod tests {
         };
         let (w, h) = (l.w.ceil() as usize, l.h.ceil() as usize);
         let mut px = vec![0xff20_2020u32; w * h];
-        draw(&mut Canvas::new(w, h, &mut px), &mut tr, &l, &f);
+        draw(&mut Canvas::new(w, h, &mut px), &mut tr, &l, &f, &mut Vec::new());
         crate::png::save(&out("notch-open-atalhos.png"), w, h, &px);
     }
 
@@ -978,7 +1032,7 @@ mod tests {
             };
             let (w, h) = (l.w.ceil() as usize, if open > 0.0 { l.h.ceil() as usize } else { (l.band + 12.0 * S) as usize });
             let mut px = vec![0xff8a_8f99u32; w * h];
-            draw(&mut Canvas::new(w, h, &mut px), &mut tr, &l, &f);
+            draw(&mut Canvas::new(w, h, &mut px), &mut tr, &l, &f, &mut Vec::new());
             crate::png::save(&out(name), w, h, &px);
         }
     }

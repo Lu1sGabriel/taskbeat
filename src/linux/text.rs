@@ -17,6 +17,7 @@
 use crate::linux::ft::*;
 use crate::render::Mask;
 use std::collections::HashMap;
+use crate::text_cache::TextCache;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int, c_long, c_uint};
 use std::ptr::null_mut;
@@ -230,7 +231,11 @@ struct Glyph {
     y: f32,
 }
 
-type Key = (String, Font, i32, i32, Align);
+
+/// Cache das máscaras (só a contagem limita).
+fn new_cache() -> TextCache<Font, Align, Mask> {
+    TextCache::new(160, 0, |m| m.cov.len())
+}
 
 pub struct TextRenderer {
     scale: f32,
@@ -241,9 +246,7 @@ pub struct TextRenderer {
     by_ref: HashMap<(usize, usize), Option<usize>>,
     by_file: HashMap<(CString, c_long), usize>,
     /// Cache com descarte dos menos usados recentemente.
-    cache: HashMap<Key, (Rc<Mask>, u64)>,
-    tick: u64,
-    capacity: usize,
+    cache: TextCache<Font, Align, Mask>,
 }
 
 impl TextRenderer {
@@ -255,12 +258,12 @@ impl TextRenderer {
             }
         }
         let buf = unsafe { hb_buffer_create() };
-        Self { scale: 0.0, lib, buf, faces: Vec::new(), by_ref: HashMap::new(), by_file: HashMap::new(), cache: HashMap::new(), tick: 0, capacity: 160 }
+        Self { scale: 0.0, lib, buf, faces: Vec::new(), by_ref: HashMap::new(), by_file: HashMap::new(), cache: new_cache() }
     }
 
     /// Máximo de máscaras guardadas (a tela de configurações usa bem mais textos).
     pub fn set_capacity(&mut self, n: usize) {
-        self.capacity = n.max(16);
+        self.cache.set_capacity(n);
     }
 
     pub fn set_scale(&mut self, scale: f32) {
@@ -273,19 +276,10 @@ impl TextRenderer {
 
     /// Máscara do texto em uma caixa `w`×`h` (centralizado na vertical, com "…" se não couber).
     pub fn mask(&mut self, text: &str, font: Font, w: i32, h: i32, align: Align) -> Rc<Mask> {
-        self.tick += 1;
-        let key: Key = (text.to_string(), font, w, h, align);
-        if let Some((m, used)) = self.cache.get_mut(&key) {
-            *used = self.tick;
-            return m.clone();
+        if let Some(m) = self.cache.get(text, font, w, h, align) {
+            return m;
         }
-        if self.cache.len() >= self.capacity {
-            // Descarta a metade usada há mais tempo.
-            let mut ticks: Vec<u64> = self.cache.values().map(|(_, t)| *t).collect();
-            ticks.sort_unstable();
-            let cut = ticks[ticks.len() / 2];
-            self.cache.retain(|_, (_, t)| *t > cut);
-        }
+        let (key_w, key_h) = (w, h);
         let (w, h) = (w.max(1) as usize, h.max(1) as usize);
         let (pt, weight, face) = spec(font);
         let px = pt * self.scale.max(1.0);
@@ -297,7 +291,7 @@ impl TextRenderer {
                 Rc::new(m)
             }
         };
-        self.cache.insert(key, (m.clone(), self.tick));
+        self.cache.insert(text, font, key_w, key_h, align, m.clone());
         m
     }
 

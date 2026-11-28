@@ -682,7 +682,7 @@ fn mac_gif(name: &str, has_notch: bool) {
             wing_app: None,
         };
         let mut island = vec![0u32; sw * sh];
-        nd::draw(&mut Canvas::new(sw, sh, &mut island), &mut tr, &l, &fr);
+        nd::draw(&mut Canvas::new(sw, sh, &mut island), &mut tr, &l, &fr, &mut Vec::new());
         let mut px = bg.px.clone();
         {
             let mut cv = Canvas::new(MW as usize, MH as usize, &mut px);
