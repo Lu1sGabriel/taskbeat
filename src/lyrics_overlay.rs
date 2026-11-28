@@ -813,6 +813,10 @@ impl St {
                 self.update_line(true);
                 self.schedule_tick();
             }
+            // A extensão do navegador pode ter contado a capa grande agora.
+            if self.fullscreen {
+                self.ask_hires();
+            }
             return;
         }
         self.reload_media_force();
@@ -1000,6 +1004,10 @@ impl St {
         let shows_time = self.fullscreen || matches!(self.lc().layout, Layout::Compact | Layout::Player | Layout::PlayerLyrics);
         if self.visible && self.media.playing && shows_time {
             self.set_timer(T_TICK, 1000);
+        } else if self.visible && (self.has_volume() || self.mixer_open) {
+            // Pausada: o volume e o mixer mostrados ainda mudam por fora (o
+            // quadro igual é pulado pela assinatura).
+            self.set_timer(T_TICK, 2000);
         } else {
             self.kill(T_TICK);
         }
@@ -1347,6 +1355,7 @@ impl St {
             if !open {
                 self.mix_order.clear();
             }
+            self.schedule_tick();
             self.last_sig = None;
         }
     }

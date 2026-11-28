@@ -780,6 +780,9 @@ struct WidgetSig {
     fade: u16,
     flyout_open: bool,
     playing: bool,
+    /// Os botões da barra (o estado otimista deles expira sem evento).
+    shuffle: bool,
+    repeat: u8,
     progress_px: i32,
     /// Segundo atual quando a segunda linha mostra o tempo.
     clock: i64,
@@ -1528,6 +1531,8 @@ impl Overlay {
             fade: (self.fade * 255.0) as u16,
             flyout_open: self.flyout_open,
             playing: pb.playing,
+            shuffle: pb.shuffle,
+            repeat: pb.repeat,
             progress_px: if self.cfg.taskbar_progress && self.media.dur > 0.0 { (pb.pos / self.media.dur * 400.0) as i32 } else { 0 },
             clock: if self.cfg.second_line == crate::config::SecondLine::Time { pb.pos as i64 } else { 0 },
         };

@@ -331,7 +331,7 @@ impl Osd {
             cv.clear();
             ui::draw_osd(&mut cv, &mut self.tr, &self.cfg, &self.colors, &th, s, key, false, self.on, t, backdrop);
         }
-        let Some(img) = gfx::to_cgimage(self.buf.clone(), sw, sh) else { return };
+        let Some(img) = gfx::to_cgimage(std::mem::take(&mut self.buf), sw, sh) else { return };
 
         CATransaction::begin();
         CATransaction::setDisableActions(true);

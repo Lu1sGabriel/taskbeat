@@ -450,6 +450,11 @@ pub fn tick() {
     });
 }
 
+/// O fim do intervalo entre gravações do volume: a última vai agora.
+fn flush_volume() {
+    with(|n| n.volume.flush());
+}
+
 /// Movimento do mouse fora do app (monitor global).
 fn global_mouse() {
     let p = NSEvent::mouseLocation();
@@ -905,7 +910,7 @@ impl Notch {
             }
             Some(Hit::Vol) => {
                 if let Some((x0, x1)) = self.layout.vol_track() {
-                    self.volume.set_level(((x - x0) / (x1 - x0)).clamp(0.0, 1.0));
+                    self.volume.set_level(((x - x0) / (x1 - x0)).clamp(0.0, 1.0), flush_volume);
                 }
             }
             _ => {}
@@ -995,7 +1000,7 @@ impl Notch {
 
     fn scroll(&mut self, dy: f32) {
         if self.open_target && self.cfg.show_volume {
-            self.volume.set_level(self.volume.level + dy * 0.01);
+            self.volume.set_level(self.volume.level + dy * 0.01, flush_volume);
             self.render(false);
         }
     }

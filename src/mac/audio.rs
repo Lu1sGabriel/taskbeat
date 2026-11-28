@@ -327,12 +327,16 @@ pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
                 }
                 // Trocou a saída (fone, AirPods…): refaz o tap na nova.
                 // O aviso do Core Audio diz quando olhar (sem ele, a cada volta).
-                let moved = output_gen != OUTPUT_GEN.load(Ordering::Relaxed);
+                let seen = OUTPUT_GEN.load(Ordering::Relaxed);
                 if let Some(c) = &cap
-                    && (moved || !watched)
+                    && (output_gen != seen || !watched)
                 {
-                    output_gen = OUTPUT_GEN.load(Ordering::Relaxed);
                     let now = default_output().and_then(device_uid).map(|u| u.to_string());
+                    // Só conta como vista depois de uma leitura que deu certo: no
+                    // meio da troca o dispositivo novo pode ainda não responder.
+                    if now.is_some() {
+                        output_gen = seen;
+                    }
                     if now.is_some_and(|u| u != c.output_uid) {
                         log::info("áudio: saída padrão mudou, recriando o tap");
                         cap = None;

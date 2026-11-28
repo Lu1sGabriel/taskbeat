@@ -55,6 +55,8 @@ const ART_SETTLE: Duration = Duration::from_secs(6);
 const SCRIPT_POLL: Duration = Duration::from_secs(3);
 /// Sem um player respondendo, as consultas vão se espaçando até isto (D1).
 const SCRIPT_POLL_MAX: Duration = Duration::from_secs(30);
+/// Com um player aberto e respondendo, mas sem música.
+const SCRIPT_POLL_IDLE: Duration = Duration::from_secs(10);
 /// Sem nenhuma resposta do adaptador por este tempo com um player aberto: usa a reserva.
 const ADAPTER_SILENT: Duration = Duration::from_secs(4);
 
@@ -224,6 +226,7 @@ pub fn spawn(shared: Arc<Shared>, notify: fn()) {
             let mut restarts = 0u32;
             let mut last_script = crate::clock::back(Instant::now(), SCRIPT_POLL);
             let mut script_wait = SCRIPT_POLL;
+            let mut was_open = (false, false);
             let started = Instant::now();
             while shared.is_running() {
                 let next = rx.recv_timeout(SCRIPT_POLL);
@@ -234,7 +237,11 @@ pub fn spawn(shared: Arc<Shared>, notify: fn()) {
                         Ok(Ev::Data(p, diff)) => {
                             st.adapter_data(p, diff);
                         }
-                        Ok(Ev::Cmd(c)) => st.command(c, if live { adapter.as_ref() } else { None }),
+                        Ok(Ev::Cmd(c)) => {
+                            // A pessoa mexeu: a reserva volta ao ritmo normal.
+                            script_wait = SCRIPT_POLL;
+                            st.command(c, if live { adapter.as_ref() } else { None })
+                        }
                         Ok(Ev::Modes(app, r)) => st.modes_read(app, r),
                         Ok(Ev::AdapterGone) => {
                             live = false;
@@ -250,16 +257,26 @@ pub fn spawn(shared: Arc<Shared>, notify: fn()) {
                     }
                     // Reserva por AppleScript: sem adaptador, ou adaptador mudo com um player aberto.
                     let silent = !live || (st.adapter_empty() && started.elapsed() > ADAPTER_SILENT);
+                    // Um player abriu ou fechou: consulta já, sem o espaçamento.
+                    let open = if silent { players_open() } else { (false, false) };
+                    if open != was_open {
+                        was_open = open;
+                        script_wait = SCRIPT_POLL;
+                    }
                     if silent && last_script.elapsed() >= script_wait {
                         last_script = Instant::now();
                         // Só com o Spotify ou a Música abertos: o AppleScript só lê
                         // esses dois, e cada consulta abre processos (D1).
-                        let open = players_open();
-                        let read = if open { script::read() } else { None };
+                        let read = script::read(open);
                         // Fechados, a consulta da lista de apps não abre processo:
-                        // segue a cada 3 s. Abertos e sem resposta, espaça.
-                        script_wait = if open && read.is_none() { (script_wait * 2).min(SCRIPT_POLL_MAX) } else { SCRIPT_POLL };
-                        match read {
+                        // segue a cada 3 s. Aberto sem música, espaça até 10 s;
+                        // sem resposta (travado, permissão), até 30 s.
+                        script_wait = match (&read.info, open == (false, false), read.failed) {
+                            (Some(_), ..) | (None, true, _) => SCRIPT_POLL,
+                            (None, false, true) => (script_wait * 2).min(SCRIPT_POLL_MAX),
+                            (None, false, false) => (script_wait * 2).min(SCRIPT_POLL_IDLE),
+                        };
+                        match read.info {
                             Some(info) => st.script_data(info),
                             None if !live => st.publish_empty(),
                             None => {}
@@ -276,14 +293,13 @@ pub fn spawn(shared: Arc<Shared>, notify: fn()) {
         .expect("thread de mídia");
 }
 
-/// O Spotify ou a Música estão abertos? Uma consulta à lista de apps em
+/// O Spotify e a Música estão abertos? Uma consulta à lista de apps em
 /// execução, sem abrir processo.
-fn players_open() -> bool {
+fn players_open() -> (bool, bool) {
     use objc2_app_kit::NSRunningApplication;
     use objc2_foundation::NSString;
-    ["com.spotify.client", "com.apple.Music"]
-        .iter()
-        .any(|b| !NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(b)).is_empty())
+    let on = |b: &str| !NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(b)).is_empty();
+    (on("com.spotify.client"), on("com.apple.Music"))
 }
 
 /// Faixa atual e como ela terminou (troca automática × manual).
@@ -686,9 +702,13 @@ mod script {
     use std::process::Command;
     use std::time::Duration;
 
-    /// Tempo máximo de um `osascript` (o app pode estar travado, ou o macOS
-    /// esperando a permissão).
+    /// Tempo máximo de um `osascript` na thread de mídia (a consulta periódica):
+    /// um app travado não pode segurar os comandos (D22).
     const OSASCRIPT_MAX: Duration = Duration::from_secs(3);
+    /// O dos que rodam em thread própria (aleatório, repetir, comandos): aqui
+    /// pode haver um pedido de permissão na tela, e morrer em 3 s perderia o
+    /// comando e o "não permitir". É o prazo do próprio Apple Event.
+    const OSASCRIPT_PATIENT: Duration = Duration::from_secs(120);
 
     pub struct Info {
         pub app: &'static str,
@@ -704,13 +724,9 @@ mod script {
         pub repeat: u8,
     }
 
-    fn osascript(src: &str) -> Option<String> {
-        osascript_full(src).ok()
-    }
-
     /// Saída do script ou, se falhar, o erro (stderr).
-    fn osascript_full(src: &str) -> Result<String, String> {
-        let out = run_timed(Command::new("/usr/bin/osascript").arg("-e").arg(src), OSASCRIPT_MAX)?;
+    fn osascript_full(src: &str, max: Duration) -> Result<String, String> {
+        let out = run_timed(Command::new("/usr/bin/osascript").arg("-e").arg(src), max)?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
         } else {
@@ -789,7 +805,7 @@ mod script {
         } else {
             r#"if application "Music" is running then tell application "Music" to return (shuffle enabled as text) & linefeed & (song repeat as text)"#
         };
-        match osascript_full(src) {
+        match osascript_full(src, OSASCRIPT_PATIENT) {
             Ok(out) => {
                 let mut l = out.lines().map(str::trim);
                 match (l.next(), l.next()) {
@@ -854,14 +870,35 @@ end if"#;
         })
     }
 
-    /// Lê o player aberto (prefere o que está tocando).
-    pub fn read() -> Option<Info> {
-        let sp = osascript(SPOTIFY).and_then(|s| parse("Spotify", "com.spotify.client", &s));
+    /// Uma leitura: a música e se algum player não respondeu (erro ou prazo).
+    pub struct Read {
+        pub info: Option<Info>,
+        pub failed: bool,
+    }
+
+    /// Lê os players abertos (`open`: Spotify, Música), preferindo o que está
+    /// tocando. Só o que está aberto abre um processo.
+    pub fn read(open: (bool, bool)) -> Read {
+        let mut failed = false;
+        let mut one = |on: bool, src: &str, app: &'static str, bundle: &'static str| {
+            if !on {
+                return None;
+            }
+            match osascript_full(src, OSASCRIPT_MAX) {
+                Ok(s) => parse(app, bundle, &s),
+                Err(_) => {
+                    failed = true;
+                    None
+                }
+            }
+        };
+        let sp = one(open.0, SPOTIFY, "Spotify", "com.spotify.client");
         if sp.as_ref().is_some_and(|i| i.playing) {
-            return sp;
+            return Read { info: sp, failed };
         }
-        let mu = osascript(MUSIC).and_then(|s| parse("Music", "com.apple.Music", &s));
-        if mu.as_ref().is_some_and(|i| i.playing) { mu } else { sp.or(mu) }
+        let mu = one(open.1, MUSIC, "Music", "com.apple.Music");
+        let info = if mu.as_ref().is_some_and(|i| i.playing) { mu } else { sp.or(mu) };
+        Read { info, failed }
     }
 
     pub fn fetch_art(url: &str) -> Option<Vec<u8>> {
@@ -892,7 +929,7 @@ end if"#;
             MediaCmd::Refresh => return,
         };
         let src = format!("tell application \"{app}\" to {what}");
-        if let Err(e) = osascript_full(&src) {
+        if let Err(e) = osascript_full(&src, OSASCRIPT_PATIENT) {
             super::log::warn(&format!("AppleScript ({app}): {e}"));
         }
     }

@@ -36,6 +36,8 @@ pub struct X11 {
     shm: Option<Shm>,
     /// Rascunho do `put_image` (sem `shm`, ou com os dois segmentos em uso).
     buf: Vec<u8>,
+    /// O último `poll` só trouxe `ShmCompletion` (nada para o laço fazer).
+    only_shm: bool,
 }
 
 /// MIT-SHM: dois segmentos em rodízio. O `ShmPutImage` é assíncrono, e o
@@ -156,12 +158,22 @@ impl X11 {
         let gc = conn.generate_id().map_err(|e| e.to_string())?;
         conn.create_gc(gc, win, &CreateGCAux::new()).map_err(|e| e.to_string())?;
         let shm = Shm::probe(&conn);
-        let mut x = Self { conn, win, gc, root, scale, mon, top, size: (1, 1), events: Vec::new(), composited, has_shape, shm, buf: Vec::new() };
+        let mut x = Self { conn, win, gc, root, scale, mon, top, size: (1, 1), events: Vec::new(), composited, has_shape, shm, buf: Vec::new(), only_shm: false };
         x.set_input(None);
         x.conn.map_window(win).map_err(|e| e.to_string())?;
         x.conn.flush().map_err(|e| e.to_string())?;
         super::system::log::info(&format!("janela: X11 escala {scale} tela {mon:?} topo {top} compositor={composited}"));
         Ok(x)
+    }
+
+    /// Sem SHM daqui em diante. O servidor também solta os segmentos (ele atende
+    /// os pedidos em ordem: um `ShmPutImage` pendente termina antes).
+    fn disable_shm(&mut self) {
+        if let Some(shm) = self.shm.take() {
+            for seg in shm.segs.into_iter().flatten() {
+                let _ = self.conn.shm_detach(seg.xid);
+            }
+        }
     }
 
     fn shm_done(&mut self, xid: u32) {
@@ -193,7 +205,7 @@ impl X11 {
                 None => {
                     // Qualquer erro: fica no put_image (a extensão pode existir
                     // e não funcionar: servidor remoto, limite do sistema).
-                    self.shm = None;
+                    self.disable_shm();
                     return false;
                 }
             }
@@ -278,7 +290,12 @@ impl Window for X11 {
         self.after_poll(false);
     }
 
-    fn after_poll(&mut self, _readable: bool) {
+    fn quiet_wake(&mut self) -> bool {
+        std::mem::take(&mut self.only_shm)
+    }
+
+    fn after_poll(&mut self, readable: bool) {
+        let (mut shm, mut other) = (false, false);
         while let Ok(Some(ev)) = self.conn.poll_for_event() {
             match ev {
                 Event::MotionNotify(e) => self.events.push(WinEv::Motion(e.event_x as f32, e.event_y as f32)),
@@ -295,16 +312,20 @@ impl Window for X11 {
                 }
                 Event::Expose(e) if e.count == 0 => self.events.push(WinEv::Expose),
                 // O servidor terminou de ler um segmento: pode ser reescrito.
-                Event::ShmCompletion(e) => self.shm_done(e.shmseg),
+                Event::ShmCompletion(e) => {
+                    self.shm_done(e.shmseg);
+                    shm = true;
+                }
                 // Um erro assíncrono da extensão (o servidor não lê a memória):
                 // sem SHM daqui em diante, e a janela é desenhada de novo.
                 Event::Error(e) if self.shm.as_ref().is_some_and(|s| s.major == e.major_opcode) => {
-                    self.shm = None;
+                    self.disable_shm();
                     self.events.push(WinEv::Expose);
                 }
-                _ => {}
+                _ => other = true,
             }
         }
+        self.only_shm = readable && shm && !other && self.events.is_empty();
     }
 
     fn take_events(&mut self) -> Vec<WinEv> {

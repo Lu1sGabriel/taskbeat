@@ -65,6 +65,12 @@ pub fn spawn(shared: Arc<Shared>) {
         while shared.is_running() {
             let wait = ext.waiting.as_ref().map_or(Duration::from_secs(1), |(_, _, at)| at.saturating_duration_since(Instant::now()));
             let state = match rx.recv_timeout(wait) {
+                Ok(WebCmd::Ext) => {
+                    // A tela cheia da letra espera a capa grande que vem da
+                    // extensão (depois do título do SMTC).
+                    crate::lyrics_overlay::media_changed();
+                    ext.handle(&mut w, &shared, WebCmd::Ext)
+                }
                 Ok(cmd) => ext.handle(&mut w, &shared, cmd),
                 Err(RecvTimeoutError::Timeout) => ext.expired(&mut w),
                 Err(RecvTimeoutError::Disconnected) => return,

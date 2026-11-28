@@ -1002,7 +1002,7 @@ struct HeroKey {
 struct HeroSig {
     key: HeroKey,
     cfg: u64,
-    media: u64,
+    media: (u64, u64),
     frame: u64,
     /// Tocando / pausado / sem música e a demonstração em andamento.
     state: (u8, Option<Key>),
@@ -3324,7 +3324,8 @@ impl Ui {
             _ if fps > 0.0 => (t * fps as f64) as u64,
             _ => 0,
         };
-        let media = self.shared.media_version.load(Ordering::Relaxed);
+        // A prévia mostra a posição: um seek com a música pausada também conta.
+        let media = (self.shared.media_version.load(Ordering::Relaxed), self.shared.position_version.load(Ordering::Relaxed));
         let state = (self.play_state_for(l.preview), self.demo_key());
         HeroSig { key, cfg: self.cfg_version(), media, frame, state }
     }

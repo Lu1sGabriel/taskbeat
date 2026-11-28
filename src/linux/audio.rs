@@ -112,6 +112,9 @@ struct Pulse {
     inputs_fresh: bool,
     /// Monitores das saídas (índice da saída → nome do monitor).
     monitors: Vec<(u32, String)>,
+    /// A lista que está chegando: troca a de cima só no fim (a resposta de um
+    /// pedido anterior não pode achar a lista vazia).
+    monitors_new: Vec<(u32, String)>,
     last_player: Option<PlayerHint>,
     /// Verificação periódica (um evento só, reprogramado).
     check_ev: *mut pa_time_event,
@@ -169,6 +172,7 @@ pub fn spawn(shared: Arc<Shared>) {
             inputs: Vec::new(),
             inputs_fresh: false,
             monitors: Vec::new(),
+            monitors_new: Vec::new(),
             last_player: None,
             check_ev: null_mut(),
             ancestors: HashMap::new(),
@@ -197,6 +201,7 @@ unsafe fn connect(p: &mut Pulse) {
         p.ready = false;
         p.stream = null_mut();
         p.target = None;
+        p.monitors_new.clear();
         let props = pa_proplist_new();
         pa_proplist_sets(props, c"application.name".as_ptr(), c"Taskbeat".as_ptr());
         pa_proplist_sets(props, c"application.id".as_ptr(), c"io.github.lu1sgabriel.taskbeat".as_ptr());
@@ -285,8 +290,6 @@ unsafe fn query_inputs(p: &mut Pulse) {
         // lista de fluxos já decide o que gravar.
         unref(pa_context_get_sink_info_list(p.ctx, Some(on_monitor), (p as *mut Pulse).cast()));
         p.inputs.clear();
-        // Os monitores de saídas que sumiram não ficam na lista para sempre (V12).
-        p.monitors.clear();
         unref(pa_context_get_sink_input_info_list(p.ctx, Some(on_input), (p as *mut Pulse).cast()));
     }
 }
@@ -324,6 +327,11 @@ extern "C" fn on_input(_c: *mut pa_context, i: *const pa_sink_input_info, eol: i
 extern "C" fn on_monitor(_c: *mut pa_context, i: *const pa_sink_info, eol: i32, ud: *mut c_void) {
     let p = unsafe { &mut *(ud as *mut Pulse) };
     if eol != 0 || i.is_null() {
+        let new = std::mem::take(&mut p.monitors_new);
+        if eol > 0 {
+            // A lista inteira: as saídas que sumiram saem daqui (V12).
+            p.monitors = new;
+        }
         return;
     }
     let i = unsafe { &*i };
@@ -331,8 +339,7 @@ extern "C" fn on_monitor(_c: *mut pa_context, i: *const pa_sink_info, eol: i32, 
         return;
     }
     let name = unsafe { CStr::from_ptr(i.monitor_source_name) }.to_string_lossy().into_owned();
-    p.monitors.retain(|(s, _)| *s != i.index);
-    p.monitors.push((i.index, name));
+    p.monitors_new.push((i.index, name));
 }
 
 /// Programa a próxima verificação em `us` µs (reprograma a que já existe: duas

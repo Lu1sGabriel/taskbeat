@@ -138,6 +138,11 @@ pub fn frame() {
     });
 }
 
+/// O fim do intervalo entre gravações do volume: a última vai agora.
+fn flush_volume() {
+    with(|o| o.volume.flush());
+}
+
 fn arrived() {
     with(|o| o.lyrics_arrived());
 }
@@ -335,7 +340,11 @@ impl Overlay {
             self.last_vol_poll = Some(now);
         }
         self.update_line(true);
-        self.render();
+        // Com o ticker andando, ele desenha (senão o fundo a 12 quadros por
+        // segundo ganhava mais 10 deste tique).
+        if self.ticker.as_ref().is_none_or(|t| t.rate() == 0) {
+            self.render();
+        }
         self.schedule();
     }
 
@@ -671,7 +680,7 @@ impl Overlay {
             Some(LHit::Card(Hit::Vol)) => {
                 self.vol_drag = true;
                 if let Some(v) = Self::frac(view::vol_track(&self.geo, self.s), x) {
-                    self.volume.set_level(v);
+                    self.volume.set_level(v, flush_volume);
                 }
             }
             Some(LHit::Body) if !self.lc().locked && !self.fullscreen => {
@@ -689,7 +698,7 @@ impl Overlay {
             self.seek = Self::frac(view::seek_track(&self.geo, self.s), x).or(self.seek);
         } else if self.vol_drag {
             if let Some(v) = Self::frac(view::vol_track(&self.geo, self.s), x) {
-                self.volume.set_level(v);
+                self.volume.set_level(v, flush_volume);
             }
         } else if let Some(mut d) = self.drag {
             let p = NSEvent::mouseLocation();
@@ -883,7 +892,7 @@ impl Overlay {
             };
             view::draw(&mut cv, &mut self.tr, &geo, &v);
         }
-        let Some(img) = gfx::to_cgimage(self.buf.clone(), w, h) else { return };
+        let Some(img) = gfx::to_cgimage(std::mem::take(&mut self.buf), w, h) else { return };
         let bs = self.bs as f64;
         let size = CGSize::new(w as f64 / bs, h as f64 / bs);
         // Arrastando, a janela fica onde o mouse a levou.

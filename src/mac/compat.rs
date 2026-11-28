@@ -51,6 +51,11 @@ impl Ticker {
         !force_legacy() && self.view.respondsToSelector(objc2::sel!(displayLinkWithTarget:selector:))
     }
 
+    /// O ritmo pedido (0 = parado).
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
     pub fn set_rate(&mut self, rate: u32) {
         if rate == self.rate {
             return;

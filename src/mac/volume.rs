@@ -49,7 +49,9 @@ impl Volume {
     /// Muda o volume: no máximo uma gravação a cada 30 ms. A que passa do
     /// limite fica guardada e vai no `flush` (soltar o botão, o próximo tique):
     /// a última sempre vai.
-    pub fn set_level(&mut self, v: f32) {
+    ///
+    /// `later` agenda o `flush` para o fim do intervalo, se algo ficou guardado.
+    pub fn set_level(&mut self, v: f32, later: fn()) {
         if !v.is_finite() {
             return;
         }
@@ -57,7 +59,11 @@ impl Volume {
         if self.last_write.is_some_and(|t| t.elapsed() < WRITE_GAP) {
             // O card mostra o valor já.
             self.level = v;
-            self.pending = Some(v);
+            if self.pending.replace(v).is_none()
+                && let Ok(when) = dispatch2::DispatchTime::try_from(WRITE_GAP)
+            {
+                let _ = dispatch2::DispatchQueue::main().after(when, later);
+            }
             return;
         }
         self.pending = None;
