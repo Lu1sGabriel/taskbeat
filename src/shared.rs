@@ -281,6 +281,9 @@ pub struct Shared {
     pub media: Mutex<MediaInfo>,
     /// Incrementa a cada mudança em `media` (o overlay só copia quando muda).
     pub media_version: AtomicU64,
+    /// Sobe quando a posição sai do que a anterior previa (um avanço/seek, ou
+    /// a correção do player): quem mostra a posição relê sem refazer o resto.
+    pub position_version: AtomicU64,
     /// HWND da janela oculta da bandeja (para a thread de mídia avisar mudanças).
     pub tray_hwnd: AtomicIsize,
     /// Canal para a thread de mídia executar anterior/play/próximo.
@@ -316,6 +319,7 @@ impl Shared {
             config_version: AtomicU64::new(1),
             media: Mutex::new(MediaInfo::default()),
             media_version: AtomicU64::new(0),
+            position_version: AtomicU64::new(0),
             tray_hwnd: AtomicIsize::new(0),
             media_tx: Mutex::new(None),
             osd_test: AtomicBool::new(false),

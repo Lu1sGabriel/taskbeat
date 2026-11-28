@@ -90,6 +90,8 @@ pub fn spawn(shared: Arc<Shared>) {
             }));
 
             let mut st = State { tx: Some(tx), ..State::default() };
+            // A posição que os leitores usam (a da última vez que releram).
+            let mut anchor = Anchor::default();
             while shared.is_running() {
                 crate::stats::wake("media");
                 match rx.recv_timeout(POLL) {
@@ -117,17 +119,27 @@ pub fn spawn(shared: Arc<Shared>) {
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
                 let info = st.poll(&manager);
-                let changed = {
+                let (changed, jumped) = {
                     let mut cur = shared.media.lock().unwrap();
                     let changed = *cur != info;
-                    // A posição avança sozinha; só republica quando algo visível mudou
-                    // ou para corrigir a posição a cada checagem.
+                    // A posição avança sozinha e quem a mostra a soma desde
+                    // `pos_at`; só um salto (seek, ou o player corrigindo)
+                    // precisa que releiam.
+                    let jumped = info.present() && anchor.jumped(&info);
+                    if changed || jumped {
+                        anchor = Anchor::of(&info);
+                    }
                     *cur = info;
-                    changed
+                    (changed, jumped)
                 };
-                shared.media_version.fetch_add(1, Ordering::Relaxed);
-                // A sobreposição de letra relê a posição (corrige a linha atual).
-                crate::lyrics_overlay::media_changed();
+                if changed {
+                    shared.media_version.fetch_add(1, Ordering::Relaxed);
+                }
+                if changed || jumped {
+                    shared.position_version.fetch_add(1, Ordering::Relaxed);
+                    // A sobreposição de letra relê (a música ou a posição).
+                    crate::lyrics_overlay::media_changed();
+                }
                 if changed {
                     let hwnd = shared.tray_hwnd.load(Ordering::Relaxed);
                     if hwnd != 0 {
@@ -160,6 +172,40 @@ struct State {
     art: ArtState,
     /// Cache por AUMID: (nome amigável, ícone).
     apps: HashMap<String, (String, Option<Arc<Image>>)>,
+}
+
+/// Diferença (s) entre a posição lida e a que quem a mostra está somando, a
+/// partir da qual vale corrigir. Abaixo disso, a soma do relógio basta, e nada
+/// redesenha com a música pausada (D6). Pequeno porque a letra anda com ela.
+const POS_JUMP: f64 = 0.15;
+
+/// A posição que os leitores usam: a da última vez em que foram avisados. A
+/// comparação é com **ela**, e não com a leitura anterior: com a velocidade em
+/// 1,1x, cada leitura sai só um pouco do previsto, e a soma nunca passaria do
+/// limite.
+#[derive(Clone, Copy, Debug, Default)]
+struct Anchor {
+    pos: f64,
+    dur: f64,
+    playing: bool,
+    at: Option<Instant>,
+}
+
+impl Anchor {
+    fn of(m: &MediaInfo) -> Anchor {
+        Anchor { pos: m.pos, dur: m.dur, playing: m.playing, at: m.pos_at }
+    }
+
+    /// A posição de `new` (lida agora) saiu do que os leitores preveem?
+    fn jumped(&self, new: &MediaInfo) -> bool {
+        let extra = match (self.playing, self.at) {
+            (true, Some(t)) => t.elapsed().as_secs_f64(),
+            _ => 0.0,
+        };
+        let p = self.pos + extra;
+        let expected = if self.dur > 0.0 { p.clamp(0.0, self.dur) } else { p.max(0.0) };
+        self.playing != new.playing || (new.position_now() - expected).abs() > POS_JUMP
+    }
 }
 
 /// Faixa atual e como ela terminou: decide se a troca foi automática (a anterior
@@ -477,7 +523,7 @@ impl State {
     /// sem polling. A posição importa para saber, logo depois de a pessoa pular
     /// para o fim da música, que ela está terminando.
     fn subscribe(&mut self, s: &Session, aumid: &str) {
-        if self.subscribed.as_ref().is_some_and(|(a, ..)| a == aumid) {
+        if self.subscribed.as_ref().is_some_and(|(a, old, ..)| a == aumid && same_session(old, s)) {
             return;
         }
         if let Some((_, old, t1, t2, t3)) = self.subscribed.take() {
@@ -502,9 +548,38 @@ impl State {
             let _ = tx2.send(MediaCmd::Refresh);
             Ok(())
         }));
-        if let (Ok(t1), Ok(t2), Ok(t3)) = (t1, t2, t3) {
-            self.subscribed = Some((aumid.to_string(), s.clone(), t1, t2, t3));
+        match (t1, t2, t3) {
+            (Ok(t1), Ok(t2), Ok(t3)) => self.subscribed = Some((aumid.to_string(), s.clone(), t1, t2, t3)),
+            (t1, t2, t3) => {
+                // Uma falhou: as que deram certo não ficam pela metade (sem
+                // quem as remova, cada poll assinaria mais uma).
+                if let Ok(t) = &t1 {
+                    let _ = s.RemoveMediaPropertiesChanged(*t);
+                }
+                if let Ok(t) = &t2 {
+                    let _ = s.RemovePlaybackInfoChanged(*t);
+                }
+                if let Ok(t) = &t3 {
+                    let _ = s.RemoveTimelinePropertiesChanged(*t);
+                }
+                let err = t1.err().or(t2.err()).or(t3.err());
+                if let Some(e) = err {
+                    crate::audio::log::info(&format!("mídia: não deu para assinar os avisos de {aumid}: {e}"));
+                }
+            }
         }
+    }
+}
+
+/// A mesma sessão do SMTC? Pela identidade COM (o `IUnknown`). O `PartialEq`
+/// do windows-rs também compara assim, mas com `cast().unwrap()`, e com
+/// `panic = "abort"` um QueryInterface que falhe fecharia o app: aqui, uma
+/// falha diz que não é a mesma.
+fn same_session(a: &Session, b: &Session) -> bool {
+    use windows::core::Interface;
+    match (a.cast::<windows::core::IUnknown>(), b.cast::<windows::core::IUnknown>()) {
+        (Ok(a), Ok(b)) => a.as_raw() == b.as_raw(),
+        _ => false,
     }
 }
 
@@ -637,6 +712,56 @@ fn friendly_or_raw(aumid: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Com um player no SMTC: `GetSessions` e `GetCurrentSession` devolvem a
+    /// mesma instância de uma leitura para a outra? (decide o `subscribe`)
+    /// `cargo test --release mesma_sessao -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn mesma_sessao_entre_leituras() {
+        use super::*;
+        let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+        let m = Manager::RequestAsync().and_then(|op| op.join()).unwrap();
+        let first = m.GetCurrentSession().ok();
+        let list: Vec<Session> = m.GetSessions().unwrap().into_iter().collect();
+        println!("sessões: {}", list.len());
+        for round in 0..5 {
+            std::thread::sleep(Duration::from_millis(500));
+            let again = m.GetCurrentSession().ok();
+            let same_cur = matches!((&first, &again), (Some(a), Some(b)) if same_session(a, b));
+            let list2: Vec<Session> = m.GetSessions().unwrap().into_iter().collect();
+            let same_list = list.len() == list2.len() && list.iter().zip(&list2).all(|(a, b)| same_session(a, b));
+            println!("leitura {round}: GetCurrentSession igual: {same_cur}; GetSessions igual: {same_list}");
+        }
+        // A identidade de um objeto com ele mesmo e com um clone é a mesma.
+        if let Some(s) = &first {
+            assert!(same_session(s, &s.clone()));
+        }
+    }
+
+    /// O `Arc` da thread de mídia: pausada, o `position_jumped` não dispara com
+    /// a posição parada, e um seek dispara.
+    #[test]
+    fn salto_de_posicao_so_com_mudanca_de_verdade() {
+        use super::*;
+        let at = |pos: f64, playing: bool| MediaInfo { title: "x".into(), playing, pos, dur: 200.0, pos_at: Some(Instant::now()), ..Default::default() };
+        let parada = Anchor::of(&at(10.0, false));
+        assert!(!parada.jumped(&at(10.0, false)), "pausada e parada");
+        assert!(parada.jumped(&at(60.0, false)), "seek pausado");
+        assert!(parada.jumped(&at(10.0, true)), "começou a tocar");
+        let tocando = Anchor::of(&at(10.0, true));
+        assert!(!tocando.jumped(&at(10.05, true)), "andou o esperado");
+        assert!(tocando.jumped(&at(60.0, true)), "seek");
+        // Velocidade 1,05x lida a cada 2 s: cada passo é pequeno, mas o erro
+        // contra a âncora (a que os leitores somam) acumula e dispara.
+        let mut disparou = false;
+        for k in 1..=4 {
+            let antigo = Anchor { pos: 10.0, dur: 200.0, playing: true, at: Some(crate::clock::back(Instant::now(), Duration::from_secs(2 * k))) };
+            disparou |= antigo.jumped(&at(10.0 + 2.1 * k as f64, true));
+        }
+        assert!(disparou, "deriva lenta é corrigida");
+    }
+
+
     /// A música tem a vez: uma live do YouTube tocando na tela e o YouTube
     /// Music começa a tocar -> o widget vai para o YouTube Music; o contrário
     /// não acontece. Pausado perde para quem toca; dois apps de música

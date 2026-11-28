@@ -64,6 +64,10 @@ const T_TICK: usize = 4;
 const T_TIP: usize = 5;
 const T_TOAST: usize = 6;
 const T_SAVE: usize = 7;
+/// Um clique em tocar ou um seek mostrados antes de o player confirmar: confere
+/// quando o prazo deles acaba (antes, a releitura da música a cada 2 s levava).
+const T_SETTLE: usize = 8;
+const SETTLE_MS: u32 = 2100;
 
 const HK_SHOW: i32 = 0x4C01;
 const HK_LOCK: i32 = 0x4C02;
@@ -459,6 +463,7 @@ struct St {
     colors: Colors,
     media: MediaInfo,
     media_version: u64,
+    position_version: u64,
     // letra
     track: Track,
     track_key: String,
@@ -576,6 +581,7 @@ fn run(shared: Arc<Shared>) {
         cfg,
         media: MediaInfo::default(),
         media_version: u64::MAX,
+        position_version: u64::MAX,
         track: Track::default(),
         track_key: String::new(),
         lyrics: Lyrics::Loading,
@@ -718,6 +724,11 @@ impl St {
                         self.fetch_now();
                     }
                 }
+                Ev::Timer(T_SETTLE) => {
+                    self.kill(T_SETTLE);
+                    self.reload_media_force();
+                    self.last_sig = None;
+                }
                 Ev::Timer(T_SAVE) => {
                     self.kill(T_SAVE);
                     self.shared.save_config();
@@ -788,7 +799,20 @@ impl St {
 
     fn reload_media(&mut self) {
         let v = self.shared.media_version.load(Ordering::Relaxed);
+        let pv = self.shared.position_version.load(Ordering::Relaxed);
         if v == self.media_version {
+            // Só a posição mudou de rumo (seek): a linha atual segue o novo tempo.
+            if pv != self.position_version {
+                self.position_version = pv;
+                {
+                    let m = self.shared.media.lock().unwrap();
+                    (self.media.pos, self.media.pos_at, self.media.dur, self.media.can_seek) = (m.pos, m.pos_at, m.dur, m.can_seek);
+                }
+                self.track.dur = self.media.dur;
+                // O timer da próxima linha foi marcado para o tempo antigo.
+                self.update_line(true);
+                self.schedule_tick();
+            }
             return;
         }
         self.reload_media_force();
@@ -796,6 +820,7 @@ impl St {
 
     fn reload_media_force(&mut self) {
         self.media_version = self.shared.media_version.load(Ordering::Relaxed);
+        self.position_version = self.shared.position_version.load(Ordering::Relaxed);
         let mut new = self.shared.media.lock().unwrap().clone();
         // Aleatório e repetir que só a extensão do navegador alcança (como no widget).
         self.shared.web.lock().unwrap().merge_into(&mut new);
@@ -1544,6 +1569,7 @@ impl St {
                     let p = f as f64 * self.media.dur;
                     self.shared.send_media(MediaCmd::Seek(p));
                     self.seek_sent = Some((p, Instant::now()));
+                    self.set_timer(T_SETTLE, SETTLE_MS);
                     self.pressed = None;
                     self.update_line(false);
                     self.last_sig = None;
@@ -1646,6 +1672,7 @@ impl St {
             LHit::Card(Hit::Play) if self.media.can_toggle => {
                 let p = !self.playback().playing;
                 self.play_override = Some((p, Instant::now()));
+                self.set_timer(T_SETTLE, SETTLE_MS);
                 self.icons.kick(Hit::Play);
                 self.shared.send_media(MediaCmd::PlayPause);
             }

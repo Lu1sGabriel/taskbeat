@@ -665,6 +665,7 @@ struct Overlay {
     demo_flyout: bool,
     demo_osd: bool,
     media_version: u64,
+    position_version: u64,
     /// Assinatura do último quadro desenhado do widget (pula se nada mudou).
     last_sig: Option<WidgetSig>,
     /// Assinatura do último quadro desenhado do card (pula se nada mudou).
@@ -890,6 +891,7 @@ fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
         demo_flyout: std::env::var_os("TV_DEMO_FLYOUT").is_some(),
         demo_osd: std::env::var_os("TV_DEMO_CAPS").is_some(),
         media_version: u64::MAX,
+        position_version: u64::MAX,
         last_sig: None,
         flyout_sig: None,
         prev_media: MediaInfo::default(),
@@ -1277,6 +1279,11 @@ impl Overlay {
             self.last_layout = None;
             self.update_hook();
             self.refresh_launchers();
+            // Os botões de aleatório/repetir podem ter aparecido agora (o
+            // `media_version` não sobe mais sozinho a cada 2 s para levar isto).
+            if self.flyout_open || (self.cfg.taskbar_controls && self.cfg.taskbar_shuffle_repeat) {
+                self.probe_web(false);
+            }
         }
         if COLORS_DIRTY.with(|c| c.replace(false)) || now - self.last_colors > Duration::from_secs(30) {
             self.last_colors = now;
@@ -1288,6 +1295,8 @@ impl Overlay {
         let mv = self.shared.media_version.load(Ordering::Relaxed);
         if mv != self.media_version {
             self.media_version = mv;
+            // Antes de copiar: um salto que chegue depois é pego no próximo quadro.
+            self.position_version = self.shared.position_version.load(Ordering::Relaxed);
             let mut new = self.shared.media.lock().unwrap().clone();
             self.web_needed = new.present() && !(new.can_shuffle && new.can_repeat);
             self.shared.web.lock().unwrap().merge_into(&mut new);
@@ -1314,6 +1323,14 @@ impl Overlay {
             if self.flyout_open || (self.cfg.taskbar_controls && self.cfg.taskbar_shuffle_repeat) {
                 self.probe_web(false);
             }
+        }
+        // Só a posição mudou de rumo (seek, ou o player corrigiu): relê ela sem
+        // refazer a música (o resto da assinatura não muda).
+        let pv = self.shared.position_version.load(Ordering::Relaxed);
+        if pv != self.position_version {
+            self.position_version = pv;
+            let m = self.shared.media.lock().unwrap();
+            (self.media.pos, self.media.pos_at, self.media.dur, self.media.can_seek) = (m.pos, m.pos_at, m.dur, m.can_seek);
         }
         self.colors.album = self.media.art.as_ref().map(|a| a.vibrant);
         let visible = self.placement.is_some_and(|p| p.visible);
