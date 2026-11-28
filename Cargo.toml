@@ -64,7 +64,7 @@ libc = "0.2"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
-x11rb = { version = "0.13", features = ["shape", "randr"] }
+x11rb = { version = "0.13", features = ["shape", "randr", "shm"] }
 dbus = "0.9"
 dbus-crossroads = "0.5"
 libpulse-sys = "1.21"

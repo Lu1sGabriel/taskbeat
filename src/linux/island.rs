@@ -639,6 +639,9 @@ impl Island {
             p.3 += now.elapsed();
         }
         let t_present = t_draw.map(|_| Instant::now());
+        // A forma mudou (abrindo/fechando): a área de clique vai junto com o
+        // quadro, e não um quadro depois (D12).
+        self.update_input();
         let shown = self.win.present(&self.buf, sw, sh_, (rx0, ry0, rx1, ry1));
         if let (Some(a), Some(b)) = (t_draw, t_present) {
             crate::stats::frame("ilha", b - a, b.elapsed());

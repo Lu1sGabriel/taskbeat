@@ -197,7 +197,13 @@ pub struct Wl {
     lost: bool,
     /// Quando foram as últimas recriações (limite de `MAX_RECREATES`).
     recreated: Vec<Instant>,
+    /// Área de clique pedida e ainda não enviada: vai junto no próximo quadro
+    /// (D12), sem um `commit` só para ela, que a faria chegar um quadro depois.
+    pending_input: Option<(Option<RectF>, Instant)>,
 }
+
+/// Uma área de clique sem quadro novo por este tempo vai num `commit` próprio.
+const INPUT_ALONE: Duration = Duration::from_millis(100);
 
 impl Wl {
     pub fn open(above_fullscreen: bool) -> Result<Self, String> {
@@ -250,6 +256,7 @@ impl Wl {
             above: above_fullscreen,
             lost: false,
             recreated: Vec::new(),
+            pending_input: None,
         };
         // Primeira configuração e escala (só aqui a espera é bloqueante).
         let t = Instant::now();
@@ -330,6 +337,22 @@ impl Wl {
     }
 }
 
+impl Wl {
+    /// Envia a área de clique pedida (o `commit` é de quem chama).
+    fn apply_input(&mut self) {
+        let Some((r, _)) = self.pending_input.take() else { return };
+        let s = self.st.scale.max(0.5);
+        let region = self.compositor.create_region(&self.qh, ());
+        if let Some(r) = r {
+            let (x0, y0) = ((r.x / s).floor() as i32, (r.y / s).floor() as i32);
+            let (x1, y1) = ((r.right() / s).ceil() as i32, (r.bottom() / s).ceil() as i32);
+            region.add(x0.max(0), y0.max(0), (x1 - x0.max(0)).max(0), (y1 - y0.max(0)).max(0));
+        }
+        self.surface.set_input_region(Some(&region));
+        region.destroy();
+    }
+}
+
 fn layer_of(above_fullscreen: bool) -> zwlr_layer_shell_v1::Layer {
     if above_fullscreen { zwlr_layer_shell_v1::Layer::Overlay } else { zwlr_layer_shell_v1::Layer::Top }
 }
@@ -344,6 +367,11 @@ impl Window for Wl {
     }
 
     fn before_poll(&mut self) {
+        // Nenhum quadro veio levá-la: vai sozinha.
+        if self.st.first_configure && self.pending_input.is_some_and(|(_, t)| t.elapsed() > INPUT_ALONE) {
+            self.apply_input();
+            self.surface.commit();
+        }
         let _ = self.queue.dispatch_pending(&mut self.st);
         let _ = self.conn.flush();
         self.guard = self.queue.prepare_read();
@@ -450,23 +478,15 @@ impl Window for Wl {
         self.surface.frame(&self.qh, ());
         self.st.frame_pending = Some(Instant::now());
         self.st.busy[i] = true;
+        self.apply_input();
         self.surface.commit();
         let _ = self.conn.flush();
         true
     }
 
     fn set_input(&mut self, r: Option<RectF>) {
-        let s = self.st.scale.max(0.5);
-        let region = self.compositor.create_region(&self.qh, ());
-        if let Some(r) = r {
-            let (x0, y0) = ((r.x / s).floor() as i32, (r.y / s).floor() as i32);
-            let (x1, y1) = ((r.right() / s).ceil() as i32, (r.bottom() / s).ceil() as i32);
-            region.add(x0.max(0), y0.max(0), (x1 - x0.max(0)).max(0), (y1 - y0.max(0)).max(0));
-        }
-        self.surface.set_input_region(Some(&region));
-        region.destroy();
-        self.surface.commit();
-        let _ = self.conn.flush();
+        // Vai no `commit` do próximo quadro (`present`).
+        self.pending_input = Some((r, Instant::now()));
     }
 
     fn suspended(&self) -> bool {
