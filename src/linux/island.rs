@@ -864,11 +864,6 @@ pub fn run(shared: Arc<Shared>, rx: Receiver<App>) {
         let timeout = n.timeout();
         unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
         n.win.after_poll(fds[0].revents & libc::POLLIN != 0);
-        // Com um quadro esperando por vez, o próximo `poll` volta na hora (o
-        // `timeout` é recalculado): nada se perde.
-        if n.win.quiet_wake() && fds[1].revents == 0 {
-            continue;
-        }
         if fds[1].revents != 0 && system::drain_wake() {
             // SIGINT/SIGTERM: sai limpo.
             shared.running.store(false, Ordering::Relaxed);

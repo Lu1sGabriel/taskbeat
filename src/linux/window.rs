@@ -39,11 +39,6 @@ pub trait Window {
     /// Depois do `poll` (`readable`: o descritor tem dados).
     fn after_poll(&mut self, readable: bool);
     fn take_events(&mut self) -> Vec<WinEv>;
-    /// A volta do `poll` foi só um aviso interno da janela (o servidor terminou
-    /// de ler um quadro): o laço pode voltar a dormir sem fazer mais nada.
-    fn quiet_wake(&mut self) -> bool {
-        false
-    }
     /// Pixels por ponto da tela.
     fn scale(&self) -> f32;
     /// Tamanho do buffer (px) que cabe um conteúdo de `w`×`h` px.
