@@ -40,9 +40,12 @@ jobs:
       - name: Testes (release)
         run: cargo test --locked --release
 
-      # Só reporta (sem -D warnings) até os avisos do M2 serem zerados.
+      # Qualquer aviso falha o passo. Só aqui, pela configuração do Cargo
+      # (`build.warnings`): um `RUSTFLAGS` recompilaria tudo.
       - name: Clippy
-        run: cargo clippy --all-targets --locked
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo clippy --all-targets --locked --keep-going
 
       - name: Capturas desenhadas pelo código (FreeType + HarfBuzz)
         env:

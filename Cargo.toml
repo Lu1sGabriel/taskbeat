@@ -85,6 +85,8 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [lints.clippy]
 undocumented_unsafe_blocks = "warn"
+# O contrário: um `SAFETY` onde não há nada inseguro.
+unnecessary_safety_comment = "warn"
 # Subtrair `Duration` de `Instant` pode dar panic (veja `clock.rs`).
 unchecked_time_subtraction = "warn"
 # O projeto prefere `if`s separados, cada um com o seu comentário.
