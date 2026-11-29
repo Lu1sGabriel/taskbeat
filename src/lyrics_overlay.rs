@@ -165,6 +165,8 @@ pub fn open_fullscreen() {
 fn post(msg: u32) {
     let h = WINDOW.load(Ordering::Relaxed);
     if h != 0 {
+        // SAFETY: postar vale de qualquer thread e só leva números. A janela pode ter
+        // acabado de fechar (WINDOW lido sem lock): aí é um erro da API, ignorado.
         unsafe {
             let _ = PostMessageW(Some(HWND(h as _)), msg, WPARAM(0), LPARAM(0));
         }
@@ -253,74 +255,97 @@ fn xy(lp: LPARAM) -> (f32, f32) {
     ((lp.0 & 0xffff) as i16 as f32, ((lp.0 >> 16) & 0xffff) as i16 as f32)
 }
 
+/// # Safety
+/// Só o Windows a chama, como procedimento da classe `TaskbeatLyrics`, na thread da letra.
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    unsafe {
-        match msg {
-            WM_MOUSEACTIVATE => return LRESULT((if ACTIVATE.with(|a| a.get()) { MA_ACTIVATE } else { MA_NOACTIVATE }) as isize),
-            WM_SETCURSOR if (lp.0 & 0xffff) as u32 == HTCLIENT => {
-                let id = match CURSOR.with(|c| c.get()) {
-                    1 => IDC_SIZEALL,
-                    2 => IDC_HAND,
-                    3 => IDC_SIZEWE,
-                    4 => IDC_SIZENS,
-                    5 => IDC_SIZENWSE,
-                    6 => IDC_SIZENESW,
-                    _ => IDC_ARROW,
-                };
+    match msg {
+        WM_MOUSEACTIVATE => return LRESULT((if ACTIVATE.with(|a| a.get()) { MA_ACTIVATE } else { MA_NOACTIVATE }) as isize),
+        WM_SETCURSOR if (lp.0 & 0xffff) as u32 == HTCLIENT => {
+            let id = match CURSOR.with(|c| c.get()) {
+                1 => IDC_SIZEALL,
+                2 => IDC_HAND,
+                3 => IDC_SIZEWE,
+                4 => IDC_SIZENS,
+                5 => IDC_SIZENWSE,
+                6 => IDC_SIZENESW,
+                _ => IDC_ARROW,
+            };
+            // SAFETY: `id` é um dos números IDC_* (não é lido como texto), e o cursor
+            // do sistema é compartilhado, nunca destruído: pode ficar em uso.
+            unsafe {
                 if let Ok(c) = LoadCursorW(None, id) {
                     SetCursor(Some(c));
                 }
-                return LRESULT(1);
             }
-            WM_MOUSEMOVE => {
-                if !TRACKING.with(|t| t.get()) {
-                    let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
-                    let _ = TrackMouseEvent(&mut tme);
-                    TRACKING.with(|t| t.set(true));
-                }
-                let (x, y) = xy(lp);
-                push(Ev::Move(x, y));
-            }
-            WM_MOUSELEAVE => {
-                TRACKING.with(|t| t.set(false));
-                push(Ev::Leave);
-            }
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-                SetCapture(hwnd);
-                let (x, y) = xy(lp);
-                push(Ev::Down(x, y));
-            }
-            WM_LBUTTONUP => {
-                let (x, y) = xy(lp);
-                push(Ev::Up(x, y));
-                let _ = ReleaseCapture();
-            }
-            WM_CAPTURECHANGED => push(Ev::CaptureLost),
-            WM_MOUSEWHEEL => push(Ev::Wheel(((wp.0 >> 16) & 0xffff) as i16)),
-            WM_KEYDOWN => push(Ev::Key(wp.0 as u32)),
-            WM_HOTKEY => push(Ev::Hotkey(wp.0 as i32)),
-            WM_TIMER => push(Ev::Timer(wp.0)),
-            WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
-                push(Ev::Display);
-                return DefWindowProcW(hwnd, msg, wp, lp);
-            }
-            m if (WM_APP_CONFIG..=WM_APP_HIRES).contains(&m) => push(Ev::App(m)),
-            _ => return DefWindowProcW(hwnd, msg, wp, lp),
+            return LRESULT(1);
         }
-        LRESULT(0)
+        WM_MOUSEMOVE => {
+            if !TRACKING.with(|t| t.get()) {
+                let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                // SAFETY: `tme` é local, com o `cbSize` do tipo, e só usado na chamada;
+                // `hwnd` é a janela que está recebendo esta mensagem.
+                let _ = unsafe { TrackMouseEvent(&mut tme) };
+                TRACKING.with(|t| t.set(true));
+            }
+            let (x, y) = xy(lp);
+            push(Ev::Move(x, y));
+        }
+        WM_MOUSELEAVE => {
+            TRACKING.with(|t| t.set(false));
+            push(Ev::Leave);
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            // SAFETY: captura para a janela da própria mensagem, desta thread; se isso
+            // gerar WM_CAPTURECHANGED, ele entra em EVENTS, livre agora.
+            unsafe { SetCapture(hwnd) };
+            let (x, y) = xy(lp);
+            push(Ev::Down(x, y));
+        }
+        WM_LBUTTONUP => {
+            let (x, y) = xy(lp);
+            push(Ev::Up(x, y));
+            // SAFETY: sem argumentos; o WM_CAPTURECHANGED que volta para cá na hora
+            // encontra EVENTS livre, porque o `push` de cima já acabou.
+            let _ = unsafe { ReleaseCapture() };
+        }
+        WM_CAPTURECHANGED => push(Ev::CaptureLost),
+        WM_MOUSEWHEEL => push(Ev::Wheel(((wp.0 >> 16) & 0xffff) as i16)),
+        WM_KEYDOWN => push(Ev::Key(wp.0 as u32)),
+        WM_HOTKEY => push(Ev::Hotkey(wp.0 as i32)),
+        WM_TIMER => push(Ev::Timer(wp.0)),
+        WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
+            push(Ev::Display);
+            // SAFETY: o `lp` destas mensagens (retângulo, nome da opção) vai intacto
+            // para o Windows, que o mandou; aqui ninguém o lê.
+            return unsafe { DefWindowProcW(hwnd, msg, wp, lp) };
+        }
+        m if (WM_APP_CONFIG..=WM_APP_HIRES).contains(&m) => push(Ev::App(m)),
+        // SAFETY: mensagem que a letra não usa, devolvida com os argumentos que o
+        // Windows passou a este procedimento.
+        _ => return unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
+    LRESULT(0)
 }
 
 /// Janela das guias do arrasto: só desenho, o mouse passa direto.
+///
+/// # Safety
+/// Só o Windows a chama, como procedimento da classe `TaskbeatLyricsGuides`, na thread da letra.
 unsafe extern "system" fn guides_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        // SAFETY: as guias não guardam estado na janela; tudo o mais segue para o
+        // Windows como ele mandou.
         _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
 }
 
 /// Janela em primeiro plano mudou: reafirma "sempre por cima" e vê se um app em tela cheia cobriu o monitor.
+///
+/// # Safety
+/// Só o Windows a chama, pelo `SetWinEventHook` de `update_visibility` (fora de
+/// contexto: na thread da letra). Nenhum argumento é usado.
 unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
     // Vem de dentro do GetMessage (sem mensagem própria): posta uma para o laço acordar.
     post(WM_APP_FG);
@@ -335,17 +360,24 @@ struct Mon {
 
 /// Monitores: o principal primeiro, depois os outros da esquerda para a direita.
 fn monitors() -> Vec<Mon> {
+    /// # Safety
+    /// Só o `EnumDisplayMonitors` de `monitors` a chama, com `lp` apontando para o
+    /// `Vec<(Mon, bool)>` dele, que ninguém mais usa durante a enumeração.
     unsafe extern "system" fn each(h: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> windows::core::BOOL {
-        unsafe {
-            let v = &mut *(lp.0 as *mut Vec<(Mon, bool)>);
-            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-            if GetMonitorInfoW(h, &mut mi).as_bool() {
-                v.push((Mon { handle: h, rc: mi.rcMonitor, work: mi.rcWork }, mi.dwFlags & MONITORINFOF_PRIMARY != 0));
-            }
+        // SAFETY: pelo contrato acima, `lp` é o `v` de `monitors`, vivo e sem outro
+        // empréstimo até a enumeração acabar (na mesma thread, um monitor por vez).
+        let v = unsafe { &mut *(lp.0 as *mut Vec<(Mon, bool)>) };
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        // SAFETY: `mi` é local, com o `cbSize` do tipo; `h` veio do próprio Windows, e um
+        // monitor tirado no meio devolve falso.
+        if unsafe { GetMonitorInfoW(h, &mut mi) }.as_bool() {
+            v.push((Mon { handle: h, rc: mi.rcMonitor, work: mi.rcWork }, mi.dwFlags & MONITORINFOF_PRIMARY != 0));
         }
         true.into()
     }
     let mut v: Vec<(Mon, bool)> = Vec::new();
+    // SAFETY: `each` recebe o endereço de `v`, do tipo que ela espera, e só é chamada
+    // antes de a função voltar; `v` não é usado até lá. Sem DC nem recorte (`None`).
     unsafe {
         let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&mut v as *mut _ as isize));
     }
@@ -355,6 +387,8 @@ fn monitors() -> Vec<Mon> {
 
 fn dpi_scale(m: HMONITOR) -> f32 {
     let (mut x, mut y) = (96u32, 96u32);
+    // SAFETY: `x` e `y` são locais, escritos só na chamada. Um monitor desligado é
+    // erro, e ficam os 96 do começo.
     unsafe {
         let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
     }
@@ -363,6 +397,7 @@ fn dpi_scale(m: HMONITOR) -> f32 {
 
 fn cursor_pos() -> POINT {
     let mut p = POINT::default();
+    // SAFETY: `p` é um POINT local, escrito só na chamada; se falhar, fica (0, 0).
     unsafe {
         let _ = GetCursorPos(&mut p);
     }
@@ -370,6 +405,7 @@ fn cursor_pos() -> POINT {
 }
 
 fn ctrl_down() -> bool {
+    // SAFETY: só o código da tecla entra, e sai o estado dela na fila desta thread.
     unsafe { GetKeyState(VK_CONTROL.0 as i32) < 0 }
 }
 
@@ -537,25 +573,30 @@ struct St {
 }
 
 fn register_class(name: windows::core::PCWSTR, proc_: WNDPROC) -> Option<HINSTANCE> {
-    unsafe {
-        let hinst: HINSTANCE = GetModuleHandleW(None).ok()?.into();
-        let wc = WNDCLASSEXW {
-            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: proc_,
-            hInstance: hinst,
-            lpszClassName: name,
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            ..Default::default()
-        };
-        RegisterClassExW(&wc);
-        Some(hinst)
-    }
+    // SAFETY: com `None` é o módulo do .exe, que não descarrega e não tem referência a soltar.
+    let hinst: HINSTANCE = unsafe { GetModuleHandleW(None) }.ok()?.into();
+    let wc = WNDCLASSEXW {
+        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+        lpfnWndProc: proc_,
+        hInstance: hinst,
+        lpszClassName: name,
+        // SAFETY: IDC_ARROW é um número reservado; sem o cursor, a classe fica com um nulo.
+        hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default(),
+        ..Default::default()
+    };
+    // SAFETY: `wc` é copiada na chamada; `name` é um dos dois `w!` de `run` e `proc_` uma
+    // fn do .exe, válidos enquanto a classe existir (o processo inteiro). Na segunda vez
+    // que a thread sobe, a classe já existe e isto é só um erro.
+    unsafe { RegisterClassExW(&wc) };
+    Some(hinst)
 }
 
 fn run(shared: Arc<Shared>) {
     let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
     let Some(hinst) = register_class(w!("TaskbeatLyrics"), Some(wndproc)) else { return finish() };
     let _ = register_class(w!("TaskbeatLyricsGuides"), Some(guides_proc));
+    // SAFETY: classe e título são `w!` estáticos e não há dado de criação; as mensagens
+    // da criação caem no `wndproc`, que só usa os `thread_local` (o `St` nem existe ainda).
     let made = unsafe {
         let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
         CreateWindowExW(ex, w!("TaskbeatLyrics"), w!("Taskbeat — Letra"), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst), None)
@@ -567,6 +608,8 @@ fn run(shared: Arc<Shared>) {
             return finish();
         }
     };
+    // SAFETY: textos `w!` e nenhum ponteiro de criação. Se falhar, fica um HWND nulo, que
+    // as chamadas de `Guides` recebem como erro.
     let guides = unsafe {
         let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
         CreateWindowExW(ex, w!("TaskbeatLyricsGuides"), w!("Taskbeat — Guias"), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst), None).unwrap_or_default()
@@ -644,6 +687,9 @@ fn run(shared: Arc<Shared>) {
     }
     let mut msg = MSG::default();
     'outer: loop {
+        // SAFETY: `msg` é local e cada Dispatch usa a que o Get/Peek acabou de preencher.
+        // O `wndproc` chamado daqui não alcança `st`: só empilha em EVENTS, que o `pump`
+        // lê depois deste bloco.
         unsafe {
             if !GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 break;
@@ -886,6 +932,8 @@ impl St {
             let hwnd = self.hwnd.0 as isize;
             self.fetcher = Fetcher::spawn(lyrics::fetch::http_transport, move |key, l| {
                 *FETCHED.lock().unwrap() = Some((key, l));
+                // SAFETY: roda na thread da busca, e postar vale entre threads. A letra
+                // vai por FETCHED, não na mensagem; a janela já fechada é um erro.
                 unsafe {
                     let _ = PostMessageW(Some(HWND(hwnd as _)), WM_APP_LYRICS, WPARAM(0), LPARAM(0));
                 }
@@ -933,6 +981,8 @@ impl St {
             let from_web = web.as_deref().and_then(|u| crate::cover::fetch(u, 1600)).map(|img| (title, img));
             if let Some(c) = from_web.or_else(|| crate::media::current_cover(1600)) {
                 *HIRES.lock().unwrap() = Some(c);
+                // SAFETY: da thread da capa, a mensagem só avisa (a imagem ficou em
+                // HIRES). O HWND pode ter morrido durante o download: erro da API.
                 unsafe {
                     let _ = PostMessageW(Some(HWND(hwnd as _)), WM_APP_HIRES, WPARAM(0), LPARAM(0));
                 }
@@ -1014,12 +1064,15 @@ impl St {
     }
 
     fn set_timer(&self, id: usize, ms: u32) {
+        // SAFETY: sem função de aviso (`None`), o timer só gera WM_TIMER na janela desta
+        // thread, e o Windows o apaga com ela.
         unsafe {
             SetTimer(Some(self.hwnd), id, ms, None);
         }
     }
 
     fn kill(&self, id: usize) {
+        // SAFETY: só o número do timer desta janela; um que não está armado é erro.
         unsafe {
             let _ = KillTimer(Some(self.hwnd), id);
         }
@@ -1033,6 +1086,8 @@ impl St {
             return;
         }
         self.hotkey = Some(hk);
+        // SAFETY: janela e ids desta thread, por valor; o que ainda não foi registrado
+        // (a primeira vez) é só um erro.
         unsafe {
             let _ = UnregisterHotKey(Some(self.hwnd), HK_SHOW);
             let _ = UnregisterHotKey(Some(self.hwnd), HK_LOCK);
@@ -1053,6 +1108,8 @@ impl St {
         // (1409 = a combinação já é de outro programa).
         let reg = |id: i32, m: HOT_KEY_MODIFIERS, lock: bool| {
             let name = hotkey_label(hk, lock).unwrap_or("?");
+            // SAFETY: só números; a janela é desta thread, como o RegisterHotKey exige, e
+            // o atalho sai no `close` (ou com ela). Combinação já usada é um erro tratado.
             match unsafe { RegisterHotKey(Some(self.hwnd), id, m | MOD_NOREPEAT, key) } {
                 Ok(()) => {
                     log::info(&format!("letra: atalho {name} registrado"));
@@ -1143,6 +1200,9 @@ impl St {
         self.visible = want;
         if want {
             self.relayout();
+            // SAFETY: fora de contexto e sem DLL: `on_foreground` (fn do .exe) é chamada
+            // nesta thread, no laço, e só posta. Só se chega aqui escondida, com o gancho
+            // anterior já solto no ramo abaixo.
             unsafe {
                 self.hook = Some(SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS));
             }
@@ -1151,6 +1211,8 @@ impl St {
             }
             self.last_sig = None;
         } else {
+            // SAFETY: a janela e o gancho são desta thread, e o `take` deixa um Unhook só
+            // (um gancho nulo é erro). Esconder chama o `wndproc`, que não toca no `St`.
             unsafe {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
                 if let Some(h) = self.hook.take() {
@@ -1216,6 +1278,8 @@ impl St {
         ACTIVATE.with(|a| a.set(self.fullscreen));
         if ex != self.ex_style {
             self.ex_style = ex;
+            // SAFETY: GWL_EXSTYLE recebe bits de estilo, não um ponteiro; as mensagens de
+            // mudança de estilo chegam ao `wndproc`, que as repassa sem tocar no `St`.
             unsafe {
                 SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, ex as isize);
             }
@@ -1271,6 +1335,8 @@ impl St {
 
     fn foreground_changed(&mut self) {
         if self.visible {
+            // SAFETY: só a ordem da janela desta thread muda (HWND_TOPMOST é um valor
+            // reservado, não uma janela); nenhum ponteiro.
             unsafe {
                 let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
             }
@@ -1285,23 +1351,25 @@ impl St {
     /// Um app (não o shell) cobre o monitor da sobreposição inteiro?
     fn fullscreen_app(&self) -> bool {
         let Some(mon) = self.mon else { return false };
-        unsafe {
-            let fg = GetForegroundWindow();
-            if fg.is_invalid() || fg == self.hwnd {
-                return false;
-            }
-            let mut buf = [0u16; 64];
-            let n = GetClassNameW(fg, &mut buf) as usize;
-            let cls = String::from_utf16_lossy(&buf[..n]);
-            if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow") {
-                return false;
-            }
-            let mut r = RECT::default();
-            if GetWindowRect(fg, &mut r).is_err() {
-                return false;
-            }
-            r.left <= mon.rc.left && r.top <= mon.rc.top && r.right >= mon.rc.right && r.bottom >= mon.rc.bottom
+        // SAFETY: sem argumentos; nulo quando não há janela à frente, conferido abaixo.
+        let fg = unsafe { GetForegroundWindow() };
+        if fg.is_invalid() || fg == self.hwnd {
+            return false;
         }
+        let mut buf = [0u16; 64];
+        // SAFETY: o tamanho passado é o do próprio `buf` local, e o Windows corta o nome
+        // nele. A janela é de outro processo e pode ter fechado: devolve 0.
+        let n = unsafe { GetClassNameW(fg, &mut buf) } as usize;
+        let cls = String::from_utf16_lossy(&buf[..n]);
+        if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow") {
+            return false;
+        }
+        let mut r = RECT::default();
+        // SAFETY: `r` é local e só escrito na chamada; janela que sumiu no meio é erro.
+        if unsafe { GetWindowRect(fg, &mut r) }.is_err() {
+            return false;
+        }
+        r.left <= mon.rc.left && r.top <= mon.rc.top && r.right >= mon.rc.right && r.bottom >= mon.rc.bottom
     }
 
     fn set_fullscreen(&mut self, on: bool) {
@@ -1336,6 +1404,8 @@ impl St {
         }
         self.render();
         if on {
+            // SAFETY: a janela é desta thread (o SetFocus exige) e viva até o `close`; as
+            // mensagens de ativação e foco vão ao `wndproc`, longe do `St` emprestado aqui.
             unsafe {
                 let _ = SetForegroundWindow(self.hwnd);
                 let _ = SetFocus(Some(self.hwnd));
@@ -1834,6 +1904,8 @@ impl St {
         }
         let (x, y) = ((px - card.x).round() as i32, (py - card.y).round() as i32);
         self.pos = (x, y);
+        // SAFETY: move a janela desta thread, só com números; as mensagens da mudança
+        // caem no `wndproc`, que não alcança este `&mut self`.
         unsafe {
             let _ = SetWindowPos(self.hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
@@ -1872,6 +1944,8 @@ impl St {
         self.last_sig = None;
         if !self.guides.shown {
             self.guides.shown = true;
+            // SAFETY: as duas janelas são desta thread e vivem até o `close`; se a das
+            // guias não foi criada, o HWND nulo só dá erro. Nenhum ponteiro.
             unsafe {
                 let _ = SetWindowPos(self.guides.hwnd, Some(self.hwnd), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 let _ = ShowWindow(self.guides.hwnd, SW_SHOWNOACTIVATE);
@@ -1883,6 +1957,8 @@ impl St {
 
     fn hide_guides(&mut self) {
         if self.guides.shown {
+            // SAFETY: janela das guias (ou nulo, que é erro), desta thread; o `guides_proc`
+            // chamado na hora não tem estado.
             unsafe {
                 let _ = ShowWindow(self.guides.hwnd, SW_HIDE);
             }
@@ -2081,6 +2157,8 @@ impl St {
         self.tr = Some(tr);
         self.geo = geo;
         self.pos = pos;
+        // SAFETY: só consulta e mostra a janela desta thread. O empréstimo da superfície
+        // já acabou, e o `wndproc` chamado por ShowWindow/SetWindowPos não toca no `St`.
         unsafe {
             if !IsWindowVisible(self.hwnd).as_bool() {
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
@@ -2091,6 +2169,9 @@ impl St {
 
     fn close(&mut self) {
         self.set_mixer(false);
+        // SAFETY: atalhos, gancho e janelas são desta thread, que está saindo do laço; o
+        // `take` garante um Unhook só. Guias nulas ou janela já destruída são erro da API,
+        // e quem ainda postar para o HWND (busca, capa, `Pacer`) também só recebe erro.
         unsafe {
             let _ = UnregisterHotKey(Some(self.hwnd), HK_SHOW);
             let _ = UnregisterHotKey(Some(self.hwnd), HK_LOCK);

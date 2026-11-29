@@ -79,10 +79,14 @@ pub fn taskbar_hwnd() -> Option<HWND> {
     let mut c = taskbar_cache().lock().unwrap_or_else(|e| e.into_inner());
     if let Some((h, at)) = *c {
         let hwnd = HWND(h as *mut core::ffi::c_void);
+        // SAFETY: o HWND guardado é de outro processo (Explorer) e pode ter morrido; é
+        // isso que a chamada pergunta, e qualquer valor serve.
         if at.elapsed() < Duration::from_secs(2) && unsafe { IsWindow(Some(hwnd)).as_bool() } {
             return Some(hwnd);
         }
     }
+    // SAFETY: a classe é um `w!` estático e o título nulo quer dizer "qualquer"; sem
+    // barra (Explorer reiniciando) é erro, e vira `None`.
     let found = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok() };
     *c = found.map(|h| (h.0 as isize, Instant::now()));
     found
@@ -100,6 +104,8 @@ pub fn forget_taskbar() {
 
 fn rect_of(hwnd: HWND) -> Option<RECT> {
     let mut r = RECT::default();
+    // SAFETY: `r` é local e só escrito na chamada. As janelas são de outros processos e
+    // podem sumir: aí é erro, e sai `None`.
     unsafe { GetWindowRect(hwnd, &mut r).ok()? };
     Some(r)
 }
@@ -125,11 +131,16 @@ pub fn widget_height(thickness: i32, scale: f32) -> i32 {
 pub fn compute(cfg: &Config, length: i32) -> Option<Placement> {
     let tray = taskbar_hwnd()?;
     let tb = rect_of(tray)?;
+    // SAFETY: só recebe o HWND por valor; se a barra fechou, devolve 0, tratado abaixo.
     let dpi = unsafe { GetDpiForWindow(tray) };
     let scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
 
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: nada é lido nem escrito na nossa memória; com DEFAULTTOPRIMARY uma barra
+    // que sumiu dá o monitor principal.
     let mon = unsafe { MonitorFromWindow(tray, MONITOR_DEFAULTTOPRIMARY) };
+    // SAFETY: `mi` é local e o `cbSize` de cima diz que é um MONITORINFO (sem o nome
+    // do dispositivo). Se falhar, fica zerado.
     let _ = unsafe { GetMonitorInfoW(mon, &mut mi) };
     let screen = mi.rcMonitor;
 
@@ -141,6 +152,8 @@ pub fn compute(cfg: &Config, length: i32) -> Option<Placement> {
     let mut visible = thickness > 0 && on_thickness * 2 >= thickness;
     let mut why_hidden = (!visible).then_some("barra de tarefas recolhida (ocultar automaticamente)");
 
+    // SAFETY: classe `w!` estática, título nulo (qualquer) e busca do primeiro filho
+    // (`None`); uma barra que fechou no meio é erro, que vira `None`.
     let notify = unsafe { FindWindowExW(Some(tray), None, w!("TrayNotifyWnd"), PCWSTR::null()).ok() }
         .and_then(rect_of)
         .filter(|r| r.right > r.left && r.bottom > r.top);
@@ -260,11 +273,15 @@ fn start_reader() -> &'static Mutex<std::sync::mpsc::Sender<()>> {
         let _ = std::thread::Builder::new().name("taskbar-start".into()).spawn(move || {
             let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
             crate::system::background_thread();
+            // SAFETY: o COM desta thread foi iniciado (MTA) pelo `_com` acima, que cai
+            // depois do `uia`; o CLSID é estático e o tipo pedido dá o IID certo.
             let uia = unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.ok();
             while rx.recv().is_ok() {
                 let r = uia
                     .as_ref()
                     .and_then(|uia| find_on_taskbar(uia, &VARIANT::from("StartButton")))
+                    // SAFETY: `e` acabou de ser achado nesta thread e é nosso até o fim da
+                    // closure; o botão que sumiu do Explorer é um HRESULT de erro.
                     .and_then(|e| unsafe { e.CurrentBoundingRectangle() }.ok())
                     .filter(|r| r.right > r.left);
                 *START.lock().unwrap_or_else(|e| e.into_inner()) = Some((r, Instant::now()));
@@ -295,6 +312,8 @@ fn widgets_rect() -> Option<RECT> {
 fn watch_widgets() {
     let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
     crate::system::background_thread();
+    // SAFETY: thread própria, com o COM em MTA pelo `_com` da primeira linha (declarado
+    // antes, cai depois de `uia` e `el`); o IID sai do tipo IUIAutomation.
     let Ok(uia) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }) else {
         crate::audio::log::warn("UI Automation indisponível: posição do botão de Widgets desconhecida");
         return;
@@ -306,6 +325,8 @@ fn watch_widgets() {
     loop {
         let enabled = crate::system::reg_dword(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"), w!("TaskbarDa")) != Some(0);
         let rect = if enabled {
+            // SAFETY: `e` é o `el` deste laço, com a referência contada por ele e usado só
+            // nesta thread. Elemento de uma barra que já fechou devolve erro, não cai.
             let read = |e: &IUIAutomationElement| unsafe { e.CurrentBoundingRectangle() }.ok().filter(|r| r.right > r.left && r.bottom > r.top);
             let mut r = el.as_ref().and_then(read);
             // Sumiu (Explorer reiniciou, botão escondido): procura de novo, sem
@@ -334,6 +355,9 @@ fn watch_widgets() {
 /// Elemento da barra com este AutomationId (XAML: o `x:Name`).
 fn find_on_taskbar(uia: &IUIAutomation, id: &VARIANT) -> Option<IUIAutomationElement> {
     let tray = taskbar_hwnd()?;
+    // SAFETY: `uia` não é `Send`, então esta é a thread MTA que o criou. `id` vive na
+    // chamada (a condição guarda a cópia dela), `root` e `cond` são referências nossas
+    // soltas no fim, e uma barra que fechou é erro do ElementFromHandle.
     unsafe {
         let root = uia.ElementFromHandle(tray).ok()?;
         let cond = uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, id).ok()?;
@@ -343,6 +367,8 @@ fn find_on_taskbar(uia: &IUIAutomation, id: &VARIANT) -> Option<IUIAutomationEle
 
 fn class_name(hwnd: HWND) -> String {
     let mut buf = [0u16; 128];
+    // SAFETY: o tamanho que o Windows recebe é o do próprio `buf` (a fatia), onde o nome
+    // é cortado; com a janela já fechada devolve 0.
     let n = unsafe { GetClassNameW(hwnd, &mut buf) };
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
@@ -350,6 +376,8 @@ fn class_name(hwnd: HWND) -> String {
 /// Jogo/vídeo em tela cheia, apresentação, ou janela em primeiro plano cobrindo
 /// o monitor da barra. Devolve o motivo (para o registro de diagnóstico).
 fn fullscreen_active(screen: &RECT) -> Option<&'static str> {
+    // SAFETY: sem argumentos nossos: o único ponteiro é o do resultado, uma local do
+    // `windows`, lida só se o HRESULT for de sucesso. Não devolve objeto a soltar.
     if let Ok(state) = unsafe { SHQueryUserNotificationState() } {
         if state == QUNS_RUNNING_D3D_FULL_SCREEN {
             return Some("jogo/vídeo em tela cheia (D3D)");
@@ -371,6 +399,7 @@ fn fullscreen_active(screen: &RECT) -> Option<&'static str> {
 
 /// A janela em primeiro plano cobre o monitor inteiro (inclusive a barra)?
 fn foreground_covers(screen: &RECT) -> bool {
+    // SAFETY: não recebe nada; sem janela à frente devolve nulo, conferido já abaixo.
     let fg = unsafe { GetForegroundWindow() };
     if fg.is_invalid() {
         return false;
@@ -394,6 +423,8 @@ fn foreground_covers(screen: &RECT) -> bool {
 pub fn taskbar_is_above(ours: HWND, tray: HWND) -> bool {
     let mut cur = ours;
     for _ in 0..256 {
+        // SAFETY: só HWNDs por valor; `cur` pode ser de outro processo e fechar entre uma
+        // volta e outra, o que é erro e termina o laço (no máximo 256 voltas).
         match unsafe { GetWindow(cur, GW_HWNDPREV) } {
             Ok(prev) if !prev.is_invalid() => {
                 if prev == tray {
@@ -431,15 +462,21 @@ mod tests {
     #[test]
     #[ignore]
     fn uia_cost() {
+        // SAFETY: o ponteiro reservado é nulo (`None`). Fica sem CoUninitialize: vale até
+        // a thread do teste acabar, depois de `uia` e dos elementos.
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, COINIT_MULTITHREADED);
         }
+        // SAFETY: o COM desta thread acabou de ser iniciado acima, e ninguém o desfaz
+        // enquanto `uia` vive.
         let uia: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.unwrap();
         for id in ["StartButton", "WidgetsButton"] {
             let t = Instant::now();
             let el = find_on_taskbar(&uia, &VARIANT::from(id));
             let found = t.elapsed();
             let t = Instant::now();
+            // SAFETY: `el` segura a referência do elemento, achado nesta mesma thread logo
+            // acima; o Explorer fora do ar vira erro.
             let r = el.as_ref().map(|e| unsafe { e.CurrentBoundingRectangle() });
             println!("{id}: achou={} em {found:?}; retângulo {:?} em {:?}", el.is_some(), r.map(|r| r.map(|r| (r.left, r.top, r.right, r.bottom))), t.elapsed());
         }

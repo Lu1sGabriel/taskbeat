@@ -173,105 +173,126 @@ fn main() {
         webext::run_host();
         return;
     }
-    unsafe {
-        // Instalador (Taskbeat-Setup.exe / --install) ou desinstalador (--uninstall).
-        if let Some(mode) = setup::mode_from_args() {
-            crash::install("instalador");
-            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            setup::run(mode);
+    // Instalador (Taskbeat-Setup.exe / --install) ou desinstalador (--uninstall).
+    if let Some(mode) = setup::mode_from_args() {
+        crash::install("instalador");
+        // SAFETY: o contexto é uma constante (um pseudo-handle), e o instalador ainda
+        // não criou nenhuma janela; se o Windows recusar, é só um erro.
+        let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        setup::run(mode);
+        return;
+    }
+    // Só a tela de configurações, numa instância à parte (capturas e testes
+    // com o Taskbeat aberto): sem widget, bandeja, teclas nem captura de som.
+    // Para não mexer na configuração de verdade, use com outro `APPDATA`.
+    if std::env::var_os("TASKBEAT_SETTINGS_ONLY").is_some() {
+        crash::install("configurações");
+        // SAFETY: constante do sistema, nenhum ponteiro nosso; roda antes da janela
+        // das configurações e das threads deste modo.
+        let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let _com = win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
+        let cfg = config::Config::load();
+        i18n::apply(cfg.language);
+        let shared = Arc::new(Shared::new(cfg));
+        launchers::spawn(shared.clone());
+        settings::run_alone(shared);
+        return;
+    }
+    crash::install("app");
+    // Uma instância só.
+    // SAFETY: sem atributos (`None`); o `HSTRING` do nome vive até o fim da chamada, que
+    // o copia. O handle é um `HANDLE` simples (nada o fecha ao sair de escopo): fica
+    // aberto até o processo acabar, ou até o fechamento do reinício, no fim de `main`.
+    let mutex = unsafe { CreateMutexW(None, true, &windows::core::HSTRING::from(instance_mutex())) };
+    // SAFETY: lê por valor o último erro desta thread, o do CreateMutexW.
+    let existed = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+    let after_update = std::env::args().any(|a| a.starts_with("--after-update="));
+    if existed && after_update {
+        // Versão nova recém-instalada: a antiga está fechando; espera ela
+        // soltar a instância em vez de chamar por ela. 60 s (eram 15, e
+        // uma antiga lenta deixava o app fechado; B13). A antiga segura o
+        // mutex até morrer, e um mutex abandonado (até num abort) também
+        // libera a espera.
+        let Ok(m) = &mutex else { return };
+        // SAFETY: `m` é o mutex aberto acima (o caso de falha já saiu) e ainda não
+        // fechado: o único CloseHandle dele é no fim de `main`.
+        let r = unsafe { WaitForSingleObject(*m, AFTER_UPDATE_WAIT_MS) };
+        if r != windows::Win32::Foundation::WAIT_OBJECT_0 && r != windows::Win32::Foundation::WAIT_ABANDONED {
+            update::log(&format!("a versão anterior não fechou em {} s; esta sai sem abrir", AFTER_UPDATE_WAIT_MS / 1000));
             return;
         }
-        // Só a tela de configurações, numa instância à parte (capturas e testes
-        // com o Taskbeat aberto): sem widget, bandeja, teclas nem captura de som.
-        // Para não mexer na configuração de verdade, use com outro `APPDATA`.
-        if std::env::var_os("TASKBEAT_SETTINGS_ONLY").is_some() {
-            crash::install("configurações");
-            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            let _com = win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
-            let cfg = config::Config::load();
-            i18n::apply(cfg.language);
-            let shared = Arc::new(Shared::new(cfg));
-            launchers::spawn(shared.clone());
-            settings::run_alone(shared);
-            return;
-        }
-        crash::install("app");
-        // Uma instância só.
-        let mutex = CreateMutexW(None, true, &windows::core::HSTRING::from(instance_mutex()));
-        let existed = GetLastError() == ERROR_ALREADY_EXISTS;
-        let after_update = std::env::args().any(|a| a.starts_with("--after-update="));
-        if existed && after_update {
-            // Versão nova recém-instalada: a antiga está fechando; espera ela
-            // soltar a instância em vez de chamar por ela. 60 s (eram 15, e
-            // uma antiga lenta deixava o app fechado; B13). A antiga segura o
-            // mutex até morrer, e um mutex abandonado (até num abort) também
-            // libera a espera.
-            let Ok(m) = &mutex else { return };
-            let r = WaitForSingleObject(*m, AFTER_UPDATE_WAIT_MS);
-            if r != windows::Win32::Foundation::WAIT_OBJECT_0 && r != windows::Win32::Foundation::WAIT_ABANDONED {
-                update::log(&format!("a versão anterior não fechou em {} s; esta sai sem abrir", AFTER_UPDATE_WAIT_MS / 1000));
-                return;
-            }
-        } else if existed {
-            // Já está aberto (ex.: clicou no atalho do Menu Iniciar de novo):
-            // abre as configurações da instância que está rodando. (A cópia de
-            // teste do atualizador não chama ninguém: poderia achar a de verdade.)
-            if instance_mutex().ends_with("SingleInstance")
-                && let Ok(tray) = FindWindowW(w!("TaskbeatTray"), windows::core::PCWSTR::null())
-            {
-                let mut pid = 0u32;
+    } else if existed {
+        // Já está aberto (ex.: clicou no atalho do Menu Iniciar de novo):
+        // abre as configurações da instância que está rodando. (A cópia de
+        // teste do atualizador não chama ninguém: poderia achar a de verdade.)
+        if instance_mutex().ends_with("SingleInstance")
+            // SAFETY: classe `w!` estática e título nulo (qualquer); sem a janela, é erro.
+            && let Ok(tray) = unsafe { FindWindowW(w!("TaskbeatTray"), windows::core::PCWSTR::null()) }
+        {
+            let mut pid = 0u32;
+            // SAFETY: `pid` é local, escrito só na primeira chamada. A janela é da outra
+            // instância e pode fechar no meio: vira erro (e `pid` 0). A mensagem só leva
+            // números, que a bandeja dela lê como número.
+            unsafe {
                 GetWindowThreadProcessId(tray, Some(&mut pid));
                 let _ = AllowSetForegroundWindow(pid);
                 let _ = PostMessageW(Some(tray), tray::WM_APP_TRAY, WPARAM(0), LPARAM(WM_LBUTTONUP as isize));
             }
-            return;
         }
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        // Antes de tudo que usa COM nesta thread, para cair depois.
-        let _com = win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
+        return;
+    }
+    // SAFETY: só a constante do contexto entra; nenhuma janela nem thread do app existe
+    // ainda, e uma recusa do Windows é um erro ignorado.
+    let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    // Antes de tudo que usa COM nesta thread, para cair depois.
+    let _com = win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
 
-        let first_run = !config::Config::exists();
-        let mut cfg = config::Config::load();
-        // Iniciar com o Windows vem ligado (o instalador já marca; isto cobre
-        // quem abre o .exe direto). Não vale para builds de desenvolvimento.
-        if !cfg!(debug_assertions) && cfg.apply_login_default(first_run, false, system::autostart_enabled, || system::set_autostart(true)) {
-            cfg.save();
-        }
-        i18n::apply(cfg.language);
-        let shared = Arc::new(Shared::new(cfg));
-        let audio = audio::spawn(shared.clone());
-        media::spawn(shared.clone());
-        launchers::spawn(shared.clone());
-        webext::spawn(shared.clone());
-        webplayer::spawn(shared.clone());
-        mixer::spawn(shared.clone());
-        update::spawn(shared.clone());
-        let overlay = overlay::spawn(shared.clone());
-        lyrics_overlay::init(shared.clone());
+    let first_run = !config::Config::exists();
+    let mut cfg = config::Config::load();
+    // Iniciar com o Windows vem ligado (o instalador já marca; isto cobre
+    // quem abre o .exe direto). Não vale para builds de desenvolvimento.
+    if !cfg!(debug_assertions) && cfg.apply_login_default(first_run, false, system::autostart_enabled, || system::set_autostart(true)) {
+        cfg.save();
+    }
+    i18n::apply(cfg.language);
+    let shared = Arc::new(Shared::new(cfg));
+    let audio = audio::spawn(shared.clone());
+    media::spawn(shared.clone());
+    launchers::spawn(shared.clone());
+    webext::spawn(shared.clone());
+    webplayer::spawn(shared.clone());
+    mixer::spawn(shared.clone());
+    update::spawn(shared.clone());
+    let overlay = overlay::spawn(shared.clone());
+    lyrics_overlay::init(shared.clone());
 
-        if let Err(e) = tray::run(shared.clone()) {
-            audio::log::warn(&format!("bandeja falhou: {e}"));
-        }
+    if let Err(e) = tray::run(shared.clone()) {
+        audio::log::warn(&format!("bandeja falhou: {e}"));
+    }
 
-        shared.running.store(false, Ordering::Relaxed);
-        let _ = overlay.join();
-        let _ = audio.join();
+    shared.running.store(false, Ordering::Relaxed);
+    let _ = overlay.join();
+    let _ = audio.join();
 
-        // "Reiniciar o Taskbeat" (bandeja): solta a instância única antes de
-        // abrir a cópia nova (senão ela acharia esta e sairia).
-        if tray::RESTART.load(Ordering::Relaxed) {
-            if let Ok(m) = mutex {
+    // "Reiniciar o Taskbeat" (bandeja): solta a instância única antes de
+    // abrir a cópia nova (senão ela acharia esta e sairia).
+    if tray::RESTART.load(Ordering::Relaxed) {
+        if let Ok(m) = mutex {
+            // SAFETY: aberto nesta thread no começo de `main` e fechado só aqui, com o
+            // `mutex` consumido pelo `if let`. Se esta thread não for a dona, o
+            // ReleaseMutex só devolve erro.
+            unsafe {
                 let _ = ReleaseMutex(m);
                 let _ = CloseHandle(m);
             }
-            match std::env::current_exe() {
-                Ok(exe) => {
-                    if let Err(e) = std::process::Command::new(exe).args(std::env::args_os().skip(1)).spawn() {
-                        audio::log::warn(&format!("reiniciar: não abriu a cópia nova: {e}"));
-                    }
+        }
+        match std::env::current_exe() {
+            Ok(exe) => {
+                if let Err(e) = std::process::Command::new(exe).args(std::env::args_os().skip(1)).spawn() {
+                    audio::log::warn(&format!("reiniciar: não abriu a cópia nova: {e}"));
                 }
-                Err(e) => audio::log::warn(&format!("reiniciar: caminho do exe: {e}")),
             }
+            Err(e) => audio::log::warn(&format!("reiniciar: caminho do exe: {e}")),
         }
     }
 }

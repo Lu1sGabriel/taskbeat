@@ -106,6 +106,10 @@ const Z_CHECK: Duration = Duration::from_secs(2);
 
 /// Outra janela veio para a frente (o menu Iniciar, a Pesquisa, o painel de
 /// notificações, um clique na barra): a barra pode ter subido.
+///
+/// # Safety
+/// Só o Windows a chama, pelo `SetWinEventHook` de `run` (fora de contexto: na
+/// própria thread do overlay, dentro do laço de mensagens). Nenhum argumento é usado.
 unsafe extern "system" fn foreground_changed(_h: HWINEVENTHOOK, _ev: u32, _hwnd: HWND, _obj: i32, _child: i32, _thread: u32, _time: u32) {
     Z_DIRTY.with(|z| z.set(true));
 }
@@ -116,6 +120,8 @@ fn push(win: Win, ev: Ev) {
 
 /// x do mouse na tela quando a mensagem atual foi gerada.
 fn screen_x() -> i32 {
+    // SAFETY: sem argumentos; devolve por valor a posição guardada na fila
+    // desta thread (0 se nunca chegou mensagem).
     (unsafe { GetMessagePos() } & 0xffff) as u16 as i16 as i32
 }
 
@@ -123,133 +129,166 @@ fn xy(lp: LPARAM) -> (f32, f32) {
     ((lp.0 & 0xffff) as i16 as f32, ((lp.0 >> 16) & 0xffff) as i16 as f32)
 }
 
+/// # Safety
+/// `hwnd`, `msg`, `wp` e `lp` são os que o Windows passou ao procedimento da
+/// janela `win`, na thread do overlay (chamada só por `widget_proc` e `flyout_proc`).
 unsafe fn mouse(win: Win, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
-    unsafe {
-        let idx = win as usize;
-        match msg {
-            WM_MOUSEMOVE => {
-                let mut t = TRACKING.with(|t| t.get());
-                if !t[idx] {
-                    let mut tme = TRACKMOUSEEVENT {
-                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                        dwFlags: TME_LEAVE,
-                        hwndTrack: hwnd,
-                        dwHoverTime: 0,
-                    };
-                    let _ = TrackMouseEvent(&mut tme);
-                    t[idx] = true;
-                    TRACKING.with(|c| c.set(t));
-                }
-                let (x, y) = xy(lp);
-                push(win, Ev::Move(x, y, screen_x()));
-            }
-            WM_MOUSELEAVE => {
-                let mut t = TRACKING.with(|t| t.get());
-                t[idx] = false;
+    let idx = win as usize;
+    match msg {
+        WM_MOUSEMOVE => {
+            let mut t = TRACKING.with(|t| t.get());
+            if !t[idx] {
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                // SAFETY: `tme` é local, com o `cbSize` do próprio tipo, e o Windows
+                // só mexe nele durante a chamada. `hwnd` vem da mensagem em curso.
+                let _ = unsafe { TrackMouseEvent(&mut tme) };
+                t[idx] = true;
                 TRACKING.with(|c| c.set(t));
-                push(win, Ev::Leave);
             }
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-                SetCapture(hwnd);
-                let (x, y) = xy(lp);
-                push(win, Ev::Down(x, y, screen_x()));
-            }
-            WM_LBUTTONUP => {
-                // O "soltar" vai antes: soltar a captura manda WM_CAPTURECHANGED
-                // na hora, e ele não pode cancelar um arrasto que terminou bem.
-                let (x, y) = xy(lp);
-                push(win, Ev::Up(x, y, screen_x()));
-                let _ = ReleaseCapture();
-            }
-            WM_CAPTURECHANGED => push(win, Ev::CaptureLost),
-            WM_MOUSEWHEEL => push(win, Ev::Wheel(((wp.0 >> 16) & 0xffff) as i16)),
-            _ => return None,
+            let (x, y) = xy(lp);
+            push(win, Ev::Move(x, y, screen_x()));
         }
-        Some(LRESULT(0))
+        WM_MOUSELEAVE => {
+            let mut t = TRACKING.with(|t| t.get());
+            t[idx] = false;
+            TRACKING.with(|c| c.set(t));
+            push(win, Ev::Leave);
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            // SAFETY: `hwnd` é a janela da mensagem, desta thread. O WM_CAPTURECHANGED
+            // que sai daqui só empilha em EVENTS, que não está emprestado agora.
+            unsafe { SetCapture(hwnd) };
+            let (x, y) = xy(lp);
+            push(win, Ev::Down(x, y, screen_x()));
+        }
+        WM_LBUTTONUP => {
+            // O "soltar" vai antes: soltar a captura manda WM_CAPTURECHANGED
+            // na hora, e ele não pode cancelar um arrasto que terminou bem.
+            let (x, y) = xy(lp);
+            push(win, Ev::Up(x, y, screen_x()));
+            // SAFETY: sem argumentos; solta a captura desta thread. O
+            // WM_CAPTURECHANGED reentra no procedimento com EVENTS já devolvido.
+            let _ = unsafe { ReleaseCapture() };
+        }
+        WM_CAPTURECHANGED => push(win, Ev::CaptureLost),
+        WM_MOUSEWHEEL => push(win, Ev::Wheel(((wp.0 >> 16) & 0xffff) as i16)),
+        _ => return None,
     }
+    Some(LRESULT(0))
 }
 
+/// # Safety
+/// Só o Windows a chama, como procedimento da classe `TaskbeatWidget`, na thread do overlay.
 unsafe extern "system" fn widget_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    unsafe {
-        if msg == WM_MOUSEACTIVATE {
-            return LRESULT(MA_NOACTIVATE as isize);
-        }
-        if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED | WM_SYSCOLORCHANGE) {
-            COLORS_DIRTY.with(|c| c.set(true));
-        }
-        // O `present` (UpdateLayeredWindow) não muda a ordem, mas mudar de
-        // posição pode subir a janela junto com a barra.
-        if msg == WM_WINDOWPOSCHANGED && lp.0 != 0 && !(*(lp.0 as *const WINDOWPOS)).flags.contains(SWP_NOZORDER) {
-            Z_DIRTY.with(|z| z.set(true));
-        }
-        mouse(Win::Widget, hwnd, msg, wp, lp).unwrap_or_else(|| DefWindowProcW(hwnd, msg, wp, lp))
+    if msg == WM_MOUSEACTIVATE {
+        return LRESULT(MA_NOACTIVATE as isize);
     }
+    if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED | WM_SYSCOLORCHANGE) {
+        COLORS_DIRTY.with(|c| c.set(true));
+    }
+    // O `present` (UpdateLayeredWindow) não muda a ordem, mas mudar de
+    // posição pode subir a janela junto com a barra.
+    // SAFETY: no WM_WINDOWPOSCHANGED o `lp` aponta para o WINDOWPOS do sistema,
+    // vivo até o procedimento voltar; só `flags` é lido, por cópia.
+    if msg == WM_WINDOWPOSCHANGED && lp.0 != 0 && !unsafe { (*(lp.0 as *const WINDOWPOS)).flags }.contains(SWP_NOZORDER) {
+        Z_DIRTY.with(|z| z.set(true));
+    }
+    // SAFETY: os quatro argumentos são os que o Windows passou para esta mesma
+    // chamada, como `mouse` e o DefWindowProcW pedem.
+    unsafe { mouse(Win::Widget, hwnd, msg, wp, lp).unwrap_or_else(|| DefWindowProcW(hwnd, msg, wp, lp)) }
 }
 
+/// # Safety
+/// Só o Windows a chama, como procedimento da classe `TaskbeatFlyout`, na thread do overlay.
 unsafe extern "system" fn flyout_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    unsafe {
-        match msg {
-            WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => push(Win::Flyout, Ev::Deactivate(lp.0)),
-            WM_KEYDOWN if wp.0 == VK_ESCAPE.0 as usize => push(Win::Flyout, Ev::Escape),
-            _ => {
-                if let Some(r) = mouse(Win::Flyout, hwnd, msg, wp, lp) {
-                    return r;
-                }
+    match msg {
+        WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => push(Win::Flyout, Ev::Deactivate(lp.0)),
+        WM_KEYDOWN if wp.0 == VK_ESCAPE.0 as usize => push(Win::Flyout, Ev::Escape),
+        _ => {
+            // SAFETY: `mouse` pede os argumentos que o Windows deu ao procedimento
+            // do card, e são estes, sem mudança.
+            if let Some(r) = unsafe { mouse(Win::Flyout, hwnd, msg, wp, lp) } {
+                return r;
             }
         }
-        DefWindowProcW(hwnd, msg, wp, lp)
     }
+    // SAFETY: repassa a mensagem recebida do Windows; o `lp` do WM_ACTIVATE foi
+    // guardado só como número.
+    unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
 }
 
+/// # Safety
+/// Só o Windows a chama, como procedimento das janelas que não recebem mouse
+/// ("A seguir" e o aviso de teclas), na thread que as criou.
 unsafe extern "system" fn passive_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        // SAFETY: mensagem não tratada, devolvida ao Windows com os mesmos
+        // argumentos; nada daqui lê o que o `lp` aponta.
         _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
 }
 
 /// Hook de teclado: só olha Caps Lock e Num Lock (nada mais é lido ou guardado).
+///
+/// # Safety
+/// Só o Windows a chama, como hook WH_KEYBOARD_LL (`update_hook`), na thread do
+/// overlay, que o instalou.
 unsafe extern "system" fn keyboard_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    unsafe {
-        if code >= 0 {
-            let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
-            let slot = match k.vkCode as u16 {
-                v if v == VK_CAPITAL.0 => Some(0),
-                v if v == VK_NUMLOCK.0 => Some(1),
-                _ => None,
-            };
-            if let Some(i) = slot {
-                let msg = wp.0 as u32;
-                let mut down = LOCK_DOWN.with(|d| d.get());
-                if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && !down[i] {
-                    down[i] = true;
-                    LOCK_KEYS.with(|q| q.borrow_mut().push(k.vkCode as u16));
-                } else if msg == WM_KEYUP || msg == WM_SYSKEYUP {
-                    down[i] = false;
-                }
-                LOCK_DOWN.with(|d| d.set(down));
+    if code >= 0 {
+        // SAFETY: num WH_KEYBOARD_LL com `code >= 0` o `lp` aponta para um
+        // KBDLLHOOKSTRUCT do sistema, vivo até o hook voltar; `k` não sai daqui.
+        let k = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
+        let slot = match k.vkCode as u16 {
+            v if v == VK_CAPITAL.0 => Some(0),
+            v if v == VK_NUMLOCK.0 => Some(1),
+            _ => None,
+        };
+        if let Some(i) = slot {
+            let msg = wp.0 as u32;
+            let mut down = LOCK_DOWN.with(|d| d.get());
+            if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) && !down[i] {
+                down[i] = true;
+                LOCK_KEYS.with(|q| q.borrow_mut().push(k.vkCode as u16));
+            } else if msg == WM_KEYUP || msg == WM_SYSKEYUP {
+                down[i] = false;
             }
+            LOCK_DOWN.with(|d| d.set(down));
         }
-        CallNextHookEx(None, code, wp, lp)
     }
+    // SAFETY: passa adiante os argumentos do sistema intactos; o identificador do
+    // hook é ignorado desde o Windows 2000, por isso `None`.
+    unsafe { CallNextHookEx(None, code, wp, lp) }
 }
 
 fn create_window(class: PCWSTR, proc_: WNDPROC, ex_extra: WINDOW_EX_STYLE) -> windows::core::Result<HWND> {
-    unsafe {
-        let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
-        let wc = WNDCLASSEXW {
-            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: proc_,
-            hInstance: hinst,
-            lpszClassName: class,
-            hCursor: LoadCursorW(None, IDC_ARROW)?,
-            ..Default::default()
-        };
-        RegisterClassExW(&wc);
-        let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | ex_extra;
-        CreateWindowExW(ex, class, w!("Taskbeat"), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst), None)
-    }
+    // SAFETY: sem nome, devolve o módulo do próprio .exe, carregado até o fim do
+    // processo, e não conta referência (nada a soltar).
+    let hinst: HINSTANCE = unsafe { GetModuleHandleW(None) }?.into();
+    let wc = WNDCLASSEXW {
+        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+        lpfnWndProc: proc_,
+        hInstance: hinst,
+        lpszClassName: class,
+        // SAFETY: IDC_ARROW é um número, não um ponteiro lido; o cursor do sistema é
+        // compartilhado e não precisa ser destruído.
+        hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }?,
+        ..Default::default()
+    };
+    // SAFETY: `wc` é local, com o `cbSize` do tipo, e o Windows copia tudo. `class` é
+    // sempre um `w!` (estático) e `proc_` uma fn deste .exe: valem até o fim do
+    // processo, como a classe. Já registrada, só devolve erro.
+    unsafe { RegisterClassExW(&wc) };
+    let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | ex_extra;
+    // SAFETY: os textos são `w!` estáticos e não há dado de criação (`None`): as
+    // mensagens que chegam antes de voltar só tocam nos `thread_local`.
+    unsafe { CreateWindowExW(ex, class, w!("Taskbeat"), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst), None) }
 }
 
 pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
@@ -278,31 +317,38 @@ pub(crate) struct Surface {
 
 impl Surface {
     pub fn new(w: i32, h: i32) -> Option<Self> {
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            if dc.is_invalid() {
-                return None;
-            }
-            let bmi = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: w,
-                    biHeight: -h,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-            let Ok(bmp) = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
-                let _ = DeleteDC(dc);
-                return None;
-            };
-            let old = SelectObject(dc, bmp.into());
-            Some(Self { dc, bmp, old, bits: bits as *mut u32, w, h })
+        // SAFETY: `None` pede um DC compatível com a tela; nenhum ponteiro. O DC é
+        // desta thread (o `Surface` guarda ponteiros crus, então não é `Send`).
+        let dc = unsafe { CreateCompatibleDC(None) };
+        if dc.is_invalid() {
+            return None;
         }
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+        // SAFETY: `bmi` e `bits` são locais e só usados na chamada; 32 bpp sem paleta,
+        // então o cabeçalho basta. Sem seção de arquivo (`None`, 0), a memória é do GDI
+        // e dura até o DeleteObject do `bmp` (no Drop).
+        let Ok(bmp) = (unsafe { CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) }) else {
+            // SAFETY: `dc` foi criado acima, não tem bitmap nosso selecionado e não
+            // é mais usado: a função volta já.
+            let _ = unsafe { DeleteDC(dc) };
+            return None;
+        };
+        // SAFETY: `dc` e `bmp` acabaram de nascer nesta thread e passam juntos para o
+        // `Surface`, cujo Drop devolve `old` antes de apagar os dois.
+        let old = unsafe { SelectObject(dc, bmp.into()) };
+        Some(Self { dc, bmp, old, bits: bits as *mut u32, w, h })
     }
 
     pub fn ensure(slot: &mut Option<Surface>, w: i32, h: i32) {
@@ -312,11 +358,17 @@ impl Surface {
     }
 
     pub fn canvas(&mut self) -> Canvas<'_> {
+        // SAFETY: `bits` é a DIB de `new`, w x h de 32 bpp sem sobra por linha (quem cria
+        // passa 1 ou mais em cada lado), alinhada e zerada pelo GDI, viva até o Drop. O
+        // `&mut self` deixa um acesso só; quem desenha por GDI no `dc` chama GdiFlush.
         let px = unsafe { std::slice::from_raw_parts_mut(self.bits, (self.w * self.h) as usize) };
         Canvas::new(self.w as usize, self.h as usize, px)
     }
 
     pub fn pixels(&self) -> &[u32] {
+        // SAFETY: a mesma DIB de w x h u32 do `canvas`, presa ao `&self`. Só um BitBlt
+        // no `dc` a escreveria por fora, e quem o faz (`capture_backdrop`, capturas de
+        // teste) chama GdiFlush antes de vir aqui.
         unsafe { std::slice::from_raw_parts(self.bits, (self.w * self.h) as usize) }
     }
 
@@ -328,6 +380,8 @@ impl Surface {
             return;
         }
         let (w, h) = (self.w as usize, self.h as usize);
+        // SAFETY: w * h u32 é o tamanho da DIB criada em `new` com estes lados; com
+        // `&mut self` nenhum `Canvas` nem `pixels()` está vivo, e aqui só o Rust desenha.
         let px = unsafe { std::slice::from_raw_parts_mut(self.bits, w * h) };
         for y in (1..h).rev() {
             let (top, bot) = px.split_at_mut(y * w);
@@ -372,11 +426,13 @@ impl Surface {
             prcDirty: &dirty,
             ..Default::default()
         };
-        unsafe {
-            if !UpdateLayeredWindowIndirect(hwnd, &info).as_bool() {
-                // Sem a área parcial (algum caso do Windows): a janela inteira.
-                self.present(hwnd, x, y, alpha);
-            }
+        // SAFETY: `info` aponta para locais desta função (pos, size, src, blend, dirty),
+        // vivos na chamada, que copia o quadro antes de voltar; `size` é o da DIB do
+        // `dc`, que o `&self` mantém. Um `hwnd` morto devolve falso.
+        let shown = unsafe { UpdateLayeredWindowIndirect(hwnd, &info).as_bool() };
+        if !shown {
+            // Sem a área parcial (algum caso do Windows): a janela inteira.
+            self.present(hwnd, x, y, alpha);
         }
     }
 
@@ -419,6 +475,9 @@ impl Surface {
         let pos = POINT { x, y };
         let size = SIZE { cx: self.w, cy: rows.clamp(1, self.h) };
         let src = POINT { x: 0, y: row0.clamp(0, self.h - 1) };
+        // SAFETY: os ponteiros são de locais, lidos só na chamada; o `dc` vive com o
+        // `&self` e a origem fora dele é erro, não leitura além. Janela que já não
+        // existe também é só erro (o teste `present_diz_se_apareceu` confere).
         unsafe {
             UpdateLayeredWindow(hwnd, None, Some(&pos), Some(&size), Some(self.dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA).is_ok()
         }
@@ -427,6 +486,9 @@ impl Surface {
 
 impl Drop for Surface {
     fn drop(&mut self) {
+        // SAFETY: o `Surface` é o único dono de `dc` e `bmp` e cai uma vez, na thread
+        // que os criou (não é `Send`). `old` volta ao DC antes, para o bitmap poder ser
+        // apagado; as fatias de `bits` são presas a `self` e já acabaram.
         unsafe {
             SelectObject(self.dc, self.old);
             let _ = DeleteObject(self.bmp.into());
@@ -447,6 +509,7 @@ struct Backdrop {
 /// atrás dela.
 pub(crate) fn capture_backdrop((x, y, w, h): (i32, i32, i32, i32), blur: f32) -> Option<Image> {
     let margin = (blur * 1.2).ceil() as i32 + 2;
+    // SAFETY: índices constantes de GetSystemMetrics; só devolve números.
     let (vx, vy, vw, vh) = unsafe {
         (
             GetSystemMetrics(SM_XVIRTUALSCREEN),
@@ -461,6 +524,9 @@ pub(crate) fn capture_backdrop((x, y, w, h): (i32, i32, i32, i32), blur: f32) ->
         return None;
     }
     let surf = Surface::new(x1 - x0, y1 - y0)?;
+    // SAFETY: o DC da tela é pego e solto aqui, na mesma thread, em todo caminho depois
+    // de conferido. `surf` tem o tamanho copiado e é desta função; o GdiFlush termina a
+    // cópia antes de `pixels()` ler os bits.
     unsafe {
         let screen = GetDC(None);
         if screen.is_invalid() {
@@ -494,6 +560,8 @@ impl Layer {
 
     fn hide(&mut self) {
         if self.shown {
+            // SAFETY: janela criada em `run`, nesta thread. As mensagens que saem daqui
+            // reentram num procedimento que só toca os `thread_local`, nunca neste `Layer`.
             unsafe {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
             }
@@ -520,6 +588,8 @@ impl Layer {
                 return old;
             }
             self.hide();
+            // SAFETY: sem argumentos; só espera o próximo quadro do DWM (ou devolve
+            // erro sem composição).
             unsafe {
                 let _ = DwmFlush();
             }
@@ -532,6 +602,9 @@ impl Layer {
 
     fn show(&mut self, activate: bool) {
         if !self.shown {
+            // SAFETY: a janela é desta thread e só é destruída no fim de `run`. Ativar
+            // chama o `flyout_proc` na hora, que só empilha em EVENTS (livre no quadro:
+            // `process_input` tira a lista antes de tratar).
             unsafe {
                 if activate {
                     let _ = ShowWindow(self.hwnd, SW_SHOW);
@@ -818,6 +891,8 @@ fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
     let popup = create_window(w!("TaskbeatUpNext"), Some(passive_proc), WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)?;
     let osd = create_window(w!("TaskbeatLockKeys"), Some(passive_proc), WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)?;
     let flyout = create_window(w!("TaskbeatFlyout"), Some(flyout_proc), WINDOW_EX_STYLE(0))?;
+    // SAFETY: sem atributos nem nome, nenhum ponteiro é lido. O handle vai para
+    // `ov.timer` e é fechado uma vez, depois do laço.
     let timer = unsafe {
         CreateWaitableTimerExW(None, PCWSTR::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0)
             .or_else(|_| CreateWaitableTimerExW(None, PCWSTR::null(), 0, TIMER_ALL_ACCESS.0))?
@@ -826,6 +901,8 @@ fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
     let rate = shared.sample_rate.load(Ordering::Relaxed);
     let media = shared.media.lock().unwrap().clone();
     let now = Instant::now();
+    // SAFETY: recebe o código da tecla por valor e devolve o estado visto pela fila
+    // desta thread.
     let lock_state = unsafe { [GetKeyState(VK_CAPITAL.0 as i32) & 1 != 0, GetKeyState(VK_NUMLOCK.0 as i32) & 1 != 0] };
     let mut ov = Overlay {
         hwnd,
@@ -934,12 +1011,19 @@ fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
     ov.attach_to_taskbar();
     // Uma janela ativada (o menu Iniciar, a Pesquisa, o painel de notificações)
     // pode fazer a barra subir: acorda o laço para conferir.
+    // SAFETY: fora de contexto não há DLL (`None`): o aviso chega nesta thread, no laço
+    // de mensagens, numa fn do .exe que só liga Z_DIRTY. Desfeito no fim de `run`.
     let fg_hook = unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(foreground_changed), 0, 0, WINEVENT_OUTOFCONTEXT) };
 
     let mut msg = MSG::default();
     let handles: Vec<HANDLE> = std::iter::once(ov.timer).chain(ov.pacer.as_ref().map(|p| p.event())).collect();
     'outer: loop {
+        // SAFETY: `handles` é o timer, fechado só depois do laço, e o evento do `Pacer`,
+        // que `ov` guarda até o fim de `run` (nunca é trocado).
         let r = unsafe { MsgWaitForMultipleObjects(Some(&handles), false, 1000, QS_ALLINPUT) };
+        // SAFETY: `msg` é local e preenchida pelo PeekMessageW antes de ser usada. Os
+        // procedimentos que o DispatchMessageW chama não alcançam `ov`, só os
+        // `thread_local`, que não estão emprestados aqui.
         unsafe {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 if msg.message == WM_QUIT {
@@ -974,6 +1058,9 @@ fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
         }
     }
 
+    // SAFETY: hooks, timer e janelas nasceram nesta thread e são soltos uma vez cada;
+    // o laço acabou, então ninguém mais espera no timer nem usa `handles`. O DC de cada
+    // superfície cai antes da janela, e uma janela já destruída só dá erro.
     unsafe {
         if !fg_hook.is_invalid() {
             let _ = UnhookWinEvent(fg_hook);
@@ -1019,6 +1106,8 @@ impl Overlay {
         }
         self.period = ms;
         let due: i64 = -(ms as i64) * 10_000; // relativo, em unidades de 100 ns
+        // SAFETY: `due` é local e lido na chamada; sem rotina de conclusão (`None`), nada
+        // é chamado depois. O timer só é fechado no fim de `run`.
         unsafe {
             let _ = SetWaitableTimer(self.timer, &due, ms, None, None, false);
         }
@@ -1027,6 +1116,9 @@ impl Overlay {
     /// Instala/remove o hook de teclado conforme as opções de Caps/Num Lock.
     fn update_hook(&mut self) {
         let want = self.cfg.caps_lock_osd || self.cfg.num_lock_osd;
+        // SAFETY: o hook LL roda nesta thread, na espera de mensagens, e `keyboard_hook` é
+        // fn do .exe (vale até o fim do processo). Só um por vez fica em `self.hook`, e o
+        // `take` garante um Unhook só; GetKeyState recebe só números.
         unsafe {
             if want && self.hook.is_none() {
                 let hinst = GetModuleHandleW(None).ok().map(|m| HINSTANCE(m.0));
@@ -1047,6 +1139,8 @@ impl Overlay {
     /// reiniciar, a barra nova vira a dona; se a janela tiver sido destruída
     /// junto com a barra antiga, é recriada.
     fn attach_to_taskbar(&mut self) {
+        // SAFETY: feita para handles que podem ter morrido (a janela cai junto com a
+        // barra dona): qualquer valor serve e vira só falso.
         let alive = unsafe { IsWindow(Some(self.hwnd)).as_bool() };
         if !alive {
             match create_window(w!("TaskbeatWidget"), Some(widget_proc), WS_EX_NOACTIVATE) {
@@ -1068,6 +1162,8 @@ impl Overlay {
             return;
         }
         if let Some(tb) = tb {
+            // SAFETY: GWLP_HWNDPARENT guarda um HWND, não um ponteiro lido; `self.hwnd` é
+            // desta thread e acabou de ser conferida. Uma barra que morreu no meio é erro.
             unsafe {
                 SetWindowLongPtrW(self.hwnd, GWLP_HWNDPARENT, tb.0 as isize);
             }
@@ -1193,8 +1289,15 @@ impl Overlay {
     /// O foco foi para o próprio player (o navegador, ao apertar o botão da
     /// página): é o clique do card, não a pessoa clicando fora dele.
     fn player_took_focus(&self, to: isize) -> bool {
-        let h = if to != 0 { HWND(to as _) } else { unsafe { GetForegroundWindow() } };
+        let h = if to != 0 {
+            HWND(to as _)
+        } else {
+            // SAFETY: sem argumentos; devolve a janela à frente, ou nulo se não houver.
+            unsafe { GetForegroundWindow() }
+        };
         let mut pid = 0u32;
+        // SAFETY: `pid` é local e escrito só na chamada. `h` pode ser nulo ou já ter
+        // fechado: aí `pid` continua 0, tratado abaixo.
         unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
         let Some(stem) = (pid != 0).then(|| crate::appicon::exe_path(pid)).flatten().and_then(|p| std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().to_lowercase())) else {
             return false;
@@ -1219,6 +1322,8 @@ impl Overlay {
         // O menu é modal e toma o foco: o "card perdeu o foco" que isso gerou
         // não pode fechar o card; o foco volta para ele.
         EVENTS.with(|e| e.borrow_mut().retain(|(_, ev)| !matches!(ev, Ev::Deactivate(_))));
+        // SAFETY: a janela do card é desta thread e dura até o fim de `run`; o WM_ACTIVATE
+        // que chega na hora só empilha em EVENTS, cujo empréstimo da linha de cima acabou.
         unsafe {
             let _ = SetForegroundWindow(self.flyout.hwnd);
         }
@@ -1403,6 +1508,8 @@ impl Overlay {
             let logical = WLayout::build_for(1.0, 40.0, &self.cfg, panel, viz, self.bar_launchers(), self.bar_toggles()).width.ceil() as i32;
             self.placement = taskbar::compute(&self.cfg, logical.max(1));
             self.attach_to_taskbar();
+            // SAFETY: sem ponteiros; com DEFAULTTOPRIMARY até uma janela que sumiu dá o
+            // monitor principal.
             let mon = unsafe { MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTOPRIMARY) };
             if mon.0 as isize != self.monitor {
                 self.monitor = mon.0 as isize;
@@ -1515,6 +1622,8 @@ impl Overlay {
 
         let Some(p) = placement.filter(|_| self.fade > 0.001) else {
             if self.shown {
+                // SAFETY: `self.hwnd` é desta thread; se caiu com a barra antiga, é só um
+                // erro. O `widget_proc` chamado daqui não toca no `Overlay`.
                 unsafe {
                     let _ = ShowWindow(self.hwnd, SW_HIDE);
                 }
@@ -1589,6 +1698,8 @@ impl Overlay {
         self.surface = Some(surface);
 
         if !self.shown {
+            // SAFETY: mostra a janela do widget, criada nesta thread; as mensagens geradas
+            // só mexem em EVENTS e Z_DIRTY, livres neste ponto do quadro.
             unsafe {
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             }
@@ -1620,12 +1731,12 @@ impl Overlay {
             return;
         }
         self.last_z = Some(Instant::now());
-        unsafe {
-            if let Some(tray) = taskbar::taskbar_hwnd() {
-                if taskbar::taskbar_is_above(self.hwnd, tray) {
-                    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-                    let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
-                }
+        if let Some(tray) = taskbar::taskbar_hwnd() {
+            if taskbar::taskbar_is_above(self.hwnd, tray) {
+                let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+                // SAFETY: só muda a ordem da janela desta thread (HWND_TOPMOST é um valor
+                // reservado). O WM_WINDOWPOSCHANGED chega na hora e só liga Z_DIRTY.
+                let _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) };
             }
         }
     }
@@ -2474,39 +2585,44 @@ mod present_cost {
         use windows::Win32::Foundation::RECT;
         use windows::Win32::UI::WindowsAndMessaging::*;
         use windows::core::w;
-        unsafe {
-            let (w, h) = (848, 1164);
-            let hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!("teste"), WS_POPUP, -6000, -6000, w, h, None, None, None, None).unwrap();
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            let mut surf = super::Surface::new(w, h).unwrap();
-            {
-                let mut cv = surf.canvas();
-                cv.fill_rrect(0.0, 0.0, w as f32, h as f32, 24.0, 0.95, [0.2, 0.1, 0.3]);
-            }
-            let dirty = RECT { left: 700, top: 60, right: 768, bottom: 110 };
-            let n = 300;
-            let cpu = || {
-                let mut c = windows::Win32::Foundation::FILETIME::default();
-                let (mut a, mut b, mut k, mut u) = (c, c, c, c);
-                let _ = windows::Win32::System::Threading::GetThreadTimes(windows::Win32::System::Threading::GetCurrentThread(), &mut a, &mut b, &mut k, &mut u);
-                c = k;
-                ((c.dwHighDateTime as u64) << 32 | c.dwLowDateTime as u64) + ((u.dwHighDateTime as u64) << 32 | u.dwLowDateTime as u64)
-            };
-            surf.present(hwnd, -6000, -6000, 1.0);
-            let (t, c0) = (std::time::Instant::now(), cpu());
-            for _ in 0..n {
-                surf.present(hwnd, -6000, -6000, 1.0);
-            }
-            let (full, full_cpu) = (t.elapsed().as_secs_f64() * 1000.0 / n as f64, (cpu() - c0) as f64 / 10_000.0 / n as f64);
-            let (t, c0) = (std::time::Instant::now(), cpu());
-            for _ in 0..n {
-                surf.present_part(hwnd, -6000, -6000, 1.0, dirty);
-            }
-            let (part, part_cpu) = (t.elapsed().as_secs_f64() * 1000.0 / n as f64, (cpu() - c0) as f64 / 10_000.0 / n as f64);
-            let _ = DestroyWindow(hwnd);
-            println!("janela {w}x{h}: inteira {full:.3} ms (CPU {full_cpu:.3} ms); só as barras {part:.3} ms (CPU {part_cpu:.3} ms)");
-            println!("a 30 quadros/s: inteira {:.1}% de um núcleo; só as barras {:.2}%", full_cpu * 30.0 / 10.0, part_cpu * 30.0 / 10.0);
+        let (w, h) = (848, 1164);
+        // SAFETY: classe do sistema ("STATIC") e textos `w!` estáticos, sem dado de
+        // criação; a janela é desta thread e destruída no fim do teste.
+        let hwnd = unsafe { CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!("teste"), WS_POPUP, -6000, -6000, w, h, None, None, None, None) }.unwrap();
+        // SAFETY: `hwnd` foi criada na linha de cima, nesta thread.
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        let mut surf = super::Surface::new(w, h).unwrap();
+        {
+            let mut cv = surf.canvas();
+            cv.fill_rrect(0.0, 0.0, w as f32, h as f32, 24.0, 0.95, [0.2, 0.1, 0.3]);
         }
+        let dirty = RECT { left: 700, top: 60, right: 768, bottom: 110 };
+        let n = 300;
+        let cpu = || {
+            let mut c = windows::Win32::Foundation::FILETIME::default();
+            let (mut a, mut b, mut k, mut u) = (c, c, c, c);
+            // SAFETY: GetCurrentThread é um pseudo-handle que sempre vale na própria
+            // thread; os quatro FILETIME são locais e distintos.
+            let _ = unsafe { windows::Win32::System::Threading::GetThreadTimes(windows::Win32::System::Threading::GetCurrentThread(), &mut a, &mut b, &mut k, &mut u) };
+            c = k;
+            ((c.dwHighDateTime as u64) << 32 | c.dwLowDateTime as u64) + ((u.dwHighDateTime as u64) << 32 | u.dwLowDateTime as u64)
+        };
+        surf.present(hwnd, -6000, -6000, 1.0);
+        let (t, c0) = (std::time::Instant::now(), cpu());
+        for _ in 0..n {
+            surf.present(hwnd, -6000, -6000, 1.0);
+        }
+        let (full, full_cpu) = (t.elapsed().as_secs_f64() * 1000.0 / n as f64, (cpu() - c0) as f64 / 10_000.0 / n as f64);
+        let (t, c0) = (std::time::Instant::now(), cpu());
+        for _ in 0..n {
+            surf.present_part(hwnd, -6000, -6000, 1.0, dirty);
+        }
+        let (part, part_cpu) = (t.elapsed().as_secs_f64() * 1000.0 / n as f64, (cpu() - c0) as f64 / 10_000.0 / n as f64);
+        // SAFETY: a mesma janela do começo do teste, desta thread, destruída uma vez;
+        // os `present` já voltaram e não guardam nada dela.
+        let _ = unsafe { DestroyWindow(hwnd) };
+        println!("janela {w}x{h}: inteira {full:.3} ms (CPU {full_cpu:.3} ms); só as barras {part:.3} ms (CPU {part_cpu:.3} ms)");
+        println!("a 30 quadros/s: inteira {:.1}% de um núcleo; só as barras {:.2}%", full_cpu * 30.0 / 10.0, part_cpu * 30.0 / 10.0);
     }
 }
 
@@ -2523,6 +2639,8 @@ mod tests {
         assert!(!s.present(HWND(std::ptr::null_mut()), 0, 0, 1.0), "sem janela");
         let h = create_window(w!("TaskbeatPresentTest"), Some(passive_proc), WS_EX_NOACTIVATE).unwrap();
         assert!(s.present(h, -6000, -6000, 1.0));
+        // SAFETY: `h` foi criada por este teste, nesta thread, e só é destruída aqui; o
+        // `present` seguinte usa o handle morto de propósito, o que é só erro da API.
         unsafe {
             let _ = DestroyWindow(h);
         }
