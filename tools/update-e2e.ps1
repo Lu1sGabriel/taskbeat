@@ -262,7 +262,7 @@ function Publish([string]$v, [string]$exePath, [string]$sigPath) {
 function Reset-Install {
     Stop-TestApps
     # O Windows pode segurar o .exe um instante depois de o processo fechar.
-    $empty = Wait-Until { Get-ChildItem (Join-Path $Root 'install') -Force | Remove-Item -Force -ErrorAction SilentlyContinue; -not (Get-ChildItem (Join-Path $Root 'install') -Force) } 10
+    $empty = Wait-Until { Get-ChildItem (Join-Path $Root 'install') -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; -not (Get-ChildItem (Join-Path $Root 'install') -Force) } 10
     if (-not $empty) { throw 'não deu para limpar a pasta de instalação de teste' }
     Copy-Item (Join-Path $Root "bin\$old.exe") $exe
     New-Item -Force $regKey | Out-Null

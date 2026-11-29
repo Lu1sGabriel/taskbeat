@@ -49,6 +49,9 @@
   comparação não tinha a barra); só esvazia uma pasta nova, vazia ou com o marcador
   dele; recusa no `-SkipBuild` executáveis de outro código (hash: a pasta padrão é
   comum a todos os worktrees); sem o atalho global da letra.
+- A limpeza entre os casos apaga também a pasta `extension` da instalação de teste
+  (o script parava ali desde que o app a grava na abertura).
+- e2e no Windows em 29/11/2026: 23 de 23, com o Taskbeat de verdade aberto.
 - Fora do caminho do teste e ainda sem instância: o instalador e o desinstalador
   (`setup.rs`: `Run`, "Apps instalados", atalhos e fechar o app aberto). Continua
   aparecendo um segundo ícone na bandeja enquanto o teste roda.
