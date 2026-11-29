@@ -451,7 +451,7 @@ impl Skin {
                 cv.drop_shadow(k, krad, 4.0 * self.s, 1.0 * self.s, 0.35 * en);
                 cv.fill_round(k, krad, knob_on, (0.88 + 0.12 * e) * en.max(0.5));
             }
-            _ => look::switch(cv, r, e, self.st, self.accent, knob_on, fg, en, hot, self.s),
+            _ => look::switch(cv, r, self.st, &look::Switch { e, on_c: self.accent, knob_on, fg, en, hot }, self.s),
         }
     }
 

@@ -685,10 +685,13 @@ impl St {
         lines
     }
 
-    fn paragraph(&mut self, cv: &mut Canvas, text: &str, font: Font, x: f32, y: f32, w: f32, line_h: f32, c: Rgb, a: f32) -> f32 {
+    /// Texto em linhas; `first` é a primeira (largura e altura de cada uma). Devolve
+    /// o y depois da última.
+    fn paragraph(&mut self, cv: &mut Canvas, text: &str, first: RectF, ink: Ink) -> f32 {
+        let RectF { x, y, w, h: line_h } = first;
         let mut yy = y;
-        for line in self.wrap(text, font, w) {
-            ui::text(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, &line, RectF::new(x, yy, w + 40.0 * self.scale, line_h), Ink { font, c, a });
+        for line in self.wrap(text, ink.font, w) {
+            ui::text(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, &line, RectF::new(x, yy, w + 40.0 * self.scale, line_h), ink);
             yy += line_h;
         }
         yy
@@ -807,13 +810,8 @@ impl St {
                 self.paragraph(
                     cv,
                     tr("O app, os atalhos e a inicialização com o Windows serão removidos."),
-                    Font::Body,
-                    x0,
-                    216.0 * s,
-                    body_w,
-                    22.0 * s,
-                    fg,
-                    0.75,
+                    RectF::new(x0, 216.0 * s, body_w, 22.0 * s),
+                    Ink { font: Font::Body, c: fg, a: 0.75 },
                 );
                 self.draw_options(cv, &l);
             }
@@ -850,7 +848,7 @@ impl St {
                         Ink { font: Font::Display, c: fg, a: 1.0 },
                     );
                     let line = format!("{} v{VERSION}. {}", tr("Agora na versão"), tr("Suas configurações foram mantidas."));
-                    self.paragraph(cv, &line, Font::Body, tx, 226.0 * s, tw, 22.0 * s, fg, 0.78);
+                    self.paragraph(cv, &line, RectF::new(tx, 226.0 * s, tw, 22.0 * s), Ink { font: Font::Body, c: fg, a: 0.78 });
                 } else if mode == Mode::Install {
                     ui::text(
                         &mut DrawCtx { cv, tr: &mut self.text, s },
@@ -861,24 +859,14 @@ impl St {
                     let y = self.paragraph(
                         cv,
                         tr("A música aparece na barra de tarefas, ao lado do relógio, sempre que algo estiver tocando."),
-                        Font::Body,
-                        tx,
-                        226.0 * s,
-                        tw,
-                        22.0 * s,
-                        fg,
-                        0.78,
+                        RectF::new(tx, 226.0 * s, tw, 22.0 * s),
+                        Ink { font: Font::Body, c: fg, a: 0.78 },
                     );
                     self.paragraph(
                         cv,
                         tr("As configurações ficam no ícone do Taskbeat perto do relógio e no Menu Iniciar."),
-                        Font::Body,
-                        tx,
-                        y + 8.0 * s,
-                        tw,
-                        22.0 * s,
-                        fg,
-                        0.78,
+                        RectF::new(tx, y + 8.0 * s, tw, 22.0 * s),
+                        Ink { font: Font::Body, c: fg, a: 0.78 },
                     );
                 } else {
                     ui::text(
@@ -908,7 +896,7 @@ impl St {
                     RectF::new(tx, 192.0 * s, tw, 28.0 * s),
                     Ink { font: Font::Display, c: fg, a: 1.0 },
                 );
-                self.paragraph(cv, &msg, Font::Body, tx, 226.0 * s, tw, 22.0 * s, fg, 0.78);
+                self.paragraph(cv, &msg, RectF::new(tx, 226.0 * s, tw, 22.0 * s), Ink { font: Font::Body, c: fg, a: 0.78 });
             }
         }
 
@@ -1008,7 +996,7 @@ impl St {
                 pill(self, cv, x0, &mine, tr("instalada"), true);
             }
         }
-        self.paragraph(cv, tr(desc), Font::Body, x0, 274.0 * s, body_w, 21.0 * s, fg, 0.72);
+        self.paragraph(cv, tr(desc), RectF::new(x0, 274.0 * s, body_w, 21.0 * s), Ink { font: Font::Body, c: fg, a: 0.72 });
         self.draw_options(cv, l);
         let note_w = (l.cancel.map(|c| c.x).unwrap_or(l.primary.x) - x0 - 12.0 * s).max(10.0);
         let place = format!("{} {}", tr("Pasta:"), self.dir.display());

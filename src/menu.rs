@@ -408,7 +408,13 @@ impl State {
                     if let Kind::Toggle(_) = it.kind {
                         let k = self.knobs.get(row.entry).copied().unwrap_or(0.0);
                         let sw = RectF::new(r.right() - 16.0 * s - 36.0 * s, r.cy() - 9.0 * s, 36.0 * s, 18.0 * s);
-                        crate::look::switch(cv, sw, ui::ease_move(k), st, accent, on_color(accent), fg, a, 0.0, s);
+                        crate::look::switch(
+                            cv,
+                            sw,
+                            st,
+                            &crate::look::Switch { e: ui::ease_move(k), on_c: accent, knob_on: on_color(accent), fg, en: a, hot: 0.0 },
+                            s,
+                        );
                     }
                 }
             }

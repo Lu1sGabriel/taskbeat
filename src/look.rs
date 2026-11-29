@@ -152,11 +152,22 @@ pub fn frost(cv: &mut Canvas, r: RectF, radius: f32, dark: bool) {
     cv.fill_round(r, radius, [1.0; 3], if dark { 0.085 } else { 0.24 });
 }
 
-/// Interruptor no jeito do visual (aviso de teclas, configurações). `e`:
-/// posição do botão (0 desligado … 1 ligado, já com a curva da animação);
-/// `on_c`: trilho ligado; `knob_on`: botão ligado; `fg`: cor do texto.
-#[allow(clippy::too_many_arguments)]
-pub fn switch(cv: &mut Canvas, r: RectF, e: f32, st: Style, on_c: Rgb, knob_on: Rgb, fg: Rgb, en: f32, hot: f32, s: f32) {
+/// Um interruptor: posição, cores e estado.
+pub struct Switch {
+    /// Posição do botão (0 desligado … 1 ligado, já com a curva da animação).
+    pub e: f32,
+    /// Cor do trilho ligado, do botão ligado e do texto.
+    pub on_c: Rgb,
+    pub knob_on: Rgb,
+    pub fg: Rgb,
+    /// Força (1 habilitado, menos desabilitado) e quanto o mouse está em cima (0..1).
+    pub en: f32,
+    pub hot: f32,
+}
+
+/// Interruptor no jeito do visual (aviso de teclas, configurações).
+pub fn switch(cv: &mut Canvas, r: RectF, st: Style, sw: &Switch, s: f32) {
+    let Switch { e, on_c, knob_on, fg, en, hot } = *sw;
     let e = e.clamp(0.0, 1.0);
     let rad = st.r(6.0, r.h, s);
     let inset = r.h * 0.2;

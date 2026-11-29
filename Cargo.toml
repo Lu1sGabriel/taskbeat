@@ -91,8 +91,6 @@ unnecessary_safety_comment = "warn"
 unchecked_time_subtraction = "warn"
 # O projeto prefere `if`s separados, cada um com o seu comentário.
 collapsible_if = "allow"
-# Até o `DrawCtx` (PR-39).
-too_many_arguments = "allow"
 
 [profile.release]
 opt-level = 3

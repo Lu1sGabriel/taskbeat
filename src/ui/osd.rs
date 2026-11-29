@@ -146,6 +146,6 @@ pub fn draw_osd(ctx: &mut DrawCtx, f: &OsdFrame) {
     if cfg.osd_switch {
         let sw = RectF::new(card.right() - 56.0 * k, card.cy() - 10.0 * k, 40.0 * k, 20.0 * k);
         let e = if on { ease_out_cubic(t / 0.35) } else { 1.0 - ease_out_cubic(t / 0.35) };
-        look::switch(ctx.cv, sw, e, st, th.accent, th.on_accent, th.fg, 1.0, 0.0, k);
+        look::switch(ctx.cv, sw, st, &look::Switch { e, on_c: th.accent, knob_on: th.on_accent, fg: th.fg, en: 1.0, hot: 0.0 }, k);
     }
 }
