@@ -55,6 +55,8 @@ pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
 }
 
 fn device_id(device: &IMMDevice) -> Result<String> {
+    // SAFETY: o texto do `GetId` tem NUL e é só desta função: é copiado e solto uma vez, sem
+    // saída antecipada entre os dois.
     unsafe {
         let id = device.GetId()?;
         let s = id.to_string().unwrap_or_default();
@@ -130,6 +132,8 @@ fn process_client(pid: u32) -> Result<IAudioClient> {
     // O PROPVARIANT do crate libera o conteúdo ao sair de escopo: aqui ele só
     // aponta para `params`, que não veio do `CoTaskMemAlloc`.
     let mut pv = std::mem::ManuallyDrop::new(PROPVARIANT::default());
+    // SAFETY: o `pv` é nosso e nasce zerado (VT_EMPTY), e o `vt` combina com o campo escrito;
+    // o `cbSize` é o do `Box` apontado, e o `ManuallyDrop` impede o PROPVARIANT de o soltar.
     unsafe {
         let inner = &mut *pv.Anonymous.Anonymous;
         inner.vt = VT_BLOB;
@@ -141,7 +145,8 @@ fn process_client(pid: u32) -> Result<IAudioClient> {
     let op = match started {
         Ok(op) => op,
         Err(e) => {
-            // Não começou: ninguém mais lê os parâmetros.
+            // SAFETY: vem do `Box::into_raw` acima e este ramo sai em seguida. Não começou:
+            // ninguém mais lê os parâmetros.
             drop(unsafe { Box::from_raw(params) });
             return Err(e);
         }
@@ -154,10 +159,13 @@ fn process_client(pid: u32) -> Result<IAudioClient> {
             return Err(windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "captura por processo não respondeu"));
         }
     }
-    // Terminou: ninguém mais lê os parâmetros.
+    // SAFETY: vem do `Box::into_raw`, e os dois ramos de erro já saíram da função. Terminou
+    // (o `ActivateCompleted` rodou): ninguém mais lê os parâmetros.
     drop(unsafe { Box::from_raw(params) });
     let mut hr = windows::core::HRESULT(0);
     let mut unk: Option<windows::core::IUnknown> = None;
+    // SAFETY: o `ActivateCompleted` já chegou, como a API exige; `hr` e `unk` são locais, e
+    // a referência devolvida passa a ser do `unk`, que a solta.
     unsafe { op.GetActivateResult(&mut hr, &mut unk)? };
     hr.ok()?;
     unk.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_POINTER))?.cast()
@@ -268,33 +276,38 @@ struct Started {
 /// Prepara a captura só do processo `pid` (e filhos).
 fn start_process_capture(pid: u32) -> Result<Started> {
     use windows::Win32::System::Threading::CreateEventW;
-    unsafe {
-        // Antes do cliente, para cair depois dele (o cliente sinaliza o evento).
-        let event = windows::core::Owned::new(CreateEventW(None, false, false, None)?);
-        let mut client = process_client(pid)?;
-        // A captura por processo não informa o formato do mix: pedimos float
-        // estéreo e o Windows converte.
-        let fmt = WAVEFORMATEX {
-            wFormatTag: WAVE_FORMAT_IEEE_FLOAT,
-            nChannels: 2,
-            nSamplesPerSec: PROCESS_RATE,
-            nAvgBytesPerSec: PROCESS_RATE * 8,
-            nBlockAlign: 8,
-            wBitsPerSample: 32,
-            cbSize: 0,
-        };
-        let flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        if let Err(e) = client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, EVENT_BUFFER, 0, &fmt, None) {
-            // Um segundo Initialize no mesmo cliente dá E_ALREADY_INITIALIZED:
-            // um cliente novo, com a duração de antes.
-            log::info(&format!("captura do player: buffer 0 recusado ({e}); usando 100 ms"));
-            client = process_client(pid)?;
-            client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, FALLBACK_BUFFER, 0, &fmt, None)?;
-        }
-        client.SetEventHandle(*event)?;
-        let capture = client.GetService::<IAudioCaptureClient>()?;
-        Ok(Started { capture, client, event })
+    // Antes do cliente, para cair depois dele (o cliente sinaliza o evento).
+    // SAFETY: evento sem nome, recém-criado: o `Owned` é o único dono do handle.
+    let event = unsafe { windows::core::Owned::new(CreateEventW(None, false, false, None)?) };
+    let mut client = process_client(pid)?;
+    // A captura por processo não informa o formato do mix: pedimos float
+    // estéreo e o Windows converte.
+    let fmt = WAVEFORMATEX {
+        wFormatTag: WAVE_FORMAT_IEEE_FLOAT,
+        nChannels: 2,
+        nSamplesPerSec: PROCESS_RATE,
+        nAvgBytesPerSec: PROCESS_RATE * 8,
+        nBlockAlign: 8,
+        wBitsPerSample: 32,
+        cbSize: 0,
+    };
+    let flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+    // SAFETY: `fmt` é local e completo (`cbSize` 0, sem extensão depois dele), e o Windows só
+    // o lê durante a chamada.
+    if let Err(e) = unsafe { client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, EVENT_BUFFER, 0, &fmt, None) } {
+        // Um segundo Initialize no mesmo cliente dá E_ALREADY_INITIALIZED:
+        // um cliente novo, com a duração de antes.
+        log::info(&format!("captura do player: buffer 0 recusado ({e}); usando 100 ms"));
+        client = process_client(pid)?;
+        // SAFETY: o mesmo `fmt`, ainda vivo, num cliente que ninguém inicializou.
+        unsafe { client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, FALLBACK_BUFFER, 0, &fmt, None)? };
     }
+    // SAFETY: o `event` é declarado antes do cliente e, na `Started`, vem depois dele: numa
+    // falha ou no fim, o handle só fecha com o cliente já solto.
+    unsafe { client.SetEventHandle(*event)? };
+    // SAFETY: cliente já inicializado, e o IID pedido é o do tipo devolvido.
+    let capture = unsafe { client.GetService::<IAudioCaptureClient>()? };
+    Ok(Started { capture, client, event })
 }
 
 /// Capta só o app que está tocando. Roda até o player mudar, o processo
@@ -302,179 +315,227 @@ fn start_process_capture(pid: u32) -> Result<Started> {
 fn process_capture(shared: &Shared, app: &str, pid: u32, st: Started) -> Result<()> {
     use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
-    unsafe {
-        let proc = OpenProcess(PROCESS_SYNCHRONIZE, false, pid).ok();
-        let result = (|| {
-            shared.sample_rate.store(PROCESS_RATE, Ordering::Relaxed);
-            st.client.Start()?;
-            log::info(&format!("captura só do player: {app} (pid {pid}), {PROCESS_RATE} Hz, buffer de {} quadros", st.client.GetBufferSize().unwrap_or(0)));
-            let mut last_check = Instant::now();
-            let mut quiet = Quiet::default();
-            let mut peak = quiet_peak(shared);
-            loop {
-                if !shared.is_running() {
+    // SAFETY: um pid que já não existe só dá erro; o handle é nosso e fecha no fim desta função.
+    let proc = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok();
+    let result = (|| {
+        shared.sample_rate.store(PROCESS_RATE, Ordering::Relaxed);
+        // SAFETY: a `Started` só nasce com o cliente inicializado e com o evento, e a interface
+        // não é `Send`: é a thread que a criou.
+        unsafe { st.client.Start()? };
+        // SAFETY: só lê o tamanho do buffer desse mesmo cliente.
+        let frames = unsafe { st.client.GetBufferSize() }.unwrap_or(0);
+        log::info(&format!("captura só do player: {app} (pid {pid}), {PROCESS_RATE} Hz, buffer de {frames} quadros"));
+        let mut last_check = Instant::now();
+        let mut quiet = Quiet::default();
+        let mut peak = quiet_peak(shared);
+        loop {
+            if !shared.is_running() {
+                return Ok(());
+            }
+            // O tempo limite mantém as checagens, se não vier pacote.
+            if quiet.resting() {
+                std::thread::park_timeout(QUIET_POLL);
+            } else {
+                // SAFETY: o evento é da `st`, que só cai no fim da função.
+                let _ = unsafe { WaitForSingleObject(*st.event, EVENT_WAIT_MS) };
+            }
+            crate::stats::wake("audio-player");
+            if last_check.elapsed() > Duration::from_millis(1000) {
+                last_check = Instant::now();
+                peak = quiet_peak(shared);
+                let cfg_on = shared.wants_audio() && shared.player_only();
+                if !cfg_on || media_app(shared) != app {
                     return Ok(());
                 }
-                // O tempo limite mantém as checagens, se não vier pacote.
-                if quiet.resting() {
-                    std::thread::park_timeout(QUIET_POLL);
-                } else {
-                    let _ = WaitForSingleObject(*st.event, EVENT_WAIT_MS);
+                // SAFETY: o `proc` só fecha depois que este laço acaba.
+                if proc.is_some_and(|h| unsafe { WaitForSingleObject(h, 0) } == WAIT_OBJECT_0) {
+                    log::info(&format!("o processo do player fechou ({app})"));
+                    return Ok(());
                 }
-                crate::stats::wake("audio-player");
-                if last_check.elapsed() > Duration::from_millis(1000) {
-                    last_check = Instant::now();
-                    peak = quiet_peak(shared);
-                    let cfg_on = shared.wants_audio() && shared.player_only();
-                    if !cfg_on || media_app(shared) != app {
-                        return Ok(());
-                    }
-                    if proc.is_some_and(|h| WaitForSingleObject(h, 0) == WAIT_OBJECT_0) {
-                        log::info(&format!("o processo do player fechou ({app})"));
-                        return Ok(());
-                    }
-                }
-                quiet.heard(drain(&st.capture, shared, 2, 8, SampleKind::F32, peak)?);
             }
-        })();
-        let _ = st.client.Stop();
-        if let Some(h) = proc {
-            let _ = CloseHandle(h);
+            // SAFETY: o `start_process_capture` pediu float estéreo: 8 bytes por quadro.
+            quiet.heard(unsafe { drain(&st.capture, shared, 2, 8, SampleKind::F32, peak) }?);
         }
-        result
+    })();
+    // SAFETY: o cliente vive na `st` até o fim da função; parar um que nem começou não faz nada.
+    let _ = unsafe { st.client.Stop() };
+    if let Some(h) = proc {
+        // SAFETY: o handle do `OpenProcess` acima, fechado só aqui, com o laço já acabado.
+        let _ = unsafe { CloseHandle(h) };
     }
+    result
 }
 
 /// Roda até o dispositivo padrão mudar ou, com `player` (som do sistema por não
 /// achar o processo do player), até o player mudar (Ok), ou ocorrer um erro (Err).
 fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
-    unsafe {
-        // Antes do cliente, para cair depois dele (o cliente sinaliza o evento).
-        let mut event: Option<windows::core::Owned<windows::Win32::Foundation::HANDLE>> = None;
-        let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
-        let id = device_id(&device)?;
-        let mut client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+    // Antes do cliente, para cair depois dele (o cliente sinaliza o evento).
+    let mut event: Option<windows::core::Owned<windows::Win32::Foundation::HANDLE>> = None;
+    // SAFETY: a thread "audio-loopback" está em MTA desde o `spawn`, e o `_com` dela só cai
+    // depois de tudo o que esta função cria.
+    let enumerator: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)? };
+    // SAFETY: o `enumerator` vive até o fim da função, e a saída devolvida é uma referência nossa.
+    let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole)? };
+    let id = device_id(&device)?;
+    // SAFETY: sem parâmetros de ativação, e o IID pedido é o do tipo `IAudioClient`.
+    let mut client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None)? };
 
-        let fmt_ptr = client.GetMixFormat()?;
-        let fmt = *fmt_ptr;
-        let channels = fmt.nChannels.max(1) as usize;
-        let rate = fmt.nSamplesPerSec;
-        let bits = fmt.wBitsPerSample;
-        let mut tag = fmt.wFormatTag;
-        if tag == WAVE_FORMAT_EXTENSIBLE && fmt.cbSize >= 22 {
-            // WAVEFORMATEXTENSIBLE: SubFormat começa no byte 24; seu Data1 é o "format tag".
-            let data1 = std::ptr::read_unaligned((fmt_ptr as *const u8).add(24) as *const u32);
-            tag = data1 as u16;
+    // SAFETY: com sucesso, é um bloco do `CoTaskMemAlloc` que passa a ser nosso: toda saída
+    // daqui até o `CoTaskMemFree` depois do `Initialize` o solta uma vez.
+    let fmt_ptr = unsafe { client.GetMixFormat()? };
+    // SAFETY: o bloco acabou de chegar e ainda não foi solto; o `WAVEFORMATEX` é `packed(1)`,
+    // sem alinhamento a respeitar.
+    let fmt = unsafe { *fmt_ptr };
+    let channels = fmt.nChannels.max(1) as usize;
+    let rate = fmt.nSamplesPerSec;
+    let bits = fmt.wBitsPerSample;
+    let mut tag = fmt.wFormatTag;
+    if tag == WAVE_FORMAT_EXTENSIBLE && fmt.cbSize >= 22 {
+        // WAVEFORMATEXTENSIBLE: SubFormat começa no byte 24; seu Data1 é o "format tag".
+        // SAFETY: com `cbSize` de 22 ou mais, o bloco tem ao menos 40 bytes (18 + 22), e os 4
+        // a partir do 24 estão dentro; ele só é solto mais abaixo.
+        let data1 = unsafe { std::ptr::read_unaligned((fmt_ptr as *const u8).add(24) as *const u32) };
+        tag = data1 as u16;
+    }
+    let kind = match (tag, bits) {
+        (WAVE_FORMAT_IEEE_FLOAT, 32) => SampleKind::F32,
+        (WAVE_FORMAT_PCM, 16) => SampleKind::I16,
+        (WAVE_FORMAT_PCM, 24) => SampleKind::I24,
+        (WAVE_FORMAT_PCM, 32) => SampleKind::I32,
+        _ => {
+            // SAFETY: a única soltura neste caminho, que sai em seguida; `tag` e `bits` são cópias.
+            unsafe { CoTaskMemFree(Some(fmt_ptr as _)) };
+            return Err(windows::core::Error::new(
+                windows::Win32::Foundation::E_NOTIMPL,
+                format!("formato de mix não suportado: tag={tag} bits={bits}"),
+            ));
         }
-        let kind = match (tag, bits) {
-            (WAVE_FORMAT_IEEE_FLOAT, 32) => SampleKind::F32,
-            (WAVE_FORMAT_PCM, 16) => SampleKind::I16,
-            (WAVE_FORMAT_PCM, 24) => SampleKind::I24,
-            (WAVE_FORMAT_PCM, 32) => SampleKind::I32,
-            _ => {
-                CoTaskMemFree(Some(fmt_ptr as _));
-                return Err(windows::core::Error::new(
-                    windows::Win32::Foundation::E_NOTIMPL,
-                    format!("formato de mix não suportado: tag={tag} bits={bits}"),
-                ));
-            }
-        };
-        let block_align = fmt.nBlockAlign as usize;
+    };
+    let block_align = fmt.nBlockAlign as usize;
 
-        // Com evento (Windows 10 1703+): acorda só quando chega pacote. Sem ele,
-        // ou se o Windows recusar: leitura a cada 10 ms.
-        if crate::system::windows_build() >= LOOPBACK_EVENT_BUILD {
-            match windows::Win32::System::Threading::CreateEventW(None, false, false, None) {
-                Ok(h) => {
-                    let h = windows::core::Owned::new(h);
-                    let init = client
+    // Com evento (Windows 10 1703+): acorda só quando chega pacote. Sem ele,
+    // ou se o Windows recusar: leitura a cada 10 ms.
+    if crate::system::windows_build() >= LOOPBACK_EVENT_BUILD {
+        // SAFETY: evento sem nome nem atributos; o handle vai direto para o `Owned` abaixo.
+        match unsafe { windows::Win32::System::Threading::CreateEventW(None, false, false, None) } {
+            Ok(h) => {
+                // SAFETY: recém-criado, e ninguém mais tem esse handle para fechar.
+                let h = unsafe { windows::core::Owned::new(h) };
+                // SAFETY: o `fmt_ptr` só é solto depois. Aceito, o `h` vai para `event`, que cai
+                // depois do cliente; recusado, o cliente nunca começa e não o sinaliza.
+                let init = unsafe {
+                    client
                         .Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK, SYSTEM_BUFFER, 0, fmt_ptr, None)
-                        .and_then(|()| client.SetEventHandle(*h));
-                    match init {
-                        Ok(()) => event = Some(h),
-                        Err(e) => {
-                            log::info(&format!("loopback com evento recusado ({e}); lendo a cada 10 ms"));
-                            // Um segundo Initialize dá E_ALREADY_INITIALIZED.
-                            client = match device.Activate(CLSCTX_ALL, None) {
-                                Ok(c) => c,
-                                Err(e) => {
-                                    CoTaskMemFree(Some(fmt_ptr as _));
-                                    return Err(e);
-                                }
-                            };
-                        }
+                        .and_then(|()| client.SetEventHandle(*h))
+                };
+                match init {
+                    Ok(()) => event = Some(h),
+                    Err(e) => {
+                        log::info(&format!("loopback com evento recusado ({e}); lendo a cada 10 ms"));
+                        // Um segundo Initialize dá E_ALREADY_INITIALIZED.
+                        // SAFETY: o `device` vive até o fim da função; o cliente novo entra no
+                        // lugar do recusado, que é solto na troca.
+                        client = match unsafe { device.Activate(CLSCTX_ALL, None) } {
+                            Ok(c) => c,
+                            Err(e) => {
+                                // SAFETY: a soltura deste caminho, que sai em seguida sem mais
+                                // ler o formato.
+                                unsafe { CoTaskMemFree(Some(fmt_ptr as _)) };
+                                return Err(e);
+                            }
+                        };
                     }
                 }
-                Err(e) => log::info(&format!("loopback: evento indisponível ({e})")),
             }
+            Err(e) => log::info(&format!("loopback: evento indisponível ({e})")),
         }
-        let init = if event.is_some() { Ok(()) } else { client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, SYSTEM_BUFFER, 0, fmt_ptr, None) };
-        CoTaskMemFree(Some(fmt_ptr as _));
-        init?;
+    }
+    let init = if event.is_some() {
+        Ok(())
+    } else {
+        // SAFETY: sem `event`, este `client` ainda não foi inicializado (o recusado foi trocado),
+        // e o `fmt_ptr` vale até a linha seguinte.
+        unsafe { client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, SYSTEM_BUFFER, 0, fmt_ptr, None) }
+    };
+    // SAFETY: as saídas por erro acima que já soltaram o bloco não chegam aqui, e daqui em
+    // diante só se usa a cópia (`fmt`).
+    unsafe { CoTaskMemFree(Some(fmt_ptr as _)) };
+    init?;
 
-        let capture: IAudioCaptureClient = client.GetService()?;
-        shared.sample_rate.store(rate, Ordering::Relaxed);
-        // Sem o tamanho, vale o que foi pedido.
-        let frames = client.GetBufferSize().unwrap_or(rate / 5);
-        let buffer = Duration::from_millis(frames as u64 * 1000 / rate.max(1) as u64);
-        let rest = rest_poll(buffer);
-        client.Start()?;
-        log::info(&format!(
-            "loopback iniciado: {rate} Hz, {channels} canais, {kind:?}, {}, buffer de {frames} quadros ({} ms), em silêncio lê a cada {} ms",
-            if event.is_some() { "com evento" } else { "a cada 10 ms" },
-            buffer.as_millis(),
-            rest.as_millis()
-        ));
+    // SAFETY: o `init?` garantiu o cliente inicializado; o IID vem do tipo pedido.
+    let capture: IAudioCaptureClient = unsafe { client.GetService()? };
+    shared.sample_rate.store(rate, Ordering::Relaxed);
+    // Sem o tamanho, vale o que foi pedido.
+    // SAFETY: só consulta o cliente inicializado acima.
+    let frames = unsafe { client.GetBufferSize() }.unwrap_or(rate / 5);
+    let buffer = Duration::from_millis(frames as u64 * 1000 / rate.max(1) as u64);
+    let rest = rest_poll(buffer);
+    // SAFETY: inicializado e, se veio com evento, já com o `SetEventHandle` feito; o `event`
+    // cai depois do `client`.
+    unsafe { client.Start()? };
+    log::info(&format!(
+        "loopback iniciado: {rate} Hz, {channels} canais, {kind:?}, {}, buffer de {frames} quadros ({} ms), em silêncio lê a cada {} ms",
+        if event.is_some() { "com evento" } else { "a cada 10 ms" },
+        buffer.as_millis(),
+        rest.as_millis()
+    ));
 
-        let mut last_device_check = Instant::now();
-        let mut quiet = Quiet::default();
-        let mut peak = quiet_peak(shared);
-        let result = loop {
-            if !shared.is_running() {
+    let mut last_device_check = Instant::now();
+    let mut quiet = Quiet::default();
+    let mut peak = quiet_peak(shared);
+    let result = loop {
+        if !shared.is_running() {
+            break Ok(());
+        }
+        match &event {
+            _ if quiet.resting() => std::thread::park_timeout(rest),
+            Some(h) => {
+                // SAFETY: o `h` é emprestado de `event`, que não muda durante o laço.
+                let _ = unsafe { windows::Win32::System::Threading::WaitForSingleObject(**h, EVENT_WAIT_MS) };
+            }
+            None => std::thread::sleep(Duration::from_millis(10)),
+        }
+        crate::stats::wake("audio-loopback");
+
+        if last_device_check.elapsed() > Duration::from_millis(1500) {
+            last_device_check = Instant::now();
+            peak = quiet_peak(shared);
+            let (viz, only) = (shared.wants_audio(), shared.player_only());
+            if !viz {
+                break Ok(()); // desligaram o visualizador (ou fecharam o card): solta o dispositivo
+            }
+            // Ligaram "Só o som do player", ou o player mudou: escolhe de novo.
+            if only && player.is_none_or(|p| media_app(shared) != p) {
                 break Ok(());
             }
-            match &event {
-                _ if quiet.resting() => std::thread::park_timeout(rest),
-                Some(h) => {
-                    let _ = windows::Win32::System::Threading::WaitForSingleObject(**h, EVENT_WAIT_MS);
-                }
-                None => std::thread::sleep(Duration::from_millis(10)),
-            }
-            crate::stats::wake("audio-loopback");
-
-            if last_device_check.elapsed() > Duration::from_millis(1500) {
-                last_device_check = Instant::now();
-                peak = quiet_peak(shared);
-                let (viz, only) = (shared.wants_audio(), shared.player_only());
-                if !viz {
-                    break Ok(()); // desligaram o visualizador (ou fecharam o card): solta o dispositivo
-                }
-                // Ligaram "Só o som do player", ou o player mudou: escolhe de novo.
-                if only && player.is_none_or(|p| media_app(shared) != p) {
+            // SAFETY: o mesmo `enumerator` desta thread; a saída devolvida é contada e cai na closure.
+            match unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }.and_then(|d| device_id(&d)) {
+                Ok(now) if now != id => {
+                    log::info("dispositivo de saída padrão mudou");
                     break Ok(());
                 }
-                match enumerator.GetDefaultAudioEndpoint(eRender, eConsole).and_then(|d| device_id(&d)) {
-                    Ok(now) if now != id => {
-                        log::info("dispositivo de saída padrão mudou");
-                        break Ok(());
-                    }
-                    Err(e) => break Err(e),
-                    _ => {}
-                }
-            }
-
-            match drain(&capture, shared, channels, block_align, kind, peak) {
-                Ok(h) => quiet.heard(h),
                 Err(e) => break Err(e),
+                _ => {}
             }
-        };
-        let _ = client.Stop();
-        result
-    }
+        }
+
+        // SAFETY: `block_align` é o `nBlockAlign` do formato com que o `Initialize` aceitou este
+        // cliente (os dois `Initialize` usam o mesmo `fmt_ptr`).
+        match unsafe { drain(&capture, shared, channels, block_align, kind, peak) } {
+            Ok(h) => quiet.heard(h),
+            Err(e) => break Err(e),
+        }
+    };
+    // SAFETY: o `client` começou acima e só cai no fim da função, antes do `event`.
+    let _ = unsafe { client.Stop() };
+    result
 }
 
 /// Passa o que chegou para o anel e diz o que foi.
+///
+/// # Safety
+/// `capture` tem de ser de um cliente inicializado com um formato de `block_align` bytes por
+/// quadro: é com ele que o tamanho de cada pacote é calculado.
 unsafe fn drain(
     capture: &IAudioCaptureClient,
     shared: &Shared,
@@ -484,45 +545,50 @@ unsafe fn drain(
     quiet_peak: f32,
 ) -> Result<Heard> {
     let mut heard = Heard::Nothing;
-    unsafe {
-        loop {
-            let packet = capture.GetNextPacketSize()?;
-            if packet == 0 {
-                return Ok(heard);
-            }
-            let mut data: *mut u8 = std::ptr::null_mut();
-            let mut frames: u32 = 0;
-            let mut flags: u32 = 0;
-            capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
-            let frames_n = frames as usize;
-            let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || data.is_null();
-            if heard == Heard::Nothing {
-                heard = Heard::Silence;
-            }
-            {
-                let mut ring = shared.audio.lock().unwrap();
-                if silent {
-                    for _ in 0..frames_n {
-                        ring.push(0.0);
+    loop {
+        // SAFETY: a interface é emprestada e não é `Send`: é a thread que a criou.
+        let packet = unsafe { capture.GetNextPacketSize()? };
+        if packet == 0 {
+            return Ok(heard);
+        }
+        let mut data: *mut u8 = std::ptr::null_mut();
+        let mut frames: u32 = 0;
+        let mut flags: u32 = 0;
+        // SAFETY: as três saídas são locais, e as duas opcionais vão nulas. Cada `GetBuffer` tem o
+        // `ReleaseBuffer` dele no fim da volta, na mesma thread.
+        unsafe { capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)? };
+        let frames_n = frames as usize;
+        let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || data.is_null();
+        if heard == Heard::Nothing {
+            heard = Heard::Silence;
+        }
+        {
+            let mut ring = shared.audio.lock().unwrap();
+            if silent {
+                for _ in 0..frames_n {
+                    ring.push(0.0);
+                }
+            } else {
+                // SAFETY: `data` não é nulo (seria `silent`), e o pacote tem `frames` quadros de
+                // `block_align` bytes (o contrato), que o Windows deixa parados até o
+                // `ReleaseBuffer`, depois do fim de `bytes`.
+                let bytes = unsafe { std::slice::from_raw_parts(data, frames_n * block_align) };
+                for f in 0..frames_n {
+                    let frame = &bytes[f * block_align..(f + 1) * block_align];
+                    let mut acc = 0.0f32;
+                    for c in 0..channels {
+                        acc += read_sample(frame, c, kind);
                     }
-                } else {
-                    let bytes = std::slice::from_raw_parts(data, frames_n * block_align);
-                    for f in 0..frames_n {
-                        let frame = &bytes[f * block_align..(f + 1) * block_align];
-                        let mut acc = 0.0f32;
-                        for c in 0..channels {
-                            acc += read_sample(frame, c, kind);
-                        }
-                        let v = acc / channels as f32;
-                        if v.abs() > quiet_peak {
-                            heard = Heard::Sound;
-                        }
-                        ring.push(v);
+                    let v = acc / channels as f32;
+                    if v.abs() > quiet_peak {
+                        heard = Heard::Sound;
                     }
+                    ring.push(v);
                 }
             }
-            capture.ReleaseBuffer(frames)?;
         }
+        // SAFETY: devolve inteiro o pacote do `GetBuffer` acima, e `bytes` já não existe.
+        unsafe { capture.ReleaseBuffer(frames)? };
     }
 }
 
@@ -568,6 +634,8 @@ pub(crate) mod process {
 
     pub(crate) fn processes() -> Vec<Proc> {
         let mut out = Vec::new();
+        // SAFETY: `e` é local e tem o `dwSize` que o `Process32FirstW` e o `Process32NextW` exigem;
+        // o `snap` fecha uma vez, no fim, sem saída antecipada depois de criado.
         unsafe {
             let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
             let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
@@ -586,6 +654,8 @@ pub(crate) mod process {
 
     /// AUMID de um processo de app da Store (vazio nos programas comuns).
     pub(crate) fn package_aumid(pid: u32) -> Option<String> {
+        // SAFETY: `len` é o tamanho do `buf` em letras, e a API não escreve além dele; com
+        // sucesso devolve quantas escreveu. O `h` fecha uma vez, logo depois da consulta.
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
             let mut buf = [0u16; 256];
@@ -697,6 +767,9 @@ mod tests {
     fn piso_do_sistema() {
         use super::*;
         let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+        // SAFETY: MTA pelo `_com`, que cai por último. O `f` só é solto depois do `Initialize`, e
+        // cada pacote lido existe (`GetNextPacketSize` > 0) e tem `fr` quadros de `ba` bytes
+        // (o `nBlockAlign` de `f`) até o `ReleaseBuffer`.
         unsafe {
             let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
             let c: IAudioClient = en.GetDefaultAudioEndpoint(eRender, eConsole).unwrap().Activate(CLSCTX_ALL, None).unwrap();
@@ -754,6 +827,8 @@ mod tests {
         windows_core::link!("kernel32.dll" "system" fn QueryPerformanceCounter(v: *mut i64) -> i32);
         windows_core::link!("kernel32.dll" "system" fn QueryPerformanceFrequency(v: *mut i64) -> i32);
         let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+        // SAFETY: nas duas chamadas abaixo o `fmt` vale até a closure voltar. O conteúdo dos
+        // pacotes nem é lido, e todas as saídas (inclusive as dos relógios) são locais.
         let run = |name: &str, client: &IAudioClient, flags: u32, dur: i64, fmt: *const WAVEFORMATEX, rate: u32| unsafe {
             if let Err(e) = client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, dur, 0, fmt, None) {
                 println!("{name} pedido {} ms: Initialize {e}", dur / 10_000);
@@ -804,6 +879,8 @@ mod tests {
             println!("    idade do 1º e do último pacote em cada leitura (ms), pacotes: {:?}", old.iter().skip(5).take(4).map(|(a, b, n)| (a.round(), b.round(), n)).collect::<Vec<_>>());
             let _ = client.Stop();
         };
+        // SAFETY: MTA pelo `_com`. O `f` (um `WAVEFORMATEX`, `packed(1)`) é lido e entregue ao
+        // `run` antes do `CoTaskMemFree`, e o `fmt` do processo é local.
         unsafe {
             let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
             let dev = en.GetDefaultAudioEndpoint(eRender, eConsole).unwrap();
@@ -875,6 +952,8 @@ mod tests {
     #[ignore]
     fn player_capture() {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
+        // SAFETY: primeira chamada COM desta thread de teste; sem `CoUninitialize`, vale até ela
+        // acabar, depois de todos os objetos abaixo.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
@@ -884,25 +963,28 @@ mod tests {
         let pid = process::root_of(&app);
         println!("player: {app} → pid {pid:?} ({:?})", t.elapsed());
         let st = start_process_capture(pid.unwrap()).unwrap();
-        unsafe {
-            st.client.Start().unwrap();
-            let (mut frames, mut peak) = (0usize, 0f32);
-            let t0 = Instant::now();
-            while t0.elapsed() < Duration::from_secs(2) {
-                std::thread::sleep(Duration::from_millis(20));
-                while st.capture.GetNextPacketSize().unwrap() > 0 {
-                    let (mut data, mut n, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
-                    st.capture.GetBuffer(&mut data, &mut n, &mut flags, None, None).unwrap();
-                    let s = std::slice::from_raw_parts(data as *const f32, n as usize * 2);
-                    if flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) == 0 {
-                        peak = s.iter().fold(peak, |p, v| p.max(v.abs()));
-                    }
-                    frames += n as usize;
-                    st.capture.ReleaseBuffer(n).unwrap();
+        // SAFETY: o `start_process_capture` já inicializou o cliente, nesta mesma thread.
+        unsafe { st.client.Start().unwrap() };
+        let (mut frames, mut peak) = (0usize, 0f32);
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(20));
+            // SAFETY: o cliente de captura vive na `st` até o fim do teste.
+            while unsafe { st.capture.GetNextPacketSize() }.unwrap() > 0 {
+                let (mut data, mut n, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
+                // SAFETY: as saídas são locais, e o pacote volta no `ReleaseBuffer` desta volta.
+                unsafe { st.capture.GetBuffer(&mut data, &mut n, &mut flags, None, None).unwrap() };
+                let s = unsafe { std::slice::from_raw_parts(data as *const f32, n as usize * 2) };
+                if flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) == 0 {
+                    peak = s.iter().fold(peak, |p, v| p.max(v.abs()));
                 }
+                frames += n as usize;
+                // SAFETY: devolve o pacote acima, e o `s` já não é usado.
+                unsafe { st.capture.ReleaseBuffer(n).unwrap() };
             }
-            let _ = st.client.Stop();
-            println!("quadros: {frames} (~{:.1} s), pico: {peak:.3}", frames as f32 / PROCESS_RATE as f32);
         }
+        // SAFETY: o mesmo cliente que começou acima, ainda na `st`.
+        let _ = unsafe { st.client.Stop() };
+        println!("quadros: {frames} (~{:.1} s), pico: {peak:.3}", frames as f32 / PROCESS_RATE as f32);
     }
 }

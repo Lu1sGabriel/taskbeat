@@ -143,6 +143,8 @@ pub fn spawn(shared: Arc<Shared>) {
                 if changed {
                     let hwnd = shared.tray_hwnd.load(Ordering::Relaxed);
                     if hwnd != 0 {
+                        // SAFETY: a janela da bandeja é de outra thread e pode já ter fechado:
+                        // aí o post dá erro. A mensagem não leva ponteiro nenhum.
                         unsafe {
                             let _ = PostMessageW(Some(HWND(hwnd as _)), WM_APP_MEDIA, WPARAM(0), LPARAM(0));
                         }
@@ -793,6 +795,8 @@ mod tests {
     #[test]
     #[ignore]
     fn capa_da_sessao_agora() {
+        // SAFETY: primeira chamada COM desta thread de teste; fica em MTA até ela acabar, depois
+        // de o `current_cover` soltar as sessões dele.
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, super::COINIT_MULTITHREADED);
         }

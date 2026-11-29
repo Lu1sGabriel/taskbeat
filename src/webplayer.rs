@@ -56,6 +56,8 @@ pub fn spawn(shared: Arc<Shared>) {
     let _ = std::thread::Builder::new().name("web-player".into()).spawn(move || {
         let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
         crate::system::background_thread();
+        // SAFETY: a thread acabou de entrar em MTA; o `_com`, declarado antes, cai depois da `uia`
+        // e de tudo o que sair dela. Sem COM viria um erro.
         let Ok(uia) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }) else {
             log::warn("UI Automation indisponível: aleatório/repetir de navegador desligados");
             return;
@@ -311,7 +313,13 @@ impl Worker {
     /// Botões do player da sessão `aumid` (guardados enquanto a janela e os
     /// elementos continuam valendo).
     fn find(&mut self, aumid: &str, title: &str) -> Option<&Found> {
-        let alive = |f: &Found| unsafe { IsWindow(Some(f.hwnd)).as_bool() } && f.repeat.as_ref().or(f.shuffle.as_ref()).is_some_and(|e| unsafe { e.CurrentName() }.is_ok());
+        let alive = |f: &Found| {
+            // SAFETY: o `IsWindow` aceita qualquer valor; para uma janela que fechou, diz que não.
+            let open = unsafe { IsWindow(Some(f.hwnd)).as_bool() };
+            // SAFETY: o elemento é uma referência contada do `Found`, usada só na thread da
+            // `Worker`; se a página sumiu, vem um erro.
+            open && f.repeat.as_ref().or(f.shuffle.as_ref()).is_some_and(|e| unsafe { e.CurrentName() }.is_ok())
+        };
         // Numa aba (a sessão é o navegador), a página guardada só vale
         // enquanto a barra do player dela ainda mostra a música da sessão:
         // outra aba pode ter começado a tocar.
@@ -353,6 +361,7 @@ impl Worker {
 
     /// Botões e título da barra do player na página da janela `hwnd`.
     fn scan(&self, aumid: &str, hwnd: HWND) -> Option<Found> {
+        // SAFETY: a `uia` é desta thread; um `hwnd` de janela que já fechou dá erro.
         let root = unsafe { self.uia.ElementFromHandle(hwnd) }.ok()?;
         let (mut shuffle, mut repeat) = (None, None);
         // O navegador monta a árvore da página só depois do primeiro pedido.
@@ -367,6 +376,8 @@ impl Worker {
         if shuffle.is_none() && repeat.is_none() {
             return None;
         }
+        // SAFETY: o `VARIANT` vive até a chamada que o recebe voltar, e a condição `c`, até o fim
+        // do `FindFirst`; a `root` é uma referência contada desta função.
         let title = unsafe {
             self.uia
                 .CreatePropertyCondition(UIA_ClassNamePropertyId, &VARIANT::from(TITLE_CLASS))
@@ -378,6 +389,8 @@ impl Worker {
 
     /// O botão dentro do elemento com a classe `class`.
     fn button(&self, root: &IUIAutomationElement, class: &str) -> Option<IUIAutomationElement> {
+        // SAFETY: todas as interfaces são referências contadas desta thread, e o
+        // `GetCurrentPatternAs` pede o IID do próprio tipo; um elemento que sumiu dá erro.
         unsafe {
             let cond = self.uia.CreatePropertyCondition(UIA_ClassNamePropertyId, &VARIANT::from(class)).ok()?;
             let group = root.FindFirst(TreeScope_Descendants, &cond).ok()?;
@@ -397,6 +410,7 @@ impl Worker {
 /// coberta), recortado numa imagem do tamanho do botão. `None`: minimizada
 /// ou sem retrato.
 fn shuffle_lit(hwnd: HWND, button: &IUIAutomationElement, print: bool) -> Option<bool> {
+    // SAFETY: o `button` é um clone contado do `Found`, na thread dele; o retângulo vem por valor.
     let r = unsafe { button.CurrentBoundingRectangle() }.ok()?;
     let px = grab(hwnd, r, print)?;
     Some(bright_count(&px, r.right - r.left, r.bottom - r.top) >= 8)
@@ -439,24 +453,30 @@ fn grab(hwnd: HWND, r: windows::Win32::Foundation::RECT, print: bool) -> Option<
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, IsIconic, WindowFromPoint};
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    // SAFETY: a janela é do navegador e pode fechar a qualquer hora; aí o `IsIconic` diz que não.
+    if unsafe { IsIconic(hwnd) }.as_bool() || w <= 0 || h <= 0 || w > 400 || h > 400 {
+        return None;
+    }
+    let center = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+    // À vista: na tela, a janela de cima nesses pontos é a do player e
+    // nenhuma janela visível acima dela cruza o botão (o `WindowFromPoint`
+    // não vê as que deixam o clique passar, como o "A seguir" e o aviso de
+    // teclas do próprio Taskbeat, ou overlays do Discord, Steam e NVIDIA:
+    // a tela teria os pixels delas).
+    let on_screen = [center, POINT { x: r.left + 2, y: r.top + 2 }, POINT { x: r.right - 3, y: r.bottom - 3 }]
+        .iter()
+        // SAFETY: um ponto sem janela dá nulo, e o `GetAncestor` de um nulo dá nulo, que não é
+        // igual ao `hwnd`.
+        .all(|p| unsafe { GetAncestor(WindowFromPoint(*p), GA_ROOT) } == hwnd)
+        && !covered_above(hwnd, r);
+    if !on_screen {
+        return if print { button_pixels_full(hwnd, r) } else { None };
+    }
+    // SAFETY: os DCs e o bitmap nascem e são soltos aqui, nos dois caminhos (o bitmap já fora do
+    // DC); um DC nulo só faz as chamadas falharem. O DIB tem `w`×`h` pixels de 32 bits (1 a 400
+    // por lado, conferido acima), e a cópia vem depois do `GdiFlush` e antes do `DeleteObject`.
     unsafe {
-        let (w, h) = (r.right - r.left, r.bottom - r.top);
-        if IsIconic(hwnd).as_bool() || w <= 0 || h <= 0 || w > 400 || h > 400 {
-            return None;
-        }
-        let center = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
-        // À vista: na tela, a janela de cima nesses pontos é a do player e
-        // nenhuma janela visível acima dela cruza o botão (o `WindowFromPoint`
-        // não vê as que deixam o clique passar, como o "A seguir" e o aviso de
-        // teclas do próprio Taskbeat, ou overlays do Discord, Steam e NVIDIA:
-        // a tela teria os pixels delas).
-        let on_screen = [center, POINT { x: r.left + 2, y: r.top + 2 }, POINT { x: r.right - 3, y: r.bottom - 3 }]
-            .iter()
-            .all(|p| GetAncestor(WindowFromPoint(*p), GA_ROOT) == hwnd)
-            && !covered_above(hwnd, r);
-        if !on_screen {
-            return if print { button_pixels_full(hwnd, r) } else { None };
-        }
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
         let bmi = BITMAPINFO {
@@ -488,6 +508,9 @@ fn covered_above(hwnd: HWND, r: windows::Win32::Foundation::RECT) -> bool {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
     use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDPREV, GetWindow, GetWindowRect, IsIconic, IsWindowVisible};
+    // SAFETY: as janelas são de outros programas e podem fechar no meio: com um `HWND` morto,
+    // todas estas chamadas dão erro ou falso. Os dois `DwmGetWindowAttribute` escrevem em locais,
+    // com o tamanho de cada um (4 do `u32`, e o do `RECT`).
     unsafe {
         let mut cur = hwnd;
         for _ in 0..1000 {
@@ -526,40 +549,48 @@ fn button_pixels_full(hwnd: HWND, r: windows::Win32::Foundation::RECT) -> Option
     use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
     use crate::win::guard::{Dc, Select, WindowDc};
-    unsafe {
-        let mut wr = RECT::default();
-        GetWindowRect(hwnd, &mut wr).ok()?;
-        let (ww, wh) = (wr.right - wr.left, wr.bottom - wr.top);
-        if ww <= 0 || wh <= 0 {
-            return None;
-        }
-        // Ordem: WindowDc, Dc, bitmap, Select (o Select cai primeiro).
-        let screen = WindowDc::get_dc(None)?;
-        let dc = Dc::compatible(Some(screen.get()))?;
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: ww, biHeight: -wh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
-            ..Default::default()
-        };
-        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-        let bmp = windows::core::Owned::new(CreateDIBSection(Some(dc.get()), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?);
-        if bits.is_null() {
-            return None;
-        }
-        let _sel = Select::new(dc.get(), (*bmp).into());
-        let ok = PrintWindow(hwnd, dc.get(), PRINT_WINDOW_FLAGS(2)).as_bool();
-        // Os bits só valem depois que o GDI termina a fila desta thread.
-        let _ = GdiFlush();
-        let all = std::slice::from_raw_parts(bits as *const u32, (ww * wh) as usize);
-        let (w, h) = (r.right - r.left, r.bottom - r.top);
-        let mut out = Vec::with_capacity((w * h) as usize);
-        for y in 0..h {
-            for x in 0..w {
-                let (sx, sy) = (r.left - wr.left + x, r.top - wr.top + y);
-                out.push(if sx >= 0 && sy >= 0 && sx < ww && sy < wh { all[(sy * ww + sx) as usize] } else { 0 });
-            }
-        }
-        ok.then_some(out)
+    let mut wr = RECT::default();
+    // SAFETY: `wr` é local; para uma janela que fechou, vem um erro.
+    unsafe { GetWindowRect(hwnd, &mut wr) }.ok()?;
+    let (ww, wh) = (wr.right - wr.left, wr.bottom - wr.top);
+    if ww <= 0 || wh <= 0 {
+        return None;
     }
+    // Ordem: WindowDc, Dc, bitmap, Select (o Select cai primeiro).
+    let screen = WindowDc::get_dc(None)?;
+    let dc = Dc::compatible(Some(screen.get()))?;
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: ww, biHeight: -wh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
+        ..Default::default()
+    };
+    let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: a `dc` vive além do bitmap, `bmi` e `bits` são locais, e o bitmap recém-criado só
+    // tem o `Owned` como dono.
+    let bmp = unsafe { windows::core::Owned::new(CreateDIBSection(Some(dc.get()), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?) };
+    if bits.is_null() {
+        return None;
+    }
+    // SAFETY: a `dc` e o `bmp` foram declarados antes do `_sel`, então caem depois dele.
+    let _sel = unsafe { Select::new(dc.get(), (*bmp).into()) };
+    // SAFETY: a `dc` é nossa e vive até o fim; a janela pode ser de outro programa, e se fechou a
+    // chamada só falha.
+    let ok = unsafe { PrintWindow(hwnd, dc.get(), PRINT_WINDOW_FLAGS(2)) }.as_bool();
+    // Os bits só valem depois que o GDI termina a fila desta thread.
+    // SAFETY: não recebe nada: vale para a thread que chama, a que criou a `dc`.
+    let _ = unsafe { GdiFlush() };
+    // SAFETY: `bits` não é nulo e o DIB tem `ww`×`wh` pixels de 32 bits (um produto que estoura o
+    // `i32` faz o `CreateDIBSection` falhar, medido). Vale até o `bmp` cair, e ninguém desenha na
+    // `dc` depois do `GdiFlush`.
+    let all = unsafe { std::slice::from_raw_parts(bits as *const u32, (ww * wh) as usize) };
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let mut out = Vec::with_capacity((w * h) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (sx, sy) = (r.left - wr.left + x, r.top - wr.top + y);
+            out.push(if sx >= 0 && sy >= 0 && sx < ww && sy < wh { all[(sy * ww + sx) as usize] } else { 0 });
+        }
+    }
+    ok.then_some(out)
 }
 
 /// A música da barra do player é a da sessão: iguais, sem diferenciar
@@ -598,12 +629,16 @@ fn is_ytm_app(aumid: &str) -> bool {
 }
 
 fn name(e: &IUIAutomationElement) -> String {
+    // SAFETY: o elemento é emprestado e não é `Send`: é a thread que o achou. O `BSTR` devolvido
+    // é nosso e se solta ao cair.
     unsafe { e.CurrentName() }.map(|b| b.to_string()).unwrap_or_default()
 }
 
 /// Aperta o botão. O Chromium às vezes passa o primeiro plano para uma janela
 /// escondida dele ao executar a ação: se isso acontecer, devolve para quem estava.
 fn invoke(e: &IUIAutomationElement, player: HWND) -> bool {
+    // SAFETY: o `e` é da thread que o achou, e o padrão sai com o IID do tipo pedido. As janelas
+    // são de outros e podem fechar: aí as chamadas falham e os pids locais ficam em 0.
     unsafe {
         let before = GetForegroundWindow();
         let ok = e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).and_then(|p| p.Invoke()).is_ok();
@@ -714,6 +749,7 @@ mod tests {
     #[ignore]
     fn web_probe_here() {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
+        // SAFETY: primeira chamada COM desta thread de teste, que fica em MTA até acabar.
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         }
@@ -721,6 +757,7 @@ mod tests {
         let s = m.GetCurrentSession().unwrap();
         let aumid = s.SourceAppUserModelId().unwrap().to_string();
         let title = s.TryGetMediaPropertiesAsync().and_then(|op| op.join()).and_then(|p| p.Title()).map(|t| t.to_string()).unwrap_or_default();
+        // SAFETY: o COM foi iniciado acima nesta thread e não é desfeito antes de a `uia` cair.
         let uia = unsafe { windows::Win32::System::Com::CoCreateInstance::<_, super::IUIAutomation>(&super::CUIAutomation8, None, super::CLSCTX_INPROC_SERVER) }.unwrap();
         let mut w = super::Worker { uia, found: None, miss: None, assumed: None, shuffle_on: None, shuffle_read: None, shuffle_assumed: None };
         for _ in 0..3 {
@@ -742,6 +779,8 @@ mod covered {
         use windows::Win32::Foundation::RECT;
         use windows::Win32::UI::WindowsAndMessaging::*;
         use windows::core::w;
+        // SAFETY: as duas janelas são da classe STATIC do sistema, criadas e destruídas nesta
+        // thread; os textos são constantes com NUL, e o `unwrap` barra uma criação que falhou.
         unsafe {
             let make = |ex: WINDOW_EX_STYLE, x: i32, y: i32, wd: i32, ht: i32| {
                 let h = CreateWindowExW(ex | WS_EX_TOOLWINDOW, w!("STATIC"), w!("teste"), WS_POPUP | WS_VISIBLE, x, y, wd, ht, None, None, None, None).unwrap();
@@ -776,21 +815,21 @@ mod crop {
         use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowRect};
         // Janela Chromium à vista (TASKBEAT_CROP_TITLE, padrão "Claude").
         let title = std::env::var("TASKBEAT_CROP_TITLE").unwrap_or_else(|_| "Claude".into());
-        unsafe {
-            let hwnd = FindWindowW(windows::core::w!("Chrome_WidgetWin_1"), &windows::core::HSTRING::from(title.as_str())).unwrap();
-            let mut wr = RECT::default();
-            GetWindowRect(hwnd, &mut wr).unwrap();
-            let (cx, cy) = ((wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2);
-            let r = RECT { left: cx - 20, top: cy - 20, right: cx + 20, bottom: cy + 20 };
-            let full = super::button_pixels_full(hwnd, r).unwrap();
-            let t = std::time::Instant::now();
-            let px = super::grab(hwnd, r, false).expect("à vista");
-            let diff = px.iter().zip(&full).filter(|(a, b)| (**a & 0xffffff) != (**b & 0xffffff)).count();
-            println!("da tela: {:?}, pixels diferentes do retrato inteiro: {diff} de {}", t.elapsed(), px.len());
-            let t = std::time::Instant::now();
-            let _ = super::button_pixels_full(hwnd, r);
-            println!("retrato da janela inteira: {:?} ({}x{})", t.elapsed(), wr.right - wr.left, wr.bottom - wr.top);
-        }
+        // SAFETY: a classe é uma constante com NUL, e o título, um `HSTRING` vivo até a volta.
+        let hwnd = unsafe { FindWindowW(windows::core::w!("Chrome_WidgetWin_1"), &windows::core::HSTRING::from(title.as_str())) }.unwrap();
+        let mut wr = RECT::default();
+        // SAFETY: `wr` é local; se a janela fechou desde a busca, o `unwrap` para o teste.
+        unsafe { GetWindowRect(hwnd, &mut wr) }.unwrap();
+        let (cx, cy) = ((wr.left + wr.right) / 2, (wr.top + wr.bottom) / 2);
+        let r = RECT { left: cx - 20, top: cy - 20, right: cx + 20, bottom: cy + 20 };
+        let full = super::button_pixels_full(hwnd, r).unwrap();
+        let t = std::time::Instant::now();
+        let px = super::grab(hwnd, r, false).expect("à vista");
+        let diff = px.iter().zip(&full).filter(|(a, b)| (**a & 0xffffff) != (**b & 0xffffff)).count();
+        println!("da tela: {:?}, pixels diferentes do retrato inteiro: {diff} de {}", t.elapsed(), px.len());
+        let t = std::time::Instant::now();
+        let _ = super::button_pixels_full(hwnd, r);
+        println!("retrato da janela inteira: {:?} ({}x{})", t.elapsed(), wr.right - wr.left, wr.bottom - wr.top);
     }
 }
 
@@ -804,6 +843,8 @@ mod probe {
         use windows::Win32::System::Com::*;
         use windows::Win32::System::Variant::VARIANT;
         use windows::Win32::UI::Accessibility::*;
+        // SAFETY: a thread do teste fica em MTA até acabar, e todas as interfaces são contadas e
+        // só dela; cada padrão é pedido com o IID do tipo, e os textos e `VARIANT`s são nossos.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let uia: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).unwrap();

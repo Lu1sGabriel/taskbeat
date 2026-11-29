@@ -103,6 +103,8 @@ pub fn extension_folder() -> Option<std::path::PathBuf> {
 pub fn open_install_page() {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    // SAFETY: os textos são estáticos ou `HSTRING` temporários, com NUL e vivos até a chamada
+    // voltar; sem janela dona, e os parâmetros nulos são opcionais.
     unsafe {
         if STORE_URL.is_empty()
             && let Some(dir) = extension_folder()
@@ -384,11 +386,17 @@ struct Pipe {
     write: Mutex<Option<Owned<HANDLE>>>,
 }
 
+// SAFETY: os handles (o do pipe e os dos eventos) valem em qualquer thread do processo, e só o
+// `Pipe` os fecha.
 unsafe impl Send for Pipe {}
+// SAFETY: o `h` não muda depois do `new`, e num handle sobreposto uma leitura e uma escrita podem
+// correr juntas; duas da mesma direção, que dividiriam o evento, esperam o `Mutex` dela.
 unsafe impl Sync for Pipe {}
 
 impl Drop for Pipe {
     fn drop(&mut self) {
+        // SAFETY: o `h` veio do `CreateNamedPipeW` ou do `CreateFileW` só para este `Pipe`. Toda
+        // operação o empresta até terminar (`io`, `accept`): aqui nenhuma está pendente.
         unsafe {
             let _ = CloseHandle(self.h);
         }
@@ -407,26 +415,33 @@ impl Pipe {
     /// Uma leitura ou escrita, esperando ela terminar. `ev` é o evento da
     /// direção, com o `Mutex` dela travado por quem chama.
     fn io(&self, ev: &mut Option<Owned<HANDLE>>, read: Option<&mut [u8]>, write: Option<&[u8]>) -> io::Result<usize> {
-        unsafe {
-            let ev = match ev {
-                Some(e) => **e,
-                None => **ev.insert(Owned::new(CreateEventW(None, true, false, PCWSTR::null()).map_err(win_err)?)),
-            };
-            let mut ov = OVERLAPPED { hEvent: ev, ..Default::default() };
-            let r = match (read, write) {
+        let ev = match ev {
+            Some(e) => **e,
+            // SAFETY: evento sem nome, recém-criado: o `Owned`, que fica no `Pipe`, é o único dono.
+            None => **ev.insert(unsafe { Owned::new(CreateEventW(None, true, false, PCWSTR::null()).map_err(win_err)?) }),
+        };
+        let mut ov = OVERLAPPED { hEvent: ev, ..Default::default() };
+        // SAFETY: a operação pode seguir depois da chamada, escrevendo em `ov` e em `b`. Os dois
+        // valem até o fim desta função, e ela só volta se a operação nem começou (erro) ou depois
+        // do `GetOverlappedResult` que a espera acabar, sem prazo: ninguém desiste no meio.
+        let r = unsafe {
+            match (read, write) {
                 (Some(b), _) => ReadFile(self.h, Some(b), None, Some(&mut ov)),
                 (_, Some(b)) => WriteFile(self.h, Some(b), None, Some(&mut ov)),
                 _ => Ok(()),
-            };
-            let out = match r {
-                Err(e) if e.code() != ERROR_IO_PENDING.to_hresult() => Err(e),
-                _ => {
-                    let mut n = 0u32;
-                    GetOverlappedResult(self.h, &ov, &mut n, true).map(|()| n as usize)
-                }
-            };
-            out.map_err(win_err)
-        }
+            }
+        };
+        let out = match r {
+            Err(e) if e.code() != ERROR_IO_PENDING.to_hresult() => Err(e),
+            _ => {
+                let mut n = 0u32;
+                // SAFETY: o mesmo handle e o mesmo `ov`. O evento vive no `Pipe` e só o kernel o
+                // sinaliza, no fim desta operação (o `Mutex` da direção barra outra): ao voltar,
+                // o `ov` e o buffer estão livres.
+                unsafe { GetOverlappedResult(self.h, &ov, &mut n, true) }.map(|()| n as usize)
+            }
+        };
+        out.map_err(win_err)
     }
 }
 
@@ -466,26 +481,33 @@ impl Write for &Pipe {
 
 /// Usuário (SID em texto) e sessão do Windows deste processo.
 fn user_and_session() -> Option<(String, u32)> {
-    unsafe {
-        let mut token = HANDLE::default();
-        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
-        // `u64`: o `TOKEN_USER` tem um ponteiro, e um `Vec<u8>` não garante o
-        // alinhamento dele.
-        let mut buf = vec![0u64; 32];
-        let mut len = 0u32;
-        let user = GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr() as _), size_of_val(&buf[..]) as u32, &mut len).ok().and_then(|()| {
+    let mut token = HANDLE::default();
+    // SAFETY: o handle do processo é um pseudo-handle, que não se fecha; `token` é local, e o
+    // handle que ele recebe fecha abaixo.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.ok()?;
+    // `u64`: o `TOKEN_USER` tem um ponteiro, e um `Vec<u8>` não garante o
+    // alinhamento dele.
+    let mut buf = vec![0u64; 32];
+    let mut len = 0u32;
+    // SAFETY: vai o tamanho exato do `buf`; com sucesso ele começa por um `TOKEN_USER` (alinhado
+    // pelo `u64`), e o SID aponta para dentro do próprio `buf`, que não muda até o fim da
+    // closure. O texto do SID é do `LocalAlloc` e nosso: copiado e solto uma vez.
+    let user = unsafe {
+        GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr() as _), size_of_val(&buf[..]) as u32, &mut len).ok().and_then(|()| {
             let tu = &*(buf.as_ptr() as *const TOKEN_USER);
             let mut s = PWSTR::null();
             ConvertSidToStringSidW(tu.User.Sid, &mut s).ok()?;
             let out = s.to_string().ok();
             let _ = LocalFree(Some(HLOCAL(s.0 as _)));
             out
-        });
-        let mut session = 0u32;
-        let ok = GetTokenInformation(token, TokenSessionId, Some(&mut session as *mut u32 as _), 4, &mut len).is_ok();
-        let _ = CloseHandle(token);
-        Some((user?, if ok { session } else { 0 }))
-    }
+        })
+    };
+    let mut session = 0u32;
+    // SAFETY: o `TokenSessionId` é um `u32`: os 4 bytes informados são os de `session`.
+    let ok = unsafe { GetTokenInformation(token, TokenSessionId, Some(&mut session as *mut u32 as _), 4, &mut len) }.is_ok();
+    // SAFETY: o token aberto acima, fechado uma vez; o `?` do `user` só vem depois.
+    let _ = unsafe { CloseHandle(token) };
+    Some((user?, if ok { session } else { 0 }))
 }
 
 /// Pipe desta sessão do Windows (o nome de pipe vale para a máquina toda).
@@ -515,16 +537,23 @@ fn serve(shared: &Arc<Shared>) -> io::Result<()> {
     let name = HSTRING::from(pipe_name(session));
     // Só este usuário (e o sistema) abre o pipe.
     let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: o texto é um `HSTRING` temporário, vivo até a chamada voltar, e `sd` é local; o
+    // descritor devolvido é nosso e vai para o `_sd` logo abaixo.
     unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)")), SDDL_REVISION_1, &mut sd, None) }.map_err(win_err)?;
-    // "call the LocalFree function": vivo até o fim de `serve()`, porque o
+    // SAFETY: veio do `LocalAlloc` da chamada acima (que deu certo), e só o `_sd` o solta:
+    // "call the LocalFree function". Vivo até o fim de `serve()`, porque o
     // SECURITY_ATTRIBUTES aponta para ele em todo CreateNamedPipeW do laço.
     let _sd = unsafe { Owned::new(HLOCAL(sd.0)) };
     let sa = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: false.into() };
+    // SAFETY: se um host já criou o evento com este nome, o Windows abre o mesmo, mas o handle
+    // devolvido é só nosso, e o `Owned` o fecha no fim de `serve()`.
     let ready = unsafe { Owned::new(CreateEventW(None, true, false, &HSTRING::from(READY_EVENT)).map_err(win_err)?) };
     let mut first = true;
     let mut tries = 0;
     while shared.is_running() {
         let flags = FILE_FLAG_OVERLAPPED | PIPE_ACCESS_DUPLEX | if first { FILE_FLAG_FIRST_PIPE_INSTANCE } else { Default::default() };
+        // SAFETY: o `name` e a `sa` vivem até o fim de `serve()`, e o descritor para o qual ela
+        // aponta também (`_sd`); o handle inválido é conferido logo abaixo.
         let h = unsafe { CreateNamedPipeW(&name, flags, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES, 16 * 1024, 16 * 1024, 0, Some(&sa)) };
         if h.is_invalid() {
             let e = io::Error::last_os_error();
@@ -545,6 +574,7 @@ fn serve(shared: &Arc<Shared>) -> io::Result<()> {
         first = false;
         let pipe = Arc::new(Pipe::new(h));
         // Pronto para um navegador: acorda os hosts que estão esperando.
+        // SAFETY: o `ready` é desta função e só fecha depois do laço.
         unsafe {
             let _ = SetEvent(*ready);
         }
@@ -563,20 +593,23 @@ fn serve(shared: &Arc<Shared>) -> io::Result<()> {
 
 /// Espera um host conectar no pipe.
 fn accept(pipe: &Pipe) -> io::Result<()> {
-    unsafe {
-        let ev = Owned::new(CreateEventW(None, true, false, PCWSTR::null()).map_err(win_err)?);
-        let mut ov = OVERLAPPED { hEvent: *ev, ..Default::default() };
-        let r = match ConnectNamedPipe(pipe.h, Some(&mut ov)) {
-            Ok(()) => Ok(()),
-            Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => Ok(()),
-            Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
-                let mut n = 0u32;
-                GetOverlappedResult(pipe.h, &ov, &mut n, true)
-            }
-            Err(e) => Err(e),
-        };
-        r.map_err(win_err)
-    }
+    // SAFETY: evento sem nome que acabou de nascer; o `Owned` é o único dono e só o fecha na saída.
+    let ev = unsafe { Owned::new(CreateEventW(None, true, false, PCWSTR::null()).map_err(win_err)?) };
+    let mut ov = OVERLAPPED { hEvent: *ev, ..Default::default() };
+    // SAFETY: se a conexão fica pendente, o ramo do `ERROR_IO_PENDING` a espera terminar; nos
+    // outros não há nada em curso. O `ov`, o `ev` e o `pipe` valem até lá.
+    let r = match unsafe { ConnectNamedPipe(pipe.h, Some(&mut ov)) } {
+        Ok(()) => Ok(()),
+        Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => Ok(()),
+        Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
+            let mut n = 0u32;
+            // SAFETY: o `ov` da conexão acima; a espera não tem prazo, e o `ev` (só desta
+            // chamada) é sinalizado pelo kernel quando ela termina ou falha.
+            unsafe { GetOverlappedResult(pipe.h, &ov, &mut n, true) }
+        }
+        Err(e) => Err(e),
+    };
+    r.map_err(win_err)
 }
 
 /// Uma conexão (um navegador): lê as mensagens até ela fechar.
@@ -669,7 +702,9 @@ fn host_pipe(slot: &Mutex<Option<Arc<Pipe>>>) {
     }
     let Some((_, session)) = user_and_session() else { return };
     let name = HSTRING::from(pipe_name(session));
+    // SAFETY: o nome é um `HSTRING` temporário, vivo até a chamada voltar; sem atributos.
     let Ok(ready) = (unsafe { CreateEventW(None, true, false, &HSTRING::from(READY_EVENT)) }) else { return };
+    // SAFETY: o handle da linha acima, que ninguém mais tem; fecha quando o `host_pipe` sai.
     let ready = unsafe { Owned::new(ready) };
     loop {
         // Parado esperando: devolve ao Windows a memória que só serviu para abrir.
@@ -692,6 +727,8 @@ fn host_pipe(slot: &Mutex<Option<Arc<Pipe>>>) {
 
 /// Conecta no pipe do Taskbeat; sem ele aberto, dorme até o evento de pronto.
 fn connect_wait(name: &HSTRING, ready: HANDLE) -> HANDLE {
+    // SAFETY: o `name` é emprestado e tem NUL; sem atributos nem modelo. O handle devolvido
+    // passa a quem chama, e o `host_pipe` o põe num `Pipe`.
     let open = || unsafe {
         CreateFileW(name, (FILE_GENERIC_READ | FILE_GENERIC_WRITE).0, FILE_SHARE_NONE, None, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, None)
     };
@@ -699,20 +736,25 @@ fn connect_wait(name: &HSTRING, ready: HANDLE) -> HANDLE {
         match open() {
             Ok(h) => return h,
             // Existe, mas atendendo outro navegador: a próxima instância vem já.
+            // SAFETY: só lê o `name`, emprestado até a função voltar; sem o pipe, dá erro.
             Err(e) if e.code() == ERROR_PIPE_BUSY.to_hresult() => unsafe {
                 let _ = WaitNamedPipeW(name, 2000);
             },
-            Err(_) => unsafe {
+            Err(_) => {
                 // Fecha o evento e tenta mais uma vez antes de dormir (o
                 // Taskbeat pode ter aberto o pipe entre a tentativa e o
                 // ResetEvent); a pausa evita girar sem parar se algo der errado.
-                let _ = ResetEvent(ready);
+                // SAFETY: o `ready` é o evento que o `host_pipe` segura enquanto esta função roda;
+                // um handle inválido só daria erro.
+                let _ = unsafe { ResetEvent(ready) };
                 if let Ok(h) = open() {
                     return h;
                 }
-                WaitForSingleObject(ready, INFINITE);
+                // SAFETY: o mesmo `ready`; ninguém o fecha durante a espera, porque o dono é quem
+                // está esperando esta função.
+                unsafe { WaitForSingleObject(ready, INFINITE) };
                 std::thread::sleep(std::time::Duration::from_millis(300));
-            },
+            }
         }
     }
 }

@@ -124,6 +124,8 @@ struct Found {
 
 impl Found {
     fn find(mon: isize) -> Found {
+        // SAFETY: o DXGI não exige COM iniciado na thread; a factory é uma referência contada, que
+        // o `Found` guarda.
         let factory = unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }.ok();
         let output = factory.as_ref().and_then(|f| find_output(f, mon));
         let now = Instant::now();
@@ -140,6 +142,7 @@ impl Found {
         }
         if self.checked.elapsed() > CHECK_CURRENT {
             self.checked = Instant::now();
+            // SAFETY: a factory é deste `Found`; a chamada só consulta o estado dela.
             return self.factory.as_ref().is_some_and(|f| !unsafe { f.IsCurrent() }.as_bool());
         }
         false
@@ -148,6 +151,8 @@ impl Found {
 
 /// Saída de vídeo (DXGI) do monitor `mon`; sem correspondência, a primeira.
 fn find_output(factory: &IDXGIFactory1, mon: isize) -> Option<IDXGIOutput> {
+    // SAFETY: a `factory` é emprestada, e cada adaptador e saída é uma referência contada
+    // própria; o `GetDesc` devolve por valor, e o `Monitor` só é comparado como número.
     unsafe {
         let mut first = None;
         for i in 0.. {
@@ -176,6 +181,7 @@ fn run(inner: &Inner) {
             break;
         }
         if !inner.active.load(Ordering::Relaxed) {
+            // SAFETY: o evento é do `Inner`, e esta thread segura um `Arc` dele até sair.
             unsafe {
                 WaitForSingleObject(inner.wake.handle(), INFINITE);
             }
@@ -188,6 +194,8 @@ fn run(inner: &Inner) {
         }
         let t0 = Instant::now();
         let waited = match output.as_ref().and_then(|o| o.output.as_ref()) {
+            // SAFETY: a saída fica no `output` local, que só muda depois da espera; um monitor que
+            // sumiu dá erro.
             Some(o) => unsafe { o.WaitForVBlank().is_ok() },
             None => false,
         };
@@ -200,6 +208,7 @@ fn run(inner: &Inner) {
             o.retry_at = Instant::now() + RETRY_ERR;
         }
         if !waited {
+            // SAFETY: não recebe nada; sem composição dá erro, e a pausa abaixo segura o ritmo.
             unsafe {
                 let _ = DwmFlush();
             }
@@ -207,6 +216,8 @@ fn run(inner: &Inner) {
         // Não esperou de verdade (sem composição, monitor desligado): segura o
         // ritmo em ~60 fps em vez de girar em falso.
         if t0.elapsed() < Duration::from_millis(2) {
+            // SAFETY: o mesmo evento do `Inner`: o `Pacer` espera esta thread sair (`join`) antes
+            // de soltar o `Arc` dele.
             unsafe {
                 WaitForSingleObject(inner.wake.handle(), 15);
             }
@@ -225,6 +236,8 @@ fn run(inner: &Inner) {
             None => inner.tick.set(),
             Some((h, msg)) => {
                 if !inner.pending.swap(true, Ordering::Relaxed) {
+                    // SAFETY: o `h` viaja como número, e uma janela que já fechou dá erro; a mensagem
+                    // não leva ponteiro (os dois parâmetros são 0).
                     let ok = unsafe { PostMessageW(Some(HWND(h as *mut _)), msg, WPARAM(0), LPARAM(0)).is_ok() };
                     if !ok {
                         inner.pending.store(false, Ordering::Relaxed);

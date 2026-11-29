@@ -41,6 +41,8 @@ impl Volume {
         if self.ep.is_none() || self.version != version || elapsed_or_max(self.last_endpoint) > Duration::from_secs(30) {
             self.last_endpoint = Some(Instant::now());
             self.version = version;
+            // SAFETY: cada passo usa a interface que o anterior devolveu, viva até o fim da cadeia.
+            // O `Volume` só existe nas threads do widget e da letra, em MTA; sem COM daria erro.
             self.ep = unsafe {
                 CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
                     .and_then(|e| e.GetDefaultAudioEndpoint(eRender, eConsole))
@@ -58,6 +60,8 @@ impl Volume {
         }
         self.last_read = Some(Instant::now());
         if let Some(ep) = self.endpoint() {
+            // SAFETY: o `ep` é um clone contado do que o `endpoint` abriu, e o `Volume` não é
+            // `Send`: é a mesma thread. As duas leituras devolvem por valor.
             unsafe {
                 if let Ok(l) = ep.GetMasterVolumeLevelScalar() {
                     self.level = l;
@@ -72,6 +76,8 @@ impl Volume {
     pub fn set(&mut self, level: f32) {
         let level = level.clamp(0.0, 1.0);
         if let Some(ep) = self.endpoint() {
+            // SAFETY: o clone `ep` segura a saída até o fim do `if`, mesmo se ela sumir (vira
+            // erro); o contexto do evento pode ser nulo.
             unsafe {
                 let _ = ep.SetMasterVolumeLevelScalar(level, std::ptr::null());
                 if self.muted && level > 0.0 {
@@ -91,6 +97,8 @@ impl Volume {
 
     pub fn toggle_mute(&mut self) {
         if let Some(ep) = self.endpoint() {
+            // SAFETY: o `ep` acabou de sair do `endpoint`, nesta thread; o nulo diz só que a
+            // mudança não tem contexto.
             unsafe {
                 let _ = ep.SetMute(!self.muted, std::ptr::null());
             }

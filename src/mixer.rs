@@ -108,6 +108,8 @@ pub fn spawn(shared: Arc<Shared>) {
                         None => last_vol.push((k, v)),
                     },
                     MixCmd::Mute(k, on) => {
+                        // SAFETY: `sv` é de uma sessão guardada em `m.open`, aberta nesta
+                        // thread MTA; o contexto do evento pode ser nulo.
                         m.each_volume(&k, |sv| unsafe {
                             let _ = sv.SetMute(on, std::ptr::null());
                         });
@@ -120,6 +122,8 @@ pub fn spawn(shared: Arc<Shared>) {
                 publish = true;
             }
             for (k, v) in last_vol {
+                // SAFETY: a interface é da sessão que o `m` segura, e o `m` não sai desta
+                // thread; um volume fora da faixa ou uma sessão que acabou só dá erro.
                 m.each_volume(&k, |sv| unsafe {
                     let _ = sv.SetMasterVolume(v.clamp(0.0, 1.0), std::ptr::null());
                 });
@@ -177,7 +181,11 @@ struct DeviceWatch {
 impl DeviceWatch {
     fn register(tx: Sender<MixCmd>) -> DeviceWatch {
         let client: IMMNotificationClient = DeviceEvents(tx).into();
+        // SAFETY: a thread do mixer já está em MTA (o `_com` dela é declarado antes do
+        // `DeviceWatch` e cai depois); sem COM viria só um erro, e `en` fica `None`.
         let en = unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok();
+        // SAFETY: o `client` fica no `DeviceWatch`, que o desregistra no `Drop` antes de o
+        // soltar. Os avisos vêm de outras threads: ele só tem um `Sender`, que é `Sync`.
         let ok = en.as_ref().is_some_and(|e| unsafe { e.RegisterEndpointNotificationCallback(&client) }.is_ok());
         if !ok {
             log::warn("mixer: sem os avisos de troca da saída de áudio");
@@ -189,6 +197,8 @@ impl DeviceWatch {
 impl Drop for DeviceWatch {
     fn drop(&mut self) {
         if let Some(en) = &self.en {
+            // SAFETY: o `en` só é `Some` se o `client` foi registrado nele, e os dois campos
+            // só caem depois deste `drop`; a interface não é `Send`, então é a mesma thread.
             unsafe {
                 let _ = en.UnregisterEndpointNotificationCallback(&self.client);
             }
@@ -235,6 +245,8 @@ const POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63
 /// Torna a saída `id` a padrão nos três papéis (o que o Windows faz ao
 /// escolher a saída no menu do volume).
 fn set_default_output(id: &str) -> Result<()> {
+    // SAFETY: roda na thread do mixer (MTA). O `pc` só vem se a classe aceitar o IID da
+    // `IPolicyConfig`, cuja tabela é a declarada acima, e cai no fim do bloco.
     unsafe {
         let pc: IPolicyConfig = CoCreateInstance(&POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)?;
         let id = HSTRING::from(id);
@@ -453,6 +465,9 @@ impl Mixer {
     }
 
     fn setup(&self) -> Result<Open> {
+        // SAFETY: roda na thread do mixer (MTA), e cada interface é uma referência contada.
+        // O `notify` registrado vai para o `Dev`, que o `close` desregistra: depois do
+        // primeiro registro não há saída por erro.
         unsafe {
             let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let default_id = en.GetDefaultAudioEndpoint(eRender, eConsole).map(|d| device_id(&d)).unwrap_or_default();
@@ -471,6 +486,8 @@ impl Mixer {
 
     fn close(&mut self) {
         if let Some(o) = self.open.take() {
+            // SAFETY: os mesmos avisos que o `setup` e o `read` registraram, nos mesmos
+            // objetos, que o `o` segura até depois dos laços; um que não registrou dá erro.
             unsafe {
                 for d in &o.devs {
                     let _ = d.mgr.UnregisterSessionNotification(&d.notify);
@@ -499,6 +516,8 @@ impl Mixer {
         let mut list: Vec<(IAudioSessionControl2, ISimpleAudioVolume, bool, bool, String, String)> = Vec::new();
         // Processos (só se algum som vier do WebView2: ver `app_key`).
         let mut procs: Option<Vec<crate::audio::process::Proc>> = None;
+        // SAFETY: referências contadas pegas nesta thread MTA, e o `cast` confere o IID. O
+        // texto do `GetDisplayName` passa a ser nosso, e o `take_str` o solta uma vez.
         unsafe {
             for d in &o.devs {
                 let Ok(en) = d.mgr.GetSessionEnumerator() else { continue };
@@ -524,6 +543,8 @@ impl Mixer {
                 Some(i) => kept.push(o.sessions.swap_remove(i)),
                 None => {
                     let events: IAudioSessionEvents = SessionEvents(self.tx.clone()).into();
+                    // SAFETY: o `events` vai para a `Session` com um clone do `ctl`, e só cai
+                    // depois de desregistrado (no laço abaixo ou no `close`).
                     unsafe {
                         let _ = ctl.RegisterAudioSessionNotification(&events);
                     }
@@ -532,6 +553,8 @@ impl Mixer {
             }
         }
         for s in o.sessions.drain(..) {
+            // SAFETY: o `s` ainda segura o `ctl` e o `events` que o registro usou, e só cai
+            // no fim desta volta.
             unsafe {
                 let _ = s.ctl.UnregisterAudioSessionNotification(&s.events);
             }
@@ -544,6 +567,8 @@ impl Mixer {
         // Junta por app: volume = o maior; mudo só se todas estiverem mudas.
         let mut apps: Vec<MixApp> = Vec::new();
         for (_, vol, active, system, key, shown) in &list {
+            // SAFETY: o `vol` é uma referência contada da `list`, pega nesta chamada e nesta
+            // thread; uma sessão que acabou no meio só dá erro.
             let (v, mute) = unsafe { (vol.GetMasterVolume().unwrap_or(1.0), vol.GetMute().map(|b| b.as_bool()).unwrap_or(false)) };
             match apps.iter_mut().find(|a| a.key == *key) {
                 Some(a) => {
@@ -636,6 +661,8 @@ fn take_str(p: *mut u16) -> String {
 }
 
 fn device_id(dev: &IMMDevice) -> String {
+    // SAFETY: com sucesso o `GetId` dá um texto com NUL, do `CoTaskMemAlloc`, que é de quem
+    // chama: é copiado antes do `CoTaskMemFree`, e ninguém mais guarda o ponteiro.
     unsafe {
         dev.GetId()
             .map(|p| {
@@ -649,6 +676,8 @@ fn device_id(dev: &IMMDevice) -> String {
 
 /// Nome do dispositivo de saída ("Alto-falantes (Realtek…)").
 fn device_name(dev: &IMMDevice) -> String {
+    // SAFETY: o `dev` emprestado e o `ps` são referências contadas; a chave é uma constante,
+    // e o `PROPVARIANT` lido é uma cópia nossa, que se libera ao cair.
     unsafe { dev.OpenPropertyStore(STGM_READ).and_then(|ps| ps.GetValue(&PKEY_Device_FriendlyName)).map(|v| v.to_string()).unwrap_or_default() }
 }
 
@@ -673,31 +702,35 @@ fn wide_at(buf: &[u8], p: *const core::ffi::c_void, n: usize) -> Vec<u16> {
 }
 
 fn file_description(path: &str) -> Option<String> {
-    unsafe {
-        let name = HSTRING::from(path);
-        let size = GetFileVersionInfoSizeW(&name, None);
-        if size == 0 {
-            return None;
-        }
-        let mut buf = vec![0u8; size as usize];
-        GetFileVersionInfoW(&name, None, size, buf.as_mut_ptr() as _).ok()?;
-        // Primeiro idioma/código de página da tabela de traduções.
-        let mut p: *mut core::ffi::c_void = std::ptr::null_mut();
-        let mut len = 0u32;
-        if !VerQueryValueW(buf.as_ptr() as _, &HSTRING::from("\\VarFileInfo\\Translation"), &mut p, &mut len).as_bool() {
-            return None;
-        }
-        // `len`: em bytes na tabela de traduções, em letras num texto.
-        let tr = wide_at(&buf, p, len as usize / 2);
-        if tr.len() < 2 {
-            return None;
-        }
-        let key = format!("\\StringFileInfo\\{:04x}{:04x}\\FileDescription", tr[0], tr[1]);
-        if !VerQueryValueW(buf.as_ptr() as _, &HSTRING::from(key), &mut p, &mut len).as_bool() || len == 0 {
-            return None;
-        }
-        Some(String::from_utf16_lossy(&wide_at(&buf, p, len as usize)).trim_end_matches('\0').trim().to_string())
+    let name = HSTRING::from(path);
+    // SAFETY: `name` (com NUL) vive até o fim da função; a saída opcional vai nula.
+    let size = unsafe { GetFileVersionInfoSizeW(&name, None) };
+    if size == 0 {
+        return None;
     }
+    let mut buf = vec![0u8; size as usize];
+    // SAFETY: `buf` tem os `size` bytes informados, e a API corta o bloco no que não couber.
+    unsafe { GetFileVersionInfoW(&name, None, size, buf.as_mut_ptr() as _) }.ok()?;
+    // Primeiro idioma/código de página da tabela de traduções.
+    let mut p: *mut core::ffi::c_void = std::ptr::null_mut();
+    let mut len = 0u32;
+    // SAFETY: `buf` é o bloco que a chamada acima preencheu, e não muda mais. `p` sai
+    // apontando para dentro dele, e só o `wide_at` o usa, conferindo os limites.
+    if !unsafe { VerQueryValueW(buf.as_ptr() as _, &HSTRING::from("\\VarFileInfo\\Translation"), &mut p, &mut len) }.as_bool() {
+        return None;
+    }
+    // `len`: em bytes na tabela de traduções, em letras num texto.
+    let tr = wide_at(&buf, p, len as usize / 2);
+    if tr.len() < 2 {
+        return None;
+    }
+    let key = format!("\\StringFileInfo\\{:04x}{:04x}\\FileDescription", tr[0], tr[1]);
+    // SAFETY: o mesmo `buf`, ainda inteiro; a `key` vira um texto com NUL que vive até o fim
+    // da chamada, e o `p` novo também só é lido pelo `wide_at`.
+    if !unsafe { VerQueryValueW(buf.as_ptr() as _, &HSTRING::from(key), &mut p, &mut len) }.as_bool() || len == 0 {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&wide_at(&buf, p, len as usize)).trim_end_matches('\0').trim().to_string())
 }
 
 /// O mixer desta máquina agora (capturas).
@@ -800,6 +833,8 @@ mod tests {
     #[test]
     #[ignore]
     fn mixer_here() {
+        // SAFETY: a thread é só deste teste, e nenhum objeto COM existe nela ainda; sem o
+        // `CoUninitialize`, o COM fica de pé até ela acabar.
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         }
@@ -832,6 +867,9 @@ mod probe {
         use windows::Win32::Media::Audio::*;
         use windows::Win32::System::Com::*;
         use windows::core::Interface;
+        // SAFETY: o COM fica em MTA nesta thread de teste até ela acabar, e as interfaces são
+        // contadas. Os textos da sessão são copiados na hora e vazam de propósito: ninguém
+        // os solta.
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
