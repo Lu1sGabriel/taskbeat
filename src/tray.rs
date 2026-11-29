@@ -8,7 +8,8 @@ use crate::render::{Canvas, RectF};
 use crate::settings;
 use crate::shared::Shared;
 use crate::system;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -16,15 +17,16 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{PCWSTR, w};
+use windows::core::w;
 
 pub const WM_APP_TRAY: u32 = WM_APP + 1;
 pub const WM_APP_MEDIA: u32 = WM_APP + 2;
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
-static mut ICON_SMALL: HICON = HICON(std::ptr::null_mut());
-static mut ICON_LARGE: HICON = HICON(std::ptr::null_mut());
+/// Os ícones (`HICON`), da thread principal; nulos depois de destruídos.
+static ICON_SMALL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+static ICON_LARGE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 /// Os ícones acima são nossos (recebem `DestroyIcon`)? O de reserva do
 /// sistema (`LoadIconW(IDI_APPLICATION)`) é compartilhado e não pode.
 static ICON_SMALL_OWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -45,6 +47,22 @@ const ID_EXIT: usize = 199;
 
 /// "Reiniciar o Taskbeat": ao sair, o `main` abre uma cópia nova.
 pub static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn icon(slot: &AtomicPtr<c_void>) -> HICON {
+    HICON(slot.load(Ordering::Relaxed))
+}
+
+/// Solta o ícone, se for nosso. Primeiro sai da variável: quem o ler depois
+/// acha nulo, e não um ícone destruído.
+fn destroy_icon(slot: &AtomicPtr<c_void>, owned: &std::sync::atomic::AtomicBool) {
+    let h = HICON(slot.swap(std::ptr::null_mut(), Ordering::Relaxed));
+    // "Do not use this function to destroy a shared icon" (DestroyIcon).
+    if owned.swap(false, Ordering::Relaxed) && !h.is_invalid() {
+        unsafe {
+            let _ = DestroyIcon(h);
+        }
+    }
+}
 
 fn shared() -> &'static Arc<Shared> {
     SHARED.get().expect("estado compartilhado")
@@ -68,16 +86,16 @@ pub fn run(shared_state: Arc<Shared>) -> windows::core::Result<()> {
         shared().tray_hwnd.store(hwnd.0 as isize, Ordering::Relaxed);
         let dpi = GetDpiForSystem().max(96);
         let (small, owned) = load_icon(hinst, GetSystemMetricsForDpi(SM_CXSMICON, dpi));
-        ICON_SMALL = small;
+        ICON_SMALL.store(small.0, Ordering::Relaxed);
         ICON_SMALL_OWNED.store(owned, Ordering::Relaxed);
         let (large, owned) = load_icon(hinst, GetSystemMetricsForDpi(SM_CXICON, dpi));
-        ICON_LARGE = large;
+        ICON_LARGE.store(large.0, Ordering::Relaxed);
         ICON_LARGE_OWNED.store(owned, Ordering::Relaxed);
         add_icon(hwnd);
         // Primeira abertura pelo instalador: mostra as configurações para a pessoa
         // saber que o app está rodando (o widget só aparece com música tocando).
         if std::env::args().any(|a| a == "--settings") {
-            settings::open(shared().clone(), ICON_LARGE);
+            settings::open(shared().clone(), icon(&ICON_LARGE));
         }
 
         let mut msg = MSG::default();
@@ -86,13 +104,8 @@ pub fn run(shared_state: Arc<Shared>) -> windows::core::Result<()> {
             DispatchMessageW(&msg);
         }
         remove_icon(hwnd);
-        // "Do not use this function to destroy a shared icon" (DestroyIcon).
-        if ICON_SMALL_OWNED.load(Ordering::Relaxed) {
-            let _ = DestroyIcon(ICON_SMALL);
-        }
-        if ICON_LARGE_OWNED.load(Ordering::Relaxed) {
-            let _ = DestroyIcon(ICON_LARGE);
-        }
+        destroy_icon(&ICON_SMALL, &ICON_SMALL_OWNED);
+        destroy_icon(&ICON_LARGE, &ICON_LARGE_OWNED);
     }
     Ok(())
 }
@@ -101,7 +114,7 @@ pub fn run(shared_state: Arc<Shared>) -> windows::core::Result<()> {
 /// logo. `true`: o ícone é nosso (sem `LR_SHARED`) e recebe `DestroyIcon`.
 unsafe fn load_icon(hinst: HINSTANCE, size: i32) -> (HICON, bool) {
     unsafe {
-        match LoadImageW(Some(hinst), PCWSTR(1 as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) {
+        match LoadImageW(Some(hinst), crate::win::resource_id(1), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) {
             Ok(h) if !h.is_invalid() => (HICON(h.0), true),
             _ => match draw_icon(size) {
                 Some(icon) => (icon, true),
@@ -185,7 +198,7 @@ fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
         uID: 1,
         uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
         uCallbackMessage: WM_APP_TRAY,
-        hIcon: unsafe { ICON_SMALL },
+        hIcon: icon(&ICON_SMALL),
         ..Default::default()
     };
     fill_wide(&mut nid.szTip, &tooltip());
@@ -290,7 +303,7 @@ fn show_menu(hwnd: HWND) {
 fn handle_command(hwnd: HWND, cmd: usize) {
     let s = shared();
     match cmd {
-        ID_SETTINGS => settings::open(s.clone(), unsafe { ICON_LARGE }),
+        ID_SETTINGS => settings::open(s.clone(), icon(&ICON_LARGE)),
         ID_MEDIA => s.update_config(|c| c.show_media = !c.show_media),
         ID_CONTROLS => s.update_config(|c| c.taskbar_controls = !c.taskbar_controls),
         ID_VIZ => s.update_config(|c| c.show_visualizer = !c.show_visualizer),
@@ -319,7 +332,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_APP_TRAY => {
             let ev = (lp.0 & 0xffff) as u32;
             if ev == WM_LBUTTONUP {
-                settings::open(shared().clone(), unsafe { ICON_LARGE });
+                settings::open(shared().clone(), icon(&ICON_LARGE));
             } else if ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU {
                 show_menu(hwnd);
             }

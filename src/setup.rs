@@ -468,7 +468,7 @@ pub fn run(mode: Mode) {
         let Ok(module) = GetModuleHandleW(None) else { return };
         let hinst: HINSTANCE = module.into();
         let dpi = GetDpiForSystem().max(96);
-        let icon = LoadImageW(Some(hinst), PCWSTR(1 as _), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE).map(|h| HICON(h.0)).unwrap_or_default();
+        let icon = LoadImageW(Some(hinst), crate::win::resource_id(1), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE).map(|h| HICON(h.0)).unwrap_or_default();
         let class = w!("TaskbeatSetup");
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
