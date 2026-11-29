@@ -155,9 +155,12 @@ pub struct Island {
     /// A janela não estava pronta: só tentar de novo daqui a pouco, e desenhar
     /// apenas se algo mudou.
     retry: bool,
-    /// O último quadro mostrado era de uma animação: o seguinte mostra o fim dela
-    /// na área inteira.
-    last_moving: bool,
+    /// A região do último quadro de uma animação (ou que não apareceu): a do
+    /// seguinte a inclui, para mostrar o fim dela e não deixar restos da forma
+    /// maior quando ela encolhe.
+    carry: Option<RectF>,
+    /// O último quadro tinha som nas barras: parado, elas ainda caem até o zero.
+    had_sound: bool,
     full: bool,
     hidden: bool,
     /// Quadros por segundo pedidos (0 = parado).
@@ -228,7 +231,8 @@ impl Island {
             last_pos_sec: 0,
             dirty: false,
             retry: false,
-            last_moving: false,
+            carry: None,
+            had_sound: false,
             full: true,
             hidden: true,
             rate: 0,
@@ -452,7 +456,9 @@ impl Island {
             return false;
         }
         let playing = self.media.playing;
-        (playing && (self.cfg.show_visualizer || self.cfg.playing_indicator)) || self.peek_until.is_some() || (self.open_target && playing)
+        // Pausou: as barras caem até o zero (o `had_sound` acaba em 2 s sem som).
+        let falling = self.had_sound && self.cfg.show_visualizer;
+        (playing && (self.cfg.show_visualizer || self.cfg.playing_indicator)) || self.peek_until.is_some() || (self.open_target && playing) || falling
     }
 
     fn schedule(&mut self) {
@@ -483,7 +489,12 @@ impl Island {
         if self.open_target {
             t = if t < 0 { 500 } else { t.min(500) };
         }
-        if self.dirty || self.retry {
+        if self.retry {
+            // A janela está ocupada, e o `done`, o `release` ou o `configure` dela
+            // acordam o `poll`. A hora do próximo quadro já passou: segui-la giraria
+            // o laço até lá.
+            t = 100;
+        } else if self.dirty {
             t = if t < 0 { 100 } else { t.min(100) };
         }
         t.min(i32::MAX as i64) as i32
@@ -577,13 +588,13 @@ impl Island {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             ((open * 1000.0) as i32, (peek * 1000.0) as i32, self.hidden, sw, sh_).hash(&mut h);
             (self.media_version, self.cfg_version, self.seek_preview.map(|v| (v * 1000.0) as i32)).hash(&mut h);
-            (self.volume.level.to_bits(), self.volume.muted, self.hint.map(|h| h.0)).hash(&mut h);
+            (self.volume.level.to_bits(), self.volume.muted, self.hint.map(|h| h.0), has_sound).hash(&mut h);
             h.finish()
         };
         let it_same = self.last_it == Some(self.it);
         let pos_sec = if self.open_target { self.media.position_now() as u64 } else { 0 };
         // Card aberto e parado: só as barras mudam (e o tempo, a cada segundo).
-        let quiet_open = !force && !self.full && !self.dirty && !animating && !self.last_moving && open >= 0.999 && peek <= 0.0005 && it_same && self.last_still == Some(still);
+        let quiet_open = !force && !self.full && !self.dirty && !animating && self.carry.is_none() && open >= 0.999 && peek <= 0.0005 && it_same && self.last_still == Some(still);
         let region = if self.full {
             RectF::new(0.0, 0.0, l.w, l.h)
         } else if quiet_open {
@@ -599,6 +610,14 @@ impl Island {
         } else {
             let m = nd::SHADOW * s + 12.0 * s;
             RectF::new(shape.x - m, 0.0, shape.w + 2.0 * m, shape.bottom() + m)
+        };
+        let drawn = region;
+        let region = match self.carry {
+            Some(c) => {
+                let (x0, y0) = (region.x.min(c.x), region.y.min(c.y));
+                RectF::new(x0, y0, region.right().max(c.right()) - x0, region.bottom().max(c.bottom()) - y0)
+            }
+            None => region,
         };
         let rx0 = (region.x.floor().max(0.0) as usize).min(sw);
         let ry0 = (region.y.floor().max(0.0) as usize).min(sh_);
@@ -683,13 +702,16 @@ impl Island {
         if shown {
             self.last_sig = Some(sig);
             self.last_still = Some(still);
-            self.last_moving = animating;
+            self.carry = animating.then_some(drawn);
+            self.had_sound = has_sound;
             self.last_it = Some(self.it);
             self.last_pos_sec = pos_sec;
             self.dirty = false;
             self.full = false;
         } else {
             self.dirty = true;
+            // O canvas já mudou aqui, e ninguém viu.
+            self.carry = Some(region);
         }
     }
 
@@ -884,7 +906,7 @@ pub fn run(shared: Arc<Shared>, rx: Receiver<App>) {
         crate::stats::wake("ilha");
         n.win.before_poll();
         let mut fds = [libc::pollfd { fd: n.win.fd(), events: libc::POLLIN, revents: 0 }, libc::pollfd { fd: wake, events: libc::POLLIN, revents: 0 }];
-        let timeout = n.timeout();
+        let timeout = if n.win.has_events() { 0 } else { n.timeout() };
         // SAFETY: dois `pollfd` locais, e o `nfds` é 2; a janela e o pipe seguem
         // abertos no laço (e um descritor ruim só daria `POLLNVAL`).
         unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
@@ -939,6 +961,7 @@ mod tests {
     #[derive(Clone, Default)]
     struct Fake {
         ready: Rc<Cell<bool>>,
+        fails: Rc<Cell<bool>>,
         shown: Rc<RefCell<Vec<Region>>>,
     }
 
@@ -951,6 +974,9 @@ mod tests {
         }
         fn before_poll(&mut self) {}
         fn after_poll(&mut self, _readable: bool) {}
+        fn has_events(&self) -> bool {
+            false
+        }
         fn take_events(&mut self) -> Vec<WinEv> {
             Vec::new()
         }
@@ -965,6 +991,9 @@ mod tests {
             self.ready.get()
         }
         fn present(&mut self, _f: &[u32], _w: usize, _h: usize, region: Region) -> bool {
+            if self.fails.get() {
+                return false;
+            }
             self.shown.borrow_mut().push(region);
             true
         }
@@ -1028,6 +1057,85 @@ mod tests {
         n.render(false);
         let full = (0, 0, n.layout.w as usize, n.layout.h as usize);
         assert_eq!(w.shown.borrow().last(), Some(&full));
+    }
+
+    fn covers(a: Region, b: Region) -> bool {
+        a.0 <= b.0 && a.1 <= b.1 && a.2 >= b.2 && a.3 >= b.3
+    }
+
+    /// Com a janela ocupada o laço espera por ela, mesmo com um quadro atrasado.
+    #[test]
+    fn janela_ocupada_nao_gira_o_laco() {
+        let (mut n, w) = island();
+        n.media = crate::ui::sample_media();
+        n.media.playing = true;
+        n.last_frame = Instant::now().checked_sub(Duration::from_millis(200)).unwrap();
+        w.ready.set(false);
+        n.schedule();
+        assert!(n.rate > 0);
+        n.render(false);
+        assert_eq!(n.timeout(), 100);
+    }
+
+    /// Pausou: as barras caem e o último quadro é o do indicador; depois, nada.
+    #[test]
+    fn as_barras_caem_depois_da_pausa() {
+        let (mut n, w) = island();
+        n.media = crate::ui::sample_media();
+        n.media.playing = true;
+        n.cfg.show_visualizer = true;
+        n.analyzer.values.fill(0.9);
+        n.last_audio = Instant::now();
+        n.schedule();
+        n.render(true);
+        assert!(n.had_sound);
+        n.media.playing = false;
+        let t = Instant::now();
+        loop {
+            n.schedule();
+            let wait = n.timeout();
+            if wait < 0 || t.elapsed() > Duration::from_secs(6) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(wait.max(1) as u64));
+            n.render(false);
+        }
+        assert!(!n.had_sound && n.analyzer.energy() <= 0.0005, "energia {}", n.analyzer.energy());
+        assert_eq!(n.timeout(), -1, "e parado");
+        let shown = w.shown.borrow().len();
+        n.render(false);
+        n.render(false);
+        assert!(w.shown.borrow().len() <= shown + 1);
+    }
+
+    /// Fechando o card, a região de um quadro cobre a do anterior: a forma maior
+    /// não deixa restos. Nem um quadro que não apareceu.
+    #[test]
+    fn fechar_o_card_nao_deixa_restos() {
+        let (mut n, w) = island();
+        let now = Instant::now();
+        n.open = Anim { from: 1.0, to: 0.0, start: now.checked_sub(Duration::from_millis(100)).unwrap(), dur: 0.3 };
+        n.render(true);
+        let big = *w.shown.borrow().last().unwrap();
+        // O quadro seguinte já é o da ilha fechada.
+        n.open = Anim { from: 0.0, to: 0.0, start: now, dur: 0.0 };
+        n.render(false);
+        let last = *w.shown.borrow().last().unwrap();
+        assert!(covers(last, big), "{last:?} não cobre {big:?}");
+        n.render(false);
+        let small = *w.shown.borrow().last().unwrap();
+        assert!(small.3 < big.3, "depois, só a faixa fechada");
+        n.render(false);
+        // Um quadro grande que não apareceu.
+        w.fails.set(true);
+        n.window_event(WinEv::Expose);
+        n.full = false;
+        n.open = Anim { from: 1.0, to: 1.0, start: now, dur: 0.0 };
+        n.render(false);
+        w.fails.set(false);
+        n.open = Anim { from: 0.0, to: 0.0, start: now, dur: 0.0 };
+        n.render(false);
+        assert!(covers(*w.shown.borrow().last().unwrap(), big));
     }
 
     /// Card aberto e parado desenha só as barras; mas o quadro logo depois de uma

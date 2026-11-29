@@ -39,6 +39,9 @@ pub trait Window {
     /// Depois do `poll` (`readable`: o descritor tem dados).
     fn after_poll(&mut self, readable: bool);
     fn take_events(&mut self) -> Vec<WinEv>;
+    /// Há eventos já lidos esperando o `take_events`? O `before_poll` pode lê-los,
+    /// e aí o `poll` não avisaria deles.
+    fn has_events(&self) -> bool;
     /// Pixels por ponto da tela.
     fn scale(&self) -> f32;
     /// Tamanho do buffer (px) que cabe um conteúdo de `w`×`h` px.

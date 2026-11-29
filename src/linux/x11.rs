@@ -176,6 +176,10 @@ impl Window for X11 {
         }
     }
 
+    fn has_events(&self) -> bool {
+        !self.events.is_empty()
+    }
+
     fn take_events(&mut self) -> Vec<WinEv> {
         std::mem::take(&mut self.events)
     }

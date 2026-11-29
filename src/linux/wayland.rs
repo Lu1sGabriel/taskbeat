@@ -403,6 +403,10 @@ impl Window for Wl {
         let _ = self.conn.flush();
     }
 
+    fn has_events(&self) -> bool {
+        !self.st.events.is_empty() || self.st.closed
+    }
+
     fn take_events(&mut self) -> Vec<WinEv> {
         if self.st.closed {
             self.st.closed = false;
