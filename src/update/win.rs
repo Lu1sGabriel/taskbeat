@@ -5,7 +5,18 @@ use super::install;
 use super::popup::{self, Choice, View};
 use super::{Offer, State, UpdateError, Version, log};
 use crate::shared::Shared;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+/// A versão que esta cópia já instalou e que não abriu. O processo continua o
+/// antigo, então a procura a acharia de novo: baixar e trocar outra vez não muda
+/// nada.
+static INSTALLED: Mutex<Option<Version>> = Mutex::new(None);
+
+/// Instalou e não abriu: guarda e diz o que fazer.
+fn not_opened(o: &Offer, e: &UpdateError) -> View {
+    *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) = Some(o.version.clone());
+    View::Installed { version: o.version.to_string(), reason: e.message() }
+}
 
 fn config(shared: &Shared) -> crate::config::Config {
     shared.config.lock().unwrap().clone()
@@ -28,6 +39,13 @@ pub fn after_start(shared: &Arc<Shared>) {
 /// oferecida (sem a chave privada, ninguém faz este aviso aparecer).
 pub fn offer(shared: &Arc<Shared>, o: Offer, manual: bool) {
     let current = Version::current();
+    if INSTALLED.lock().unwrap_or_else(|e| e.into_inner()).as_ref() == Some(&o.version) {
+        log(&format!("versão {} já instalada; falta abrir de novo", o.version));
+        if manual {
+            popup::toast(&config(shared), not_opened(&o, &UpdateError::Launch(String::new())));
+        }
+        return;
+    }
     let verified = match install::download(&o) {
         Ok(v) => v,
         Err(e) => {
@@ -48,7 +66,7 @@ pub fn offer(shared: &Arc<Shared>, o: Offer, manual: bool) {
             // Já está instalada: oferecer de novo só daria erro.
             Err(e @ UpdateError::Launch(_)) => {
                 log(&format!("instalação automática: {e}"));
-                popup::toast(&cfg, View::Installed { version: o.version.to_string(), reason: e.message() });
+                popup::toast(&cfg, not_opened(&o, &e));
                 return;
             }
             Err(e) => log(&format!("instalação automática falhou: {e}")),
@@ -64,7 +82,7 @@ pub fn offer(shared: &Arc<Shared>, o: Offer, manual: bool) {
                     Err(e) => {
                         log(&format!("atualização falhou: {e}"));
                         p.set(match e {
-                            UpdateError::Launch(_) => View::Installed { version: o.version.to_string(), reason: e.message() },
+                            UpdateError::Launch(_) => not_opened(&o, &e),
                             _ => View::Failed { title: "Não foi possível atualizar", reason: e.message(), page: Some(o.page.clone()) },
                         });
                     }
