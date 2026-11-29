@@ -59,7 +59,11 @@ try {
         $app = Get-Process -Id $AttachPid
         Say "medindo o processo já aberto $AttachPid ($($app.Path))"
     } else {
-        if (Get-Process -Name taskbeat -ErrorAction SilentlyContinue) {
+        # Pelo mutex da instância única (`main.rs`), e não pelo nome do processo: o
+        # host da extensão do navegador também é um Taskbeat.exe, e continua aberto.
+        $mutex = $null
+        if ([System.Threading.Mutex]::TryOpenExisting('Local\Taskbeat.SingleInstance', [ref]$mutex)) {
+            $mutex.Dispose()
             throw "já há um Taskbeat aberto: feche-o (a instância é única) ou use -AttachPid"
         }
         $exePath = (Resolve-Path $Exe).Path
