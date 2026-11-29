@@ -137,7 +137,14 @@ feito, por área, em `docs/historico/`.
 - Commits `tipo(área): descrição em português` (`fix(letras): …`,
   `ci(...)`, `docs(...)`), um por PR do plano, terminando com a linha
   `Co-Authored-By:` combinada. Commit só de docs leva `[skip ci]`.
-- Suíte antes de entregar, uma por vez na máquina: `cargo test --locked` e
+- **Formatação:** `cargo fmt` antes de cada commit (`rustfmt.toml`: só opções
+  estáveis); o CI do Linux roda `cargo fmt --all --check`. Nada de
+  `rustfmt::skip` sem o motivo escrito ao lado.
+- **A `release/2.0` chega à `main` por merge commit**, nunca por squash nem
+  rebase: o `.git-blame-ignore-revs` guarda o hash do commit da formatação, que
+  deixaria de existir.
+- Suíte antes de entregar, uma por vez na máquina: `cargo fmt --all --check`,
+  `cargo test --locked` e
   `--release` no Windows; `cargo clippy --all-targets --locked` no Windows e
   com `--target aarch64-apple-darwin` (nenhum aviso); `cargo test` e clippy no
   Linux pelo WSL (`CARGO_TARGET_DIR` no ext4); o CI do Mac no branch.

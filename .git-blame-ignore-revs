@@ -1,0 +1,6 @@
+# Commits só de formatação, fora do `git blame`. O GitHub lê este arquivo na
+# raiz; localmente: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+# O hash só vale enquanto o histórico não for reescrito (veja o CLAUDE.md).
+
+# style: cargo fmt (max_width = 160, use_small_heuristics = "Max")
+cc0f83f1c103e96aed097efe62df75b20c9c902f

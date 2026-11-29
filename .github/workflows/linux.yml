@@ -30,6 +30,10 @@ jobs:
           rustup toolchain install
           rustc -V
 
+      # Só aqui: o rustfmt alcança os arquivos dos três sistemas.
+      - name: Formatação
+        run: cargo fmt --all --check
+
       - uses: Swatinem/rust-cache@v2
 
       # Debug primeiro: `debug_assert`, as checagens de overflow e o código
