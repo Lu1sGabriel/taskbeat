@@ -3,7 +3,7 @@
 //! interruptor, segmentado, lista, slider, botões, busca, palco da prévia e
 //! legenda. Nada de cópia do WinUI: cada visual tem os seus.
 //!
-//! Filho de `settings.rs` (as posições vêm do layout de lá; aqui só se desenha).
+//! Filho de `settings` (as posições vêm do layout de lá; aqui só se desenha).
 
 use super::*;
 use crate::config::Look;

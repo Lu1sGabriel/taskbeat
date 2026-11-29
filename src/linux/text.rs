@@ -11,7 +11,7 @@
 //! mais nítido sem mudar as larguras.
 //!
 //! Ícones: não há fonte de ícones garantida no Linux; os botões usam os
-//! ícones em vetor de `ui.rs` (os mesmos do Windows) e a nota musical é
+//! ícones em vetor de `ui` (os mesmos do Windows) e a nota musical é
 //! desenhada aqui.
 
 use crate::linux::ft::*;

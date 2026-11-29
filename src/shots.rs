@@ -1301,7 +1301,7 @@ fn live_card() {
 /// Verificação ao vivo do bloco "Animação" nas configurações abertas: vai
 /// para a aba do card, rola até o fim, põe o mouse (por mensagem) sobre a
 /// miniatura e grava um GIF dela tocando. As contas de posição seguem o
-/// layout de `settings.rs` (linhas de 66 px no fim da página).
+/// layout de `settings` (linhas de 66 px no fim da página).
 #[test]
 #[ignore]
 fn live_settings() {

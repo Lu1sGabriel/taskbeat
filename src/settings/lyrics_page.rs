@@ -1,7 +1,7 @@
 //! Página "Letra" das configurações: a sobreposição de letra (posição,
 //! aparência, atalhos, busca no LRCLIB) e a prévia dela.
 //!
-//! Fica num módulo à parte (filho de `settings.rs`) para mexer pouco na
+//! Fica num módulo à parte (filho de `settings`) para mexer pouco na
 //! janela de configurações: lá só entram a página, a variante `Key::Lyrics`
 //! e uma linha em cada `match`.
 

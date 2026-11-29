@@ -5,7 +5,7 @@
 //! - media-nowplaying: o que está tocando (`media.rs`);
 //! - audio-tap: som do sistema para as barras (`audio.rs`), só com elas ligadas.
 //!
-//! O desenho é o mesmo do Windows (`ui.rs`, `notch.rs`, `render.rs`): cada
+//! O desenho é o mesmo do Windows (`ui`, `notch.rs`, `render.rs`): cada
 //! quadro vira um `CGImage` que a camada da janela mostra.
 
 pub mod audio;

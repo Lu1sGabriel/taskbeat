@@ -1,4 +1,4 @@
-//! Widget no notch do MacBook: desenho puro (sem janela), como `ui.rs`.
+//! Widget no notch do MacBook: desenho puro (sem janela), como `ui`.
 //!
 //! Uma "ilha" preta presa no topo da tela, emendada no notch, em três formas:
 //! - **fechada**: capa à esquerda do notch e barras de áudio (ou o indicador

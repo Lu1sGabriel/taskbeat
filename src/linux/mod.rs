@@ -10,7 +10,7 @@
 //! - tray: ícone na bandeja e instância única, no D-Bus (`tray.rs`);
 //! - config-watch: relê o `config.toml` quando ele é salvo.
 //!
-//! O desenho é o mesmo do Windows e do Mac (`notch.rs`, `ui.rs`,
+//! O desenho é o mesmo do Windows e do Mac (`notch.rs`, `ui`,
 //! `render.rs`); o texto usa as bibliotecas do sistema (`ft.rs`, `text.rs`).
 
 mod audio;
