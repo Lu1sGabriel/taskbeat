@@ -107,3 +107,8 @@ script apaga o arquivo.
 `crash.log` é copiado antes de ela ser apagada. No `soak-local.sh`, o
 `XDG_STATE_HOME` (onde fica o `crash.log` do Linux) passa a ser temporário, e o do
 Mac tem a mesma cópia.
+
+**Pendente:** o `soak-local.ps1` recusa rodar com qualquer processo `taskbeat` aberto,
+e o host da extensão do navegador é um `Taskbeat.exe` que continua aberto depois do
+"Sair" (só fecha quando o navegador fecha a conexão). Lido no código, não executado. A
+instância única é o mutex `Local\Taskbeat.SingleInstance`, que o host não segura.
