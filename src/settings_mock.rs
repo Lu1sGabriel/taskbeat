@@ -7,7 +7,7 @@
 //! $env:TASKBEAT_SHOTS_DIR="..."; cargo test settings_mock -- --ignored --nocapture
 //! ```
 
-#![allow(clippy::too_many_arguments, clippy::if_same_then_else)]
+#![allow(clippy::if_same_then_else)]
 
 use crate::config::*;
 use crate::render::*;
@@ -427,7 +427,23 @@ fn frost(cv: &mut Canvas, r: RectF, radius: f32, s: f32) {
 
 // ---------------------------------------------------------------- controles
 
-fn toggle(cv: &mut Canvas, look: &Look, cx_right: f32, cy: f32, on: bool, hot: bool, en: f32, s: f32) -> RectF {
+/// Onde fica um controle: a borda direita e o meio da altura.
+#[derive(Clone, Copy)]
+struct Spot {
+    right: f32,
+    cy: f32,
+}
+
+/// Mouse em cima e força (1 habilitado, menos desabilitado).
+#[derive(Clone, Copy)]
+struct CtlState {
+    hot: bool,
+    en: f32,
+}
+
+fn toggle(cv: &mut Canvas, look: &Look, at: Spot, on: bool, st: CtlState, s: f32) -> RectF {
+    let Spot { right: cx_right, cy } = at;
+    let CtlState { hot, en } = st;
     let (w, h, inset) = match look.dir {
         Dir::Palco => (42.0, 24.0, 3.0),
         Dir::Estudio => (36.0, 20.0, 3.0),
@@ -470,18 +486,10 @@ fn toggle(cv: &mut Canvas, look: &Look, cx_right: f32, cy: f32, on: bool, hot: b
     r
 }
 
-fn segmented(
-    cv: &mut Canvas,
-    tr: &mut TextRenderer,
-    look: &Look,
-    right: f32,
-    cy: f32,
-    opts: &[&str],
-    sel: usize,
-    hover: Option<usize>,
-    en: f32,
-    s: f32,
-) -> RectF {
+fn segmented(ctx: &mut DrawCtx, look: &Look, at: Spot, opts: &[&str], sel: usize, hover: Option<usize>, en: f32) -> RectF {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
+    let Spot { right, cy } = at;
     let pad = match look.dir {
         Dir::Estudio => 16.0,
         _ => 18.0,
@@ -558,7 +566,11 @@ fn segmented(
     r
 }
 
-fn list(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f32, value: &str, hot: bool, en: f32, s: f32) -> RectF {
+fn list(ctx: &mut DrawCtx, look: &Look, at: Spot, value: &str, st: CtlState) -> RectF {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
+    let Spot { right, cy } = at;
+    let CtlState { hot, en } = st;
     let w = (text_w(tr, value, Font::Body, s) + 64.0 * s).max(200.0 * s).round();
     match look.dir {
         Dir::Palco => {
@@ -599,7 +611,11 @@ fn list(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f32
     }
 }
 
-fn slider(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f32, t: f32, label: &str, hot: bool, en: f32, s: f32) -> RectF {
+fn slider(ctx: &mut DrawCtx, look: &Look, at: Spot, t: f32, label: &str, st: CtlState) -> RectF {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
+    let Spot { right, cy } = at;
+    let CtlState { hot, en } = st;
     let w = 220.0 * s;
     let r = RectF::new(right - w, cy - 12.0 * s, w, 24.0 * s);
     let (x0, x1) = (r.x + 8.0 * s, r.right() - 8.0 * s);
@@ -673,7 +689,10 @@ fn slider(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
     r
 }
 
-fn button(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f32, label: &str, primary: bool, en: f32, s: f32) -> RectF {
+fn button(ctx: &mut DrawCtx, look: &Look, at: Spot, label: &str, primary: bool, en: f32) -> RectF {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
+    let Spot { right, cy } = at;
     let w = (text_w(tr, label, Font::BodyStrong, s) + 40.0 * s).round();
     let ea = en.max(0.4);
     match look.dir {
@@ -716,42 +735,44 @@ fn button(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
     }
 }
 
-fn control(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f32, c: Ctl, hot: bool, en: f32, s: f32) {
+fn control(ctx: &mut DrawCtx, look: &Look, at: Spot, c: Ctl, st: CtlState) {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
+    let en = st.en;
     match c {
         Ctl::Toggle(on) => {
-            toggle(cv, look, right, cy, on && en > 0.5, hot, en, s);
+            toggle(cv, look, at, on && en > 0.5, st, s);
         }
         Ctl::Seg(o, k) => {
-            segmented(cv, tr, look, right, cy, o, k, None, en, s);
+            segmented(&mut DrawCtx { cv, tr, s }, look, at, o, k, None, en);
         }
         Ctl::List(v) => {
-            list(cv, tr, look, right, cy, v, hot, en, s);
+            list(&mut DrawCtx { cv, tr, s }, look, at, v, st);
         }
         Ctl::Slider(t, l) => {
-            slider(cv, tr, look, right, cy, t, l, hot, en, s);
+            slider(&mut DrawCtx { cv, tr, s }, look, at, t, l, st);
         }
         Ctl::Button(l, p) => {
-            button(cv, tr, look, right, cy, l, p, en, s);
+            button(&mut DrawCtx { cv, tr, s }, look, at, l, p, en);
         }
     }
 }
 
 // ---------------------------------------------------------------- coluna de opções
 
-/// Título da página e as abas internas.
-fn page_head(
-    cv: &mut Canvas,
-    tr: &mut TextRenderer,
-    look: &Look,
-    x: f32,
-    y: f32,
-    w: f32,
-    s: f32,
-    title: &str,
-    subtitle: &str,
-    tabs: &[&str],
+/// O alto de uma página: título, subtítulo e as abas (a escolhida em `sel`).
+struct PageHead<'a> {
+    title: &'a str,
+    subtitle: &'a str,
+    tabs: &'a [&'a str],
     sel: usize,
-) -> f32 {
+}
+
+/// Título da página e as abas internas.
+fn page_head(ctx: &mut DrawCtx, look: &Look, x: f32, y: f32, w: f32, head: PageHead) -> f32 {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
+    let PageHead { title, subtitle, tabs, sel } = head;
     let tfont = if look.dir == Dir::Ilha { Font::Hero } else { Font::Heading };
     ui::text(&mut DrawCtx { cv, tr, s }, title, RectF::new(x, y, w, 40.0 * s), Ink { font: tfont, c: WHITE, a: 1.0 });
     ui::text(&mut DrawCtx { cv, tr, s }, subtitle, RectF::new(x + s, y + 38.0 * s, w, 22.0 * s), Ink { font: Font::Body, c: WHITE, a: 0.55 });
@@ -805,7 +826,7 @@ fn page_head(
             ty + 37.0 * s + 10.0 * s
         }
         Dir::Ilha => {
-            let r = segmented(cv, tr, look, x + 10_000.0, ty + 17.0 * s, tabs, sel, None, 1.0, s);
+            let r = segmented(&mut DrawCtx { cv, tr, s }, look, Spot { right: x + 10_000.0, cy: ty + 17.0 * s }, tabs, sel, None, 1.0);
             // Desenhado de novo no lugar certo (à esquerda).
             let _ = r;
             ty + 34.0 * s + 22.0 * s
@@ -814,7 +835,9 @@ fn page_head(
 }
 
 /// As linhas num grupo; devolve o fim.
-fn rows_block(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, x: f32, y: f32, w: f32, s: f32, rows: &[RowM], mark: Option<&str>) -> f32 {
+fn rows_block(ctx: &mut DrawCtx, look: &Look, x: f32, y: f32, w: f32, rows: &[RowM], mark: Option<&str>) -> f32 {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
     let rh = match look.dir {
         Dir::Estudio => 52.0,
         Dir::Palco => 56.0,
@@ -884,13 +907,15 @@ fn rows_block(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, x: f32, y: f3
         if r.hover && look.dir == Dir::Estudio {
             cv.fill_rrect(Edges { x0: x, y0: ry + 8.0 * s, x1: x + 2.0 * s, y1: ry + rh - 8.0 * s }, 0.0, 1.0, look.accent);
         }
-        control(cv, tr, look, x + w - pad, ry + rh / 2.0, r.ctl, r.hover, en, s);
+        control(&mut DrawCtx { cv, tr, s }, look, Spot { right: x + w - pad, cy: ry + rh / 2.0 }, r.ctl, CtlState { hot: r.hover, en });
     }
     y + h
 }
 
 /// "Ajuste fino" recolhido (as opções raras ficam guardadas aqui).
-fn expander(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, x: f32, y: f32, w: f32, s: f32, summary: &str) -> f32 {
+fn expander(ctx: &mut DrawCtx, look: &Look, x: f32, y: f32, w: f32, summary: &str) -> f32 {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
     let h = 52.0 * s;
     let r = RectF::new(x, y, w, h);
     match look.dir {
@@ -952,19 +977,18 @@ fn wallpaper(cv: &mut Canvas, r: RectF, radius: f32, look: &Look, _s: f32) {
     });
 }
 
-#[allow(clippy::too_many_arguments)]
-fn stage(
-    cv: &mut Canvas,
-    tr: &mut TextRenderer,
-    ptr: &mut TextRenderer,
-    look: &Look,
-    r: RectF,
-    s: f32,
+/// O que o palco mostra: a cena, a legenda, a configuração e a música.
+struct StageSpec<'a> {
     scene: Scene,
-    caption: Option<(&str, &str)>,
-    cfg: &Config,
-    media: &MediaInfo,
-) {
+    caption: Option<(&'a str, &'a str)>,
+    cfg: &'a Config,
+    media: &'a MediaInfo,
+}
+
+fn stage(ctx: &mut DrawCtx, ptr: &mut TextRenderer, look: &Look, r: RectF, spec: StageSpec) {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
+    let StageSpec { scene, caption, cfg, media } = spec;
     let (radius, inner) = match look.dir {
         Dir::Palco => (look.rp(9.0, s), r),
         Dir::Estudio => (look.rp(6.0, s), r),
@@ -989,13 +1013,13 @@ fn stage(
     cv.fill_rrect(Edges { x0: bar.x, y0: bar.y, x1: bar.right(), y1: bar.y + s }, 0.0, 0.10, WHITE);
     let clock = bar.right() - 70.0 * ps;
     ui::text(
-        &mut DrawCtx { cv: &mut *cv, tr: ptr, s },
+        &mut DrawCtx { cv, tr: ptr, s: ps },
         "12:34",
         RectF::new(clock, bar.y + 6.0 * ps, 60.0 * ps, 18.0 * ps),
         Ink { font: Font::Caption, c: [0.92; 3], a: 1.0 },
     );
     ui::text(
-        &mut DrawCtx { cv: &mut *cv, tr: ptr, s },
+        &mut DrawCtx { cv, tr: ptr, s: ps },
         "26/11",
         RectF::new(clock, bar.y + 24.0 * ps, 60.0 * ps, 18.0 * ps),
         Ink { font: Font::Caption, c: [0.92; 3], a: 0.75 },
@@ -1141,17 +1165,24 @@ fn page_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
         let x = NAV_W * s + 32.0 * s;
         let split = (x + (w - x) * 0.47).round();
         let cw = split - x - 28.0 * s;
-        let y = page_head(cv, tr, look, x, 52.0 * s, cw, s, "Barra de tarefas", "O widget que fica ao lado do relógio", TABS, 2);
+        let y = page_head(
+            &mut DrawCtx { cv, tr, s },
+            look,
+            x,
+            52.0 * s,
+            cw,
+            PageHead { title: "Barra de tarefas", subtitle: "O widget que fica ao lado do relógio", tabs: TABS, sel: 2 },
+        );
         if look.dir == Dir::Ilha {
             // As abas da Ilha são um segmentado encostado à esquerda.
             let total: f32 = TABS.iter().map(|t| (text_w(tr, t, Font::BodyStrong, s) + 36.0 * s).max(72.0 * s).round()).sum::<f32>() + 6.0 * s;
-            segmented(cv, tr, look, x + total, 52.0 * s + 78.0 * s + 17.0 * s, TABS, 2, None, 1.0, s);
+            segmented(&mut DrawCtx { cv, tr, s }, look, Spot { right: x + total, cy: 52.0 * s + 78.0 * s + 17.0 * s }, TABS, 2, None, 1.0);
         }
-        let y = rows_block(cv, tr, look, x, y, cw, s, FUNDO, None);
-        expander(cv, tr, look, x, y + 14.0 * s, cw, s, "Separador entre a música e os botões");
+        let y = rows_block(&mut DrawCtx { cv, tr, s }, look, x, y, cw, FUNDO, None);
+        expander(&mut DrawCtx { cv, tr, s }, look, x, y + 14.0 * s, cw, "Separador entre a música e os botões");
         let sr = RectF::new(split, 52.0 * s, w - split - 24.0 * s, h - 52.0 * s - 24.0 * s);
         let hov = FUNDO.iter().find(|r| r.hover).map(|r| (r.title, r.desc));
-        stage(cv, tr, ptr, look, sr, s, Scene::Widget, hov, cfg, media);
+        stage(&mut DrawCtx { cv, tr, s }, ptr, look, sr, StageSpec { scene: Scene::Widget, caption: hov, cfg, media });
     })
 }
 
@@ -1182,27 +1213,27 @@ fn controls_sheet(look: &Look, tr: &mut TextRenderer, s: f32, media: &MediaInfo)
         label(cv, tr, "Interruptor", y);
         let mut x = cx + 50.0 * s;
         for (on, hot, en) in [(false, false, 1.0), (true, false, 1.0), (true, true, 1.0), (false, false, 0.4)] {
-            toggle(cv, look, x, y, on, hot, en, s);
+            toggle(cv, look, Spot { right: x, cy: y }, on, CtlState { hot, en }, s);
             x += 90.0 * s;
         }
         y += 64.0 * s;
         label(cv, tr, "Segmentado", y);
-        segmented(cv, tr, look, cx + 400.0 * s, y, &["Pequeno", "Normal", "Grande"], 1, Some(2), 1.0, s);
+        segmented(&mut DrawCtx { cv, tr, s }, look, Spot { right: cx + 400.0 * s, cy: y }, &["Pequeno", "Normal", "Grande"], 1, Some(2), 1.0);
         y += 64.0 * s;
         label(cv, tr, "Lista", y);
-        list(cv, tr, look, cx + 230.0 * s, y, "Capa desfocada", false, 1.0, s);
-        list(cv, tr, look, cx + 480.0 * s, y, "Cor da capa", true, 1.0, s);
+        list(&mut DrawCtx { cv, tr, s }, look, Spot { right: cx + 230.0 * s, cy: y }, "Capa desfocada", CtlState { hot: false, en: 1.0 });
+        list(&mut DrawCtx { cv, tr, s }, look, Spot { right: cx + 480.0 * s, cy: y }, "Cor da capa", CtlState { hot: true, en: 1.0 });
         y += 64.0 * s;
         label(cv, tr, "Slider", y);
-        slider(cv, tr, look, cx + 300.0 * s, y, 0.3, "30%", false, 1.0, s);
+        slider(&mut DrawCtx { cv, tr, s }, look, Spot { right: cx + 300.0 * s, cy: y }, 0.3, "30%", CtlState { hot: false, en: 1.0 });
         y += 52.0 * s;
-        slider(cv, tr, look, cx + 300.0 * s, y, 0.75, "75%", true, 1.0, s);
-        slider(cv, tr, look, cx + 640.0 * s, y, 0.5, "50%", false, 0.4, s);
+        slider(&mut DrawCtx { cv, tr, s }, look, Spot { right: cx + 300.0 * s, cy: y }, 0.75, "75%", CtlState { hot: true, en: 1.0 });
+        slider(&mut DrawCtx { cv, tr, s }, look, Spot { right: cx + 640.0 * s, cy: y }, 0.5, "50%", CtlState { hot: false, en: 0.4 });
         y += 64.0 * s;
         label(cv, tr, "Botões", y);
-        let r1 = button(cv, tr, look, cx + 150.0 * s, y, "Mostrar agora", true, 1.0, s);
-        let r2 = button(cv, tr, look, r1.right() + 140.0 * s, y, "Restaurar", false, 1.0, s);
-        button(cv, tr, look, r2.right() + 150.0 * s, y, "Limpar letras", false, 0.4, s);
+        let r1 = button(&mut DrawCtx { cv, tr, s }, look, Spot { right: cx + 150.0 * s, cy: y }, "Mostrar agora", true, 1.0);
+        let r2 = button(&mut DrawCtx { cv, tr, s }, look, Spot { right: r1.right() + 140.0 * s, cy: y }, "Restaurar", false, 1.0);
+        button(&mut DrawCtx { cv, tr, s }, look, Spot { right: r2.right() + 150.0 * s, cy: y }, "Limpar letras", false, 0.4);
         y += 72.0 * s;
         label(cv, tr, "Texto", y);
         let tfont = if look.dir == Dir::Ilha { Font::Hero } else { Font::Heading };
@@ -1249,7 +1280,14 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
         let x = NAV_W * s + 32.0 * s;
         let split = (x + (w - x) * 0.47).round();
         let cw = split - x - 28.0 * s;
-        let mut y = page_head(cv, tr, look, x, 52.0 * s, cw, s, "Início", "O que você mais usa, num lugar só", &[], 0);
+        let mut y = page_head(
+            &mut DrawCtx { cv, tr, s },
+            look,
+            x,
+            52.0 * s,
+            cw,
+            PageHead { title: "Início", subtitle: "O que você mais usa, num lugar só", tabs: &[], sel: 0 },
+        );
         // Interruptores grandes, 3 por linha.
         ui::text(
             &mut DrawCtx { cv, tr, s },
@@ -1281,7 +1319,7 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
                 cv.fill_round(chip, look.r(5.0, chip.h, s), WHITE, 0.08);
             }
             ui::glyph(&mut DrawCtx { cv, tr, s }, chip, icon, Ink { font: Font::IconSmall, c: WHITE, a: if *on { 1.0 } else { 0.7 } });
-            toggle(cv, look, r.right() - 14.0 * s, chip.cy(), *on, false, 1.0, s);
+            toggle(cv, look, Spot { right: r.right() - 14.0 * s, cy: chip.cy() }, *on, CtlState { hot: false, en: 1.0 }, s);
             ui::text(
                 &mut DrawCtx { cv, tr, s },
                 name,
@@ -1360,7 +1398,15 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
         let ry = y + 44.0 * s + mh + 30.0 * s;
         cv.fill_rrect(Edges { x0: x + 20.0 * s, y0: ry, x1: x + cw - 20.0 * s, y1: ry + s }, 0.0, 0.06, WHITE);
         ui::text(&mut DrawCtx { cv, tr, s }, "Cor de destaque", RectF::new(x + 20.0 * s, ry, 300.0 * s, 52.0 * s), Ink { font: Font::Body, c: WHITE, a: 0.94 });
-        segmented(cv, tr, look, x + cw - 20.0 * s, ry + 26.0 * s, &["Cor da capa", "Cor do Windows", "Personalizada"], 0, None, 1.0, s);
+        segmented(
+            &mut DrawCtx { cv, tr, s },
+            look,
+            Spot { right: x + cw - 20.0 * s, cy: ry + 26.0 * s },
+            &["Cor da capa", "Cor do Windows", "Personalizada"],
+            0,
+            None,
+            1.0,
+        );
         y = panel.bottom() + 22.0 * s;
         // Atalhos para as páginas.
         ui::text(&mut DrawCtx { cv, tr, s }, "TODAS AS OPÇÕES", RectF::new(x + 2.0 * s, y, 300.0 * s, 16.0 * s), Ink { font: Font::Label, c: WHITE, a: 0.5 });
@@ -1399,7 +1445,7 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
             );
         }
         let sr = RectF::new(split, 52.0 * s, w - split - 24.0 * s, h - 52.0 * s - 24.0 * s);
-        stage(cv, tr, ptr, look, sr, s, Scene::Overview, None, cfg, media);
+        stage(&mut DrawCtx { cv, tr, s }, ptr, look, sr, StageSpec { scene: Scene::Overview, caption: None, cfg, media });
     })
 }
 
@@ -1413,7 +1459,14 @@ fn search_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f3
         let x = NAV_W * s + 32.0 * s;
         let split = (x + (w - x) * 0.47).round();
         let cw = split - x - 28.0 * s;
-        let mut y = page_head(cv, tr, look, x, 52.0 * s, cw, s, "Resultados para “cor”", "6 opções em 3 páginas · Esc volta", &[], 0);
+        let mut y = page_head(
+            &mut DrawCtx { cv, tr, s },
+            look,
+            x,
+            52.0 * s,
+            cw,
+            PageHead { title: "Resultados para “cor”", subtitle: "6 opções em 3 páginas · Esc volta", tabs: &[], sel: 0 },
+        );
         let groups: [(&str, &[RowM]); 3] = [
             (
                 "BARRA DE TAREFAS › BOTÕES",
@@ -1434,20 +1487,20 @@ fn search_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f3
         for (head, rows) in groups {
             ui::text(&mut DrawCtx { cv, tr, s }, head, RectF::new(x + 2.0 * s, y, cw, 16.0 * s), Ink { font: Font::Label, c: WHITE, a: 0.5 });
             y += 22.0 * s;
-            y = rows_block(cv, tr, look, x, y, cw, s, rows, Some("cor")) + 18.0 * s;
+            y = rows_block(&mut DrawCtx { cv, tr, s }, look, x, y, cw, rows, Some("cor")) + 18.0 * s;
         }
         let sr = RectF::new(split, 52.0 * s, w - split - 24.0 * s, h - 52.0 * s - 24.0 * s);
         stage(
-            cv,
-            tr,
+            &mut DrawCtx { cv, tr, s },
             ptr,
             look,
             sr,
-            s,
-            Scene::Widget,
-            Some(("Cor do fundo", "Neutro, cor da capa ou de destaque; ou o degradê vivo da capa ou a capa desfocada")),
-            cfg,
-            media,
+            StageSpec {
+                scene: Scene::Widget,
+                caption: Some(("Cor do fundo", "Neutro, cor da capa ou de destaque; ou o degradê vivo da capa ou a capa desfocada")),
+                cfg,
+                media,
+            },
         );
     })
 }
@@ -1493,15 +1546,15 @@ fn round_sheet(tr: &mut TextRenderer, s: f32, media: &MediaInfo) -> (usize, usiz
                 let right = panel.right() - 16.0 * s;
                 let x0 = panel.x + 16.0 * s;
                 let mut y = panel.y + 30.0 * s;
-                toggle(cv, &look, x0 + 46.0 * s, y, false, false, 1.0, s);
-                toggle(cv, &look, x0 + 106.0 * s, y, true, false, 1.0, s);
-                button(cv, tr, &look, right, y, "Mostrar agora", true, 1.0, s);
+                toggle(cv, &look, Spot { right: x0 + 46.0 * s, cy: y }, false, CtlState { hot: false, en: 1.0 }, s);
+                toggle(cv, &look, Spot { right: x0 + 106.0 * s, cy: y }, true, CtlState { hot: false, en: 1.0 }, s);
+                button(&mut DrawCtx { cv, tr, s }, &look, Spot { right, cy: y }, "Mostrar agora", true, 1.0);
                 y += 50.0 * s;
-                segmented(cv, tr, &look, right, y, &["Pequeno", "Normal", "Grande"], 1, None, 1.0, s);
+                segmented(&mut DrawCtx { cv, tr, s }, &look, Spot { right, cy: y }, &["Pequeno", "Normal", "Grande"], 1, None, 1.0);
                 y += 50.0 * s;
-                list(cv, tr, &look, right, y, "Capa desfocada", false, 1.0, s);
+                list(&mut DrawCtx { cv, tr, s }, &look, Spot { right, cy: y }, "Capa desfocada", CtlState { hot: false, en: 1.0 });
                 y += 50.0 * s;
-                slider(cv, tr, &look, right - 4.0 * s, y, 0.6, "60%", false, 1.0, s);
+                slider(&mut DrawCtx { cv, tr, s }, &look, Spot { right: right - 4.0 * s, cy: y }, 0.6, "60%", CtlState { hot: false, en: 1.0 });
                 cv.set_clip(saved);
             }
         }
