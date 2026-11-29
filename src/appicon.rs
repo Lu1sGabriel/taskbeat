@@ -77,7 +77,12 @@ fn package_dir(family: &str) -> Option<std::path::PathBuf> {
     if unsafe { GetPackagesByPackageFamily(&fam, &mut count, Some(names.as_mut_ptr()), &mut len, Some(PWSTR(buf.as_mut_ptr()))) } != ERROR_SUCCESS {
         return None;
     }
-    let full = unsafe { names.first()?.to_string() }.ok()?;
+    // Um pacote que saiu entre as duas chamadas dá sucesso com zero nomes, e o
+    // primeiro continua nulo.
+    let first = names.first().copied().filter(|p| !p.is_null())?;
+    // SAFETY: com sucesso e não nulo, aponta para um texto com NUL dentro de `buf`, que vive até o fim
+    // da função e não é mais escrito.
+    let full = unsafe { first.to_string() }.ok()?;
     let mut plen = 0u32;
     // SAFETY: sem buffer e com `plen` em zero, a API só escreve o tamanho que falta nele.
     let _ = unsafe { GetPackagePathByFullName(&HSTRING::from(&full), &mut plen, None) };

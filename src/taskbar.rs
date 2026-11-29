@@ -323,7 +323,7 @@ fn watch_widgets() {
     let mut last_find: Option<Instant> = None;
     let mut last: Option<RECT> = None;
     loop {
-        let enabled = crate::system::reg_dword(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"), w!("TaskbarDa")) != Some(0);
+        let enabled = crate::system::reg_dword("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "TaskbarDa") != Some(0);
         let rect = if enabled {
             // SAFETY: `e` é o `el` deste laço, com a referência contada por ele e usado só
             // nesta thread. Elemento de uma barra que já fechou devolve erro, não cai.

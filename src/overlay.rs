@@ -267,7 +267,33 @@ unsafe extern "system" fn keyboard_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LR
     unsafe { CallNextHookEx(None, code, wp, lp) }
 }
 
-fn create_window(class: PCWSTR, proc_: WNDPROC, ex_extra: WINDOW_EX_STYLE) -> windows::core::Result<HWND> {
+/// As janelas do overlay. Um tipo fechado: o nome e o procedimento de cada uma
+/// valem o processo inteiro, sem depender de quem cria.
+#[derive(Clone, Copy)]
+enum Class {
+    Widget,
+    UpNext,
+    LockKeys,
+    Flyout,
+    #[cfg(test)]
+    Test,
+}
+
+impl Class {
+    fn parts(self) -> (PCWSTR, WNDPROC, WINDOW_EX_STYLE) {
+        match self {
+            Class::Widget => (w!("TaskbeatWidget"), Some(widget_proc), WS_EX_NOACTIVATE),
+            Class::UpNext => (w!("TaskbeatUpNext"), Some(passive_proc), WS_EX_NOACTIVATE | WS_EX_TRANSPARENT),
+            Class::LockKeys => (w!("TaskbeatLockKeys"), Some(passive_proc), WS_EX_NOACTIVATE | WS_EX_TRANSPARENT),
+            Class::Flyout => (w!("TaskbeatFlyout"), Some(flyout_proc), WINDOW_EX_STYLE(0)),
+            #[cfg(test)]
+            Class::Test => (w!("TaskbeatPresentTest"), Some(passive_proc), WS_EX_NOACTIVATE),
+        }
+    }
+}
+
+fn create_window(kind: Class) -> windows::core::Result<HWND> {
+    let (class, proc_, ex_extra) = kind.parts();
     // SAFETY: sem nome, devolve o módulo do próprio .exe, carregado até o fim do
     // processo, e não conta referência (nada a soltar).
     let hinst: HINSTANCE = unsafe { GetModuleHandleW(None) }?.into();
@@ -311,12 +337,18 @@ pub(crate) struct Surface {
     bmp: HBITMAP,
     old: HGDIOBJ,
     bits: *mut u32,
-    pub w: i32,
-    pub h: i32,
+    w: i32,
+    h: i32,
 }
 
 impl Surface {
+    /// `None` se o Windows não criar, ou com um tamanho que não é de imagem.
     pub fn new(w: i32, h: i32) -> Option<Self> {
+        // Um lado negativo viraria uma DIB de baixo para cima, e a conta das
+        // fatias daria um tamanho absurdo.
+        if w < 1 || h < 1 || w.checked_mul(h).is_none() {
+            return None;
+        }
         // SAFETY: `None` pede um DC compatível com a tela; nenhum ponteiro. O DC é
         // desta thread (o `Surface` guarda ponteiros crus, então não é `Send`).
         let dc = unsafe { CreateCompatibleDC(None) };
@@ -345,6 +377,15 @@ impl Surface {
             let _ = unsafe { DeleteDC(dc) };
             return None;
         };
+        if bits.is_null() {
+            // SAFETY: os dois nasceram acima, o bitmap não foi selecionado e ninguém
+            // mais os tem.
+            unsafe {
+                let _ = DeleteObject(bmp.into());
+                let _ = DeleteDC(dc);
+            }
+            return None;
+        }
         // SAFETY: `dc` e `bmp` acabaram de nascer nesta thread e passam juntos para o
         // `Surface`, cujo Drop devolve `old` antes de apagar os dois.
         let old = unsafe { SelectObject(dc, bmp.into()) };
@@ -357,10 +398,17 @@ impl Surface {
         }
     }
 
+    /// O DC com a DIB selecionada, para um `BitBlt`. Quem **desenha** nele chama
+    /// `GdiFlush` antes do próximo `canvas` ou `pixels`.
+    pub fn dc(&self) -> HDC {
+        self.dc
+    }
+
     pub fn canvas(&mut self) -> Canvas<'_> {
-        // SAFETY: `bits` é a DIB de `new`, w x h de 32 bpp sem sobra por linha (quem cria
-        // passa 1 ou mais em cada lado), alinhada e zerada pelo GDI, viva até o Drop. O
-        // `&mut self` deixa um acesso só; quem desenha por GDI no `dc` chama GdiFlush.
+        // SAFETY: `bits` é a DIB de `new` (que confere os lados e o ponteiro), w x h de
+        // 32 bpp sem sobra por linha, alinhada, viva até o Drop; `w` e `h` são privados
+        // e não mudam. O `&mut self` deixa um acesso só, e o contrato do `dc()` é de quem
+        // desenha por GDI.
         let px = unsafe { std::slice::from_raw_parts_mut(self.bits, (self.w * self.h) as usize) };
         Canvas::new(self.w as usize, self.h as usize, px)
     }
@@ -887,10 +935,10 @@ struct FlyoutSig {
 }
 
 fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
-    let hwnd = create_window(w!("TaskbeatWidget"), Some(widget_proc), WS_EX_NOACTIVATE)?;
-    let popup = create_window(w!("TaskbeatUpNext"), Some(passive_proc), WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)?;
-    let osd = create_window(w!("TaskbeatLockKeys"), Some(passive_proc), WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)?;
-    let flyout = create_window(w!("TaskbeatFlyout"), Some(flyout_proc), WINDOW_EX_STYLE(0))?;
+    let hwnd = create_window(Class::Widget)?;
+    let popup = create_window(Class::UpNext)?;
+    let osd = create_window(Class::LockKeys)?;
+    let flyout = create_window(Class::Flyout)?;
     // SAFETY: sem atributos nem nome, nenhum ponteiro é lido. O handle vai para
     // `ov.timer` e é fechado uma vez, depois do laço.
     let timer = unsafe {
@@ -1143,7 +1191,7 @@ impl Overlay {
         // barra dona): qualquer valor serve e vira só falso.
         let alive = unsafe { IsWindow(Some(self.hwnd)).as_bool() };
         if !alive {
-            match create_window(w!("TaskbeatWidget"), Some(widget_proc), WS_EX_NOACTIVATE) {
+            match create_window(Class::Widget) {
                 Ok(h) => {
                     self.hwnd = h;
                     self.shown = false;
@@ -2633,11 +2681,20 @@ mod tests {
     /// O `present` diz quando o quadro não apareceu (é o que segura a
     /// assinatura do widget): uma janela que não existe, e uma em camadas.
     #[test]
+    fn superficie_so_com_tamanho_de_imagem() {
+        use super::*;
+        for (w, h) in [(0, 8), (8, 0), (-8, 8), (8, -8), (i32::MAX, 2), (65536, 65536)] {
+            assert!(Surface::new(w, h).is_none(), "{w}x{h}");
+        }
+        assert_eq!(Surface::new(3, 5).unwrap().pixels().len(), 15);
+    }
+
+    #[test]
     fn present_diz_se_apareceu() {
         use super::*;
         let s = Surface::new(8, 8).unwrap();
         assert!(!s.present(HWND(std::ptr::null_mut()), 0, 0, 1.0), "sem janela");
-        let h = create_window(w!("TaskbeatPresentTest"), Some(passive_proc), WS_EX_NOACTIVATE).unwrap();
+        let h = create_window(Class::Test).unwrap();
         assert!(s.present(h, -6000, -6000, 1.0));
         // SAFETY: `h` foi criada por este teste, nesta thread, e só é destruída aqui; o
         // `present` seguinte usa o handle morto de propósito, o que é só erro da API.

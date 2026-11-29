@@ -233,8 +233,10 @@ mod policy {
     }
 
     /// Torna a saída `id` a padrão no papel `role`.
-    pub fn set_default(pc: &IPolicyConfig, id: PCWSTR, role: ERole) -> HRESULT {
-        unsafe { pc.SetDefaultEndpoint(id, role) }
+    pub fn set_default(pc: &IPolicyConfig, id: &windows::core::HSTRING, role: ERole) -> HRESULT {
+        // SAFETY: o `pc` só existe se a classe aceitou o IID (a tabela é a de cima), e o `id`
+        // é um texto com NUL vivo durante a chamada.
+        unsafe { pc.SetDefaultEndpoint(PCWSTR(id.as_ptr()), role) }
     }
 }
 use policy::IPolicyConfig;
@@ -251,7 +253,7 @@ fn set_default_output(id: &str) -> Result<()> {
         let pc: IPolicyConfig = CoCreateInstance(&POLICY_CONFIG_CLIENT, None, CLSCTX_ALL)?;
         let id = HSTRING::from(id);
         for role in [eConsole, eMultimedia, eCommunications] {
-            policy::set_default(&pc, PCWSTR(id.as_ptr()), role).ok()?;
+            policy::set_default(&pc, &id, role).ok()?;
         }
     }
     Ok(())
@@ -649,10 +651,14 @@ fn webview_owner(pid: u32, procs: &[crate::audio::process::Proc]) -> u32 {
 }
 
 /// Texto de um PWSTR do COM (e libera a memória dele).
-fn take_str(p: *mut u16) -> String {
+///
+/// # Safety
+/// `p` é nulo ou um texto com NUL do `CoTaskMemAlloc`, entregue aqui uma vez só.
+unsafe fn take_str(p: *mut u16) -> String {
     if p.is_null() {
         return String::new();
     }
+    // SAFETY: não é nulo, e pelo contrato o texto é nosso: copiado antes de ser solto.
     unsafe {
         let s = windows::core::PCWSTR(p).to_string().unwrap_or_default();
         CoTaskMemFree(Some(p as _));

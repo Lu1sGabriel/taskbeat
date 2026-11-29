@@ -12,7 +12,7 @@ use windows::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, SetThreadInformation, SetThreadPriority, THREAD_POWER_THROTTLING_CURRENT_VERSION,
     THREAD_POWER_THROTTLING_EXECUTION_SPEED, THREAD_POWER_THROTTLING_STATE, THREAD_PRIORITY_BELOW_NORMAL, ThreadPowerThrottling,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{HSTRING, PCWSTR, w};
 
 /// Marca a thread atual como trabalho de segundo plano: EcoQoS (núcleos e
 /// frequências mais econômicos no Windows 11) e prioridade abaixo do normal.
@@ -35,8 +35,6 @@ pub fn background_thread() {
     }
 }
 
-/// Devolve ao Windows as páginas que não estão em uso (ex.: as que só serviram
-/// para iniciar ou para a tela de configurações). Voltam sob demanda.
 /// Número da build do Windows (10.0.**19045**), pelo `RtlGetVersion`, que não
 /// mente conforme o manifesto como o `GetVersionEx`. 0 se não der para ler.
 pub fn windows_build() -> u32 {
@@ -60,6 +58,8 @@ pub fn windows_build() -> u32 {
     })
 }
 
+/// Devolve ao Windows as páginas que não estão em uso (ex.: as que só serviram
+/// para iniciar ou para a tela de configurações). Voltam sob demanda.
 pub fn trim_memory() {
     // SAFETY: o pseudo-handle é o do próprio processo. Esvaziar o conjunto de trabalho não tira
     // endereço nenhum do ar: as páginas voltam quando alguém as lê.
@@ -72,18 +72,22 @@ const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: PCWSTR = w!("Taskbeat");
 const LEGACY_RUN_VALUE: PCWSTR = w!("TaskbarVisualizer");
 
-pub fn reg_dword(key: PCWSTR, value: PCWSTR) -> Option<u32> {
+/// Um DWORD de `HKEY_CURRENT_USER`.
+pub fn reg_dword(key: &str, value: &str) -> Option<u32> {
+    let (key, value) = (HSTRING::from(key), HSTRING::from(value));
     let mut data: u32 = 0;
     let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: chave predefinida, e os textos (com NUL) vivem até o fim da função. O
+    // `RRF_RT_REG_DWORD` só deixa passar um u32, o tamanho de `data` dito em `size`.
     let r = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, key, value, RRF_RT_REG_DWORD, None, Some(&mut data as *mut u32 as _), Some(&mut size))
+        RegGetValueW(HKEY_CURRENT_USER, &key, &value, RRF_RT_REG_DWORD, None, Some(&mut data as *mut u32 as _), Some(&mut size))
     };
     (r == ERROR_SUCCESS).then_some(data)
 }
 
 /// Barra de tarefas clara? (Configurações > Personalização > Cores > "modo do Windows").
 pub fn taskbar_is_light() -> bool {
-    reg_dword(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("SystemUsesLightTheme"))
+    reg_dword("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "SystemUsesLightTheme")
         .map(|v| v != 0)
         .unwrap_or(false)
 }
@@ -126,7 +130,7 @@ fn is_neutral(c: Rgb) -> bool {
 
 /// Apps no modo escuro? (Configurações > Personalização > Cores > "modo do aplicativo").
 pub fn apps_use_dark() -> bool {
-    reg_dword(w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("AppsUseLightTheme"))
+    reg_dword("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme")
         .map(|v| v == 0)
         .unwrap_or(true)
 }

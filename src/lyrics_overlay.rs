@@ -572,7 +572,19 @@ struct St {
     toast: Option<(String, Instant)>,
 }
 
-fn register_class(name: windows::core::PCWSTR, proc_: WNDPROC) -> Option<HINSTANCE> {
+/// As classes de janela da letra. Um tipo fechado: o nome e o procedimento valem
+/// o processo inteiro, sem depender de quem registra.
+#[derive(Clone, Copy)]
+enum Class {
+    Lyrics,
+    Guides,
+}
+
+fn register_class(kind: Class) -> Option<HINSTANCE> {
+    let (name, proc_): (windows::core::PCWSTR, WNDPROC) = match kind {
+        Class::Lyrics => (w!("TaskbeatLyrics"), Some(wndproc)),
+        Class::Guides => (w!("TaskbeatLyricsGuides"), Some(guides_proc)),
+    };
     // SAFETY: com `None` é o módulo do .exe, que não descarrega e não tem referência a soltar.
     let hinst: HINSTANCE = unsafe { GetModuleHandleW(None) }.ok()?.into();
     let wc = WNDCLASSEXW {
@@ -584,8 +596,8 @@ fn register_class(name: windows::core::PCWSTR, proc_: WNDPROC) -> Option<HINSTAN
         hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default(),
         ..Default::default()
     };
-    // SAFETY: `wc` é copiada na chamada; `name` é um dos dois `w!` de `run` e `proc_` uma
-    // fn do .exe, válidos enquanto a classe existir (o processo inteiro). Na segunda vez
+    // SAFETY: `wc` é copiada na chamada; `name` é um `w!` e `proc_` uma fn do .exe (os da
+    // `Class`), válidos enquanto a classe existir (o processo inteiro). Na segunda vez
     // que a thread sobe, a classe já existe e isto é só um erro.
     unsafe { RegisterClassExW(&wc) };
     Some(hinst)
@@ -593,8 +605,8 @@ fn register_class(name: windows::core::PCWSTR, proc_: WNDPROC) -> Option<HINSTAN
 
 fn run(shared: Arc<Shared>) {
     let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
-    let Some(hinst) = register_class(w!("TaskbeatLyrics"), Some(wndproc)) else { return finish() };
-    let _ = register_class(w!("TaskbeatLyricsGuides"), Some(guides_proc));
+    let Some(hinst) = register_class(Class::Lyrics) else { return finish() };
+    let _ = register_class(Class::Guides);
     // SAFETY: classe e título são `w!` estáticos e não há dado de criação; as mensagens
     // da criação caem no `wndproc`, que só usa os `thread_local` (o `St` nem existe ainda).
     let made = unsafe {
@@ -680,7 +692,10 @@ fn run(shared: Arc<Shared>) {
         shared,
         hwnd,
     };
-    st.reload_config();
+    if !st.reload_config() {
+        // Desligada entre subir a thread e chegar aqui: ela já se deu por saída.
+        return st.close();
+    }
     st.reload_media();
     if FULL_REQ.swap(false, Ordering::Relaxed) {
         st.set_fullscreen(true);

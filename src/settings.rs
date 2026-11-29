@@ -4642,7 +4642,7 @@ impl Ui {
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: roda na thread que criou `hwnd`, e só o `WM_GETMINMAXINFO` e o
     // `WM_DPICHANGED` leem o `lParam` como ponteiro (o do sistema, explicado lá). O `hdc`
-    // vale do `BeginPaint` ao `EndPaint`, o `surf.dc` enquanto a `surf` vive, e `ps`,
+    // vale do `BeginPaint` ao `EndPaint`, o DC da `surf` enquanto a `surf` vive, e `ps`,
     // `rc`, `tme` e os textos são locais, lidos só durante cada chamada.
     unsafe {
         match msg {
@@ -4670,7 +4670,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                                 u.paint(&mut cv, w as f32, h as f32);
                             }
                             let t1 = Instant::now();
-                            let _ = BitBlt(hdc, dx, dy, dw, dh, Some(surf.dc), dx, dy, SRCCOPY);
+                            let _ = BitBlt(hdc, dx, dy, dw, dh, Some(surf.dc()), dx, dy, SRCCOPY);
                             if perf_log() {
                                 crate::audio::log::info(&format!("PERF paint {dw}x{dh} page={} scroll={:.0} paint={:.2}ms blit={:.2}ms", u.page, u.scroll, (t1 - t0).as_secs_f64() * 1e3, t1.elapsed().as_secs_f64() * 1e3));
                             }

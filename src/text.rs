@@ -546,6 +546,9 @@ impl TextRenderer {
 
     /// Cria um DIB 32bpp `w`×`h` selecionado no DC, chama `draw` e converte os pixels.
     fn with_dib(&self, w: i32, h: i32, draw: impl FnOnce(), read: impl Fn(u32) -> u8) -> Option<Mask> {
+        if w < 1 || h < 1 || w.checked_mul(h).is_none() {
+            return None;
+        }
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -562,13 +565,17 @@ impl TextRenderer {
         // SAFETY: `bmi` e `bits` são locais, usados só durante a chamada; o bitmap é
         // desta função, que o solta no fim.
         let bmp = unsafe { CreateDIBSection(Some(self.dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) }.ok()?;
+        if bits.is_null() {
+            // SAFETY: o bitmap é desta função e não foi selecionado em DC nenhum.
+            let _ = unsafe { DeleteObject(bmp.into()) };
+            return None;
+        }
         // SAFETY: o DC é deste `TextRenderer`, na thread dele, e o bitmap é novo: não
         // está em outro DC.
         let old_bmp = unsafe { SelectObject(self.dc, bmp.into()) };
         draw();
-        // SAFETY: quem chama limita `w` e `h` a 1 ou mais, e o DIB deu certo: `bits` tem
-        // `w`×`h` pixels de 32 bits (um tamanho que não coubesse falharia na criação),
-        // válidos até o `DeleteObject`. O `GdiFlush` termina o desenho antes da leitura.
+        // SAFETY: `w` e `h` são pelo menos 1 e o produto cabe (conferidos acima), e o DIB
+        // deu certo: `bits` tem `w`×`h` pixels de 32 bits, válidos até o `DeleteObject`. O `GdiFlush` termina o desenho antes da leitura.
         let px = unsafe {
             let _ = GdiFlush();
             std::slice::from_raw_parts(bits as *const u32, (w * h) as usize)

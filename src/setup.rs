@@ -979,7 +979,7 @@ fn primary(st: &mut St) -> bool {
 /// Só o Windows a chama, como procedimento da janela criada no `run`.
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: roda na thread do `run`, dona de `hwnd`, e nenhum `lParam` é lido como
-    // ponteiro. O `hdc` vale do `BeginPaint` ao `EndPaint`, o `surf.dc` enquanto a
+    // ponteiro. O `hdc` vale do `BeginPaint` ao `EndPaint`, o DC da `surf` enquanto a
     // `surf` vive, e `ps`, `rc` e `tme` são locais; os cursores são do sistema.
     unsafe {
         match msg {
@@ -996,7 +996,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                             let mut cv = surf.canvas();
                             st.paint(&mut cv, w as f32, h as f32);
                         }
-                        let _ = BitBlt(hdc, 0, 0, w, h, Some(surf.dc), 0, 0, SRCCOPY);
+                        let _ = BitBlt(hdc, 0, 0, w, h, Some(surf.dc()), 0, 0, SRCCOPY);
                         st.surface = Some(surf);
                     }
                 });

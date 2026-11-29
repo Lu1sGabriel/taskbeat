@@ -925,7 +925,7 @@ fn live_card() {
                 closed = true;
             }
             if t >= next {
-                let _ = BitBlt(surf.dc, 0, 0, cw, ch, Some(screen), x0, y0, SRCCOPY);
+                let _ = BitBlt(surf.dc(), 0, 0, cw, ch, Some(screen), x0, y0, SRCCOPY);
                 let _ = GdiFlush();
                 frames.push((t, surf.pixels().iter().map(|p| p | 0xFF00_0000).collect()));
                 next = t + 0.008;
@@ -1011,7 +1011,7 @@ fn live_settings() {
         let mut frames = Vec::new();
         while t0.elapsed().as_secs_f32() < 2.6 {
             let _ = PostMessageW(Some(win), WM_MOUSEMOVE, WPARAM(0), lp(tile.0, tile.1));
-            let _ = BitBlt(surf.dc, 0, 0, cw, ch, Some(screen), o.x, o.y, SRCCOPY);
+            let _ = BitBlt(surf.dc(), 0, 0, cw, ch, Some(screen), o.x, o.y, SRCCOPY);
             let _ = GdiFlush();
             frames.push(surf.pixels().iter().map(|p| p | 0xFF00_0000).collect::<Vec<u32>>());
             std::thread::sleep(Duration::from_millis(18));

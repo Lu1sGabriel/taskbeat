@@ -27,6 +27,17 @@ enum SampleKind {
     I32,
 }
 
+impl SampleKind {
+    /// Bytes de uma amostra de um canal.
+    fn bytes(self) -> usize {
+        match self {
+            SampleKind::F32 | SampleKind::I32 => 4,
+            SampleKind::I24 => 3,
+            SampleKind::I16 => 2,
+        }
+    }
+}
+
 pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
     std::thread::Builder::new()
         .name("audio-loopback".into())
@@ -121,33 +132,44 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
 
 /// Cliente de áudio que capta só o processo `pid` e os filhos dele.
 fn process_client(pid: u32) -> Result<IAudioClient> {
-    // No heap: num prazo esgotado a ativação continua por conta do Windows, e o
-    // que ela lê não pode estar na pilha desta função.
-    let params = Box::into_raw(Box::new(AUDIOCLIENT_ACTIVATION_PARAMS {
-        ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
-        Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
-            ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS { TargetProcessId: pid, ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE },
+    // O que a ativação lê, junto no heap: num prazo esgotado ela continua por
+    // conta do Windows, e nada disso pode estar na pilha desta função.
+    struct Ask {
+        params: AUDIOCLIENT_ACTIVATION_PARAMS,
+        /// O PROPVARIANT do crate libera o conteúdo ao sair de escopo: aqui ele só
+        /// aponta para `params`, que não veio do `CoTaskMemAlloc`.
+        pv: std::mem::ManuallyDrop<PROPVARIANT>,
+    }
+    let ask = Box::into_raw(Box::new(Ask {
+        params: AUDIOCLIENT_ACTIVATION_PARAMS {
+            ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
+            Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
+                ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS { TargetProcessId: pid, ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE },
+            },
         },
+        pv: std::mem::ManuallyDrop::new(PROPVARIANT::default()),
     }));
-    // O PROPVARIANT do crate libera o conteúdo ao sair de escopo: aqui ele só
-    // aponta para `params`, que não veio do `CoTaskMemAlloc`.
-    let mut pv = std::mem::ManuallyDrop::new(PROPVARIANT::default());
-    // SAFETY: o `pv` é nosso e nasce zerado (VT_EMPTY), e o `vt` combina com o campo escrito;
-    // o `cbSize` é o do `Box` apontado, e o `ManuallyDrop` impede o PROPVARIANT de o soltar.
+    // SAFETY: `ask` acabou de sair do `Box` e só esta função o conhece. O `pv` nasce zerado
+    // (VT_EMPTY) e o `vt` combina com o campo escrito; o blob aponta para os `params` ao lado,
+    // com o tamanho deles, pela raiz (`&raw mut`), e o `ManuallyDrop` impede que seja solto.
     unsafe {
+        let params = (&raw mut (*ask).params).cast();
+        let pv = &mut (*ask).pv;
         let inner = &mut *pv.Anonymous.Anonymous;
         inner.vt = VT_BLOB;
-        inner.Anonymous.blob = BLOB { cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32, pBlobData: params.cast() };
+        inner.Anonymous.blob = BLOB { cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32, pBlobData: params };
     }
     let signal = Arc::new((Mutex::new(false), Condvar::new()));
     let handler: IActivateAudioInterfaceCompletionHandler = Activated(signal.clone()).into();
-    let started = unsafe { ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &IAudioClient::IID, Some(&*pv), &handler) };
+    // SAFETY: o nome é estático, e o `pv` (com o que ele aponta) está no heap até a ativação
+    // terminar; o `handler` é contado, e o Windows guarda a referência dele.
+    let started = unsafe { ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &IAudioClient::IID, Some((&raw const (*ask).pv).cast()), &handler) };
     let op = match started {
         Ok(op) => op,
         Err(e) => {
             // SAFETY: vem do `Box::into_raw` acima e este ramo sai em seguida. Não começou:
             // ninguém mais lê os parâmetros.
-            drop(unsafe { Box::from_raw(params) });
+            drop(unsafe { Box::from_raw(ask) });
             return Err(e);
         }
     };
@@ -155,13 +177,13 @@ fn process_client(pid: u32) -> Result<IAudioClient> {
         let (done, cv) = &*signal;
         let (guard, _) = cv.wait_timeout_while(done.lock().unwrap(), Duration::from_secs(5), |d| !*d).unwrap();
         if !*guard {
-            // Vazam de propósito (16 bytes): a ativação ainda pode lê-los.
+            // Vazam de propósito (poucas dezenas de bytes): a ativação ainda pode lê-los.
             return Err(windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "captura por processo não respondeu"));
         }
     }
     // SAFETY: vem do `Box::into_raw`, e os dois ramos de erro já saíram da função. Terminou
     // (o `ActivateCompleted` rodou): ninguém mais lê os parâmetros.
-    drop(unsafe { Box::from_raw(params) });
+    drop(unsafe { Box::from_raw(ask) });
     let mut hr = windows::core::HRESULT(0);
     let mut unk: Option<windows::core::IUnknown> = None;
     // SAFETY: o `ActivateCompleted` já chegou, como a API exige; `hr` e `unk` são locais, e
@@ -412,6 +434,15 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
         }
     };
     let block_align = fmt.nBlockAlign as usize;
+    // Vem do driver: um quadro menor que os canais dele daria índice fora na leitura.
+    if block_align < channels * kind.bytes() {
+        // SAFETY: a única soltura neste caminho, que sai em seguida.
+        unsafe { CoTaskMemFree(Some(fmt_ptr as _)) };
+        return Err(windows::core::Error::new(
+            windows::Win32::Foundation::E_NOTIMPL,
+            format!("formato de mix estranho: {channels} canais de {} bytes num quadro de {block_align}", kind.bytes()),
+        ));
+    }
 
     // Com evento (Windows 10 1703+): acorda só quando chega pacote. Sem ele,
     // ou se o Windows recusar: leitura a cada 10 ms.
@@ -974,12 +1005,14 @@ mod tests {
                 let (mut data, mut n, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
                 // SAFETY: as saídas são locais, e o pacote volta no `ReleaseBuffer` desta volta.
                 unsafe { st.capture.GetBuffer(&mut data, &mut n, &mut flags, None, None).unwrap() };
-                let s = unsafe { std::slice::from_raw_parts(data as *const f32, n as usize * 2) };
-                if flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) == 0 {
-                    peak = s.iter().fold(peak, |p, v| p.max(v.abs()));
+                if flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) == 0 && !data.is_null() {
+                    // SAFETY: `n` quadros estéreo de 4 bytes (o formato pedido no `Initialize`),
+                    // válidos até o `ReleaseBuffer`; como bytes, sem supor alinhamento.
+                    let s = unsafe { std::slice::from_raw_parts(data, n as usize * 8) };
+                    peak = s.as_chunks::<4>().0.iter().fold(peak, |p, b| p.max(f32::from_le_bytes(*b).abs()));
                 }
                 frames += n as usize;
-                // SAFETY: devolve o pacote acima, e o `s` já não é usado.
+                // SAFETY: devolve o pacote acima, que já não é lido.
                 unsafe { st.capture.ReleaseBuffer(n).unwrap() };
             }
         }
