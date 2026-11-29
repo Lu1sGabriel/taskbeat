@@ -190,11 +190,27 @@ impl Ui {
 
 // ---------------------------------------------------------------- prévia (palco)
 
+/// O Windows que a prévia imita: barra clara e papel de parede escuro.
+#[derive(Clone, Copy)]
+pub(super) struct Wall {
+    pub light_tb: bool,
+    pub dark: bool,
+}
+
+/// Onde fica o card da prévia: o canto (x, y) (coordenadas da prévia, com a
+/// margem da sombra) e a linha da barra, de onde ele sai.
+#[derive(Clone, Copy)]
+struct CardSpot {
+    x: f32,
+    y: f32,
+    line: f32,
+}
+
 impl Ui {
     /// Fundo fixo da prévia: o fundo da janela em volta, a moldura do palco,
     /// o "papel de parede" e, nas prévias do widget, a barra de tarefas.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn hero_static(&mut self, cv: &mut Canvas, stage: RectF, inner: RectF, preview: Preview, light_tb: bool, dark: bool, sp: f32) {
+    pub(super) fn hero_static(&mut self, cv: &mut Canvas, stage: RectF, inner: RectF, preview: Preview, wall: Wall, sp: f32) {
+        let Wall { light_tb, dark } = wall;
         let s = self.scale;
         let sk = self.skin();
         let (_, radius) = sk.stage_frame(cv, stage);
@@ -245,7 +261,7 @@ impl Ui {
             ([c[0] + n, c[1] + n, c[2] + n], 1.0)
         });
         let label: Rgb = if dark { [1.0; 3] } else { [0.05, 0.06, 0.12] };
-        self.label(cv, tr("PRÉVIA"), Font::Label, inner.x + 16.0 * s, inner.y + 15.0 * s, 200.0 * s, 16.0 * s, label, 0.7);
+        self.label(cv, tr("PRÉVIA"), RectF::new(inner.x + 16.0 * s, inner.y + 15.0 * s, 200.0 * s, 16.0 * s), Ink { font: Font::Label, c: label, a: 0.7 });
 
         if matches!(preview, Preview::Widget | Preview::Visualizer | Preview::Overview) {
             let bh = 48.0 * sp;
@@ -512,7 +528,7 @@ impl Ui {
             {
                 let mut hc = Canvas::new(hw, hh, &mut px);
                 fill_rows(&mut hc, local, &row);
-                self.hero_static(&mut hc, stage_l, inner_l, preview, sig.key.light_tb, sig.key.wall_dark, sp);
+                self.hero_static(&mut hc, stage_l, inner_l, preview, Wall { light_tb: sig.key.light_tb, dark: sig.key.wall_dark }, sp);
             }
             self.hero_bg = Some(Cached { key: sig.key, w: hw, h: hh, px });
             self.backdrop = None;
@@ -547,14 +563,14 @@ impl Ui {
                 let rc = self.center_box(r, preview, cfg, s);
                 let l = self.preview_card(s, cfg);
                 let at = (rc.cx() - l.w / 2.0, rc.y + 14.0 * s);
-                self.draw_card_at(cv, &l, at, cfg, &sc, s, rc.bottom() + 30.0 * s);
+                self.draw_card_at(cv, &l, CardSpot { x: at.0, y: at.1, line: rc.bottom() + 30.0 * s }, cfg, &sc, s);
             }
             Preview::Overview => {
                 let (wl, wr) = self.widget_geo(r, cfg, &sc.media, s);
                 self.draw_bar_widget(cv, r, cfg, &sc, s);
                 let l = self.preview_card(s, cfg);
                 let (x, y) = self.overview_card_pos(r, &l, &wl, wr, s);
-                self.draw_card_at(cv, &l, (x, y), cfg, &sc, s, r.bottom() - 48.0 * s);
+                self.draw_card_at(cv, &l, CardSpot { x, y, line: r.bottom() - 48.0 * s }, cfg, &sc, s);
                 if self.demo_key() == Some(Key::CardShuffle) {
                     self.preview_caption(cv, r.x + 16.0 * s, r.y + 44.0 * s, 0.0, tr("Exemplo: um player que não deixa mudar o aleatório e o repetir"), s);
                 }
@@ -645,11 +661,10 @@ impl Ui {
         sub.commit(cv);
     }
 
-    /// Card da prévia em (x, y) (coordenadas da prévia, com a margem da sombra).
-    /// Com "Abrir e fechar" acabado de mudar, o card fecha e abre no estilo
-    /// escolhido (`line`: onde fica a barra, de onde ele sai).
-    #[allow(clippy::too_many_arguments)]
-    fn draw_card_at(&mut self, cv: &mut Canvas, l: &ui::CLayout, (x, y): (f32, f32), cfg: &Config, sc: &Scene, s: f32, line: f32) {
+    /// Card da prévia. Com "Abrir e fechar" acabado de mudar, o card fecha e abre
+    /// no estilo escolhido.
+    fn draw_card_at(&mut self, cv: &mut Canvas, l: &ui::CLayout, at: CardSpot, cfg: &Config, sc: &Scene, s: f32) {
+        let CardSpot { x, y, line } = at;
         let launchers = self.shown_launchers(cfg);
         let th = ui::card_theme(cfg, &sc.colors, &sc.media);
         let mut m2 = sc.media.clone();
@@ -810,7 +825,11 @@ impl Ui {
             let fw = (r.w - 48.0 * s).min((r.h - 80.0 * s) * 16.0 / 9.0).max(160.0 * s);
             let fh = fw * 9.0 / 16.0;
             let fr = RectF::new((r.cx() - fw / 2.0).round(), (r.cy() - fh / 2.0 + 14.0 * s).round(), fw.round(), fh.round());
-            lyrics_page::draw_fullscreen_preview(cv, &mut self.lyrics_text, fr, cfg, &sc.colors, &sc.media, sc.pb, s, sc.t);
+            lyrics_page::draw_fullscreen_preview(
+                &mut DrawCtx { cv, tr: &mut self.lyrics_text, s },
+                fr,
+                &lyrics_page::LyricsPreview { cfg, colors: &sc.colors, media: &sc.media, pb: sc.pb, t: sc.t },
+            );
             self.preview_caption(cv, fr.cx(), fr.y - 18.0 * s, 0.5, tr("Tela cheia"), s);
             return;
         }
@@ -818,7 +837,12 @@ impl Ui {
         let tools = if self.demo_key() == Some(Key::Lyrics(LK::Locked)) { 1.0 } else { 0.0 };
         let mut sub = SubCanvas::new(r.x, r.y, r.w, r.h);
         let local = rc.offset(-sub.x, -sub.y);
-        lyrics_page::draw_preview(&mut sub.canvas(), &mut self.lyrics_text, local, cfg, &sc.colors, &sc.media, sc.pb, s, sc.t, tools);
+        lyrics_page::draw_preview(
+            &mut DrawCtx { cv: &mut sub.canvas(), tr: &mut self.lyrics_text, s },
+            local,
+            &lyrics_page::LyricsPreview { cfg, colors: &sc.colors, media: &sc.media, pb: sc.pb, t: sc.t },
+            tools,
+        );
         if cfg.lyrics.show {
             sub.commit(cv);
         } else {

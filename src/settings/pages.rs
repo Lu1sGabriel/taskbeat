@@ -119,14 +119,12 @@ impl Ui {
         on_color(self.accent)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn label(&mut self, cv: &mut Canvas, t: &str, font: Font, x: f32, y: f32, w: f32, h: f32, c: Rgb, a: f32) {
-        ui::text(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, t, RectF::new(x, y, w, h), Ink { font, c, a });
+    pub(super) fn label(&mut self, cv: &mut Canvas, t: &str, r: RectF, ink: Ink) {
+        ui::text(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, t, r, ink);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn label_right(&mut self, cv: &mut Canvas, t: &str, font: Font, right: f32, cy: f32, h: f32, c: Rgb, a: f32) {
-        ui::text_right(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, t, right, cy - h / 2.0, h, Ink { font, c, a });
+    fn label_right(&mut self, cv: &mut Canvas, t: &str, right: f32, cy: f32, h: f32, ink: Ink) {
+        ui::text_right(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, t, right, cy - h / 2.0, h, ink);
     }
 
     pub(super) fn paint(&mut self, cv: &mut Canvas, w: f32, h: f32) {
@@ -268,7 +266,7 @@ impl Ui {
                 Chip::Play(p) => *p == play,
                 Chip::Light(v) => *v == light,
             };
-            sk.chip(cv, &mut self.text, *r, tr(chip_label(*chip)), sel, self.hover == Some(Hit::Chip(k)), 1.0);
+            sk.chip(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, *r, tr(chip_label(*chip)), sel, self.hover == Some(Hit::Chip(k)), 1.0);
         }
     }
 
@@ -292,7 +290,7 @@ impl Ui {
     fn draw_caption(&mut self, cv: &mut Canvas, l: &Layout) {
         let (Some(r), Some((t, d))) = (l.caption, self.caption_text()) else { return };
         let sk = self.skin();
-        sk.caption(cv, &mut self.text, r, t, &d, 1.0);
+        sk.caption(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, r, t, &d, 1.0);
     }
 
     /// Abas da página (fixas, acima da lista).
@@ -307,7 +305,7 @@ impl Ui {
             Some(Hit::Tab(k)) => Some(k),
             _ => None,
         };
-        sk.tabs(cv, &mut self.text, &cells, &labels, l.tab, hover);
+        sk.tabs(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, &cells, &labels, l.tab, hover);
     }
 
     fn draw_nav(&mut self, cv: &mut Canvas, l: &Layout, h: f32) {
@@ -317,13 +315,13 @@ impl Ui {
             sk.frost_flat(cv, RectF::new(10.0 * s, 8.0 * s, NAV_W * s - 16.0 * s, h - 18.0 * s), sk.st.scale(14.0 * s).max(8.0 * s));
         }
         draw_logo(cv, RectF::new(22.0 * s, 20.0 * s, 34.0 * s, 34.0 * s));
-        self.label(cv, "Taskbeat", Font::Display, 66.0 * s, 17.0 * s, 170.0 * s, 24.0 * s, WHITE, 1.0);
+        self.label(cv, "Taskbeat", RectF::new(66.0 * s, 17.0 * s, 170.0 * s, 24.0 * s), Ink { font: Font::Display, c: WHITE, a: 1.0 });
         let (sub, font) =
             if sk.look() == Look::Estudio { (tr("Configurações").to_uppercase(), Font::Label) } else { (tr("Configurações").to_string(), Font::Caption) };
-        self.label(cv, &sub, font, 67.0 * s, 37.0 * s, 170.0 * s, 18.0 * s, WHITE, 0.5);
+        self.label(cv, &sub, RectF::new(67.0 * s, 37.0 * s, 170.0 * s, 18.0 * s), Ink { font, c: WHITE, a: 0.5 });
         let hot = matches!(self.hover, Some(Hit::Search | Hit::SearchClear));
         let q = self.search.clone();
-        sk.search(cv, &mut self.text, l.search, &q, self.search_focus, hot);
+        sk.search(&mut DrawCtx { cv, tr: &mut self.text, s }, l.search, &q, self.search_focus, hot);
         // Seleção: desliza até a página escolhida (some durante a busca).
         if self.search.trim().is_empty() {
             let p = self.nav_pos.clamp(0.0, (PAGES.len() - 1) as f32);
@@ -334,17 +332,17 @@ impl Ui {
         }
         for (name, y) in &l.nav_heads {
             let (t, font) = if sk.look() == Look::Ilha { (tr(name).to_string(), Font::CaptionStrong) } else { (tr(name).to_uppercase(), Font::Label) };
-            self.label(cv, &t, font, 24.0 * s, *y, NAV_W * s - 40.0 * s, 20.0 * s, WHITE, 0.45);
+            self.label(cv, &t, RectF::new(24.0 * s, *y, NAV_W * s - 40.0 * s, 20.0 * s), Ink { font, c: WHITE, a: 0.45 });
         }
         let searching = !self.search.trim().is_empty();
         for (i, page) in PAGES.iter().enumerate() {
             let r = l.nav[i];
             let selected = i == self.page && !searching;
             let hot = self.hover == Some(Hit::Nav(i));
-            sk.nav_item(cv, &mut self.text, r, page.icon, tr(page.name), nav_color(i), selected, hot);
+            sk.nav_item(&mut DrawCtx { cv, tr: &mut self.text, s }, r, NavItem { icon: page.icon, name: tr(page.name), color: nav_color(i) }, selected, hot);
         }
         let version = format!("v{} · {}", env!("CARGO_PKG_VERSION"), tr("feito em Rust"));
-        self.label(cv, &version, Font::Caption, 26.0 * s, h - 34.0 * s, 200.0 * s, 18.0 * s, WHITE, 0.38);
+        self.label(cv, &version, RectF::new(26.0 * s, h - 34.0 * s, 200.0 * s, 18.0 * s), Ink { font: Font::Caption, c: WHITE, a: 0.38 });
     }
 
     fn content_key(&self, l: &Layout) -> ContentKey {
@@ -421,11 +419,11 @@ impl Ui {
             )
         };
         let tfont = if sk.look() == Look::Ilha { Font::Hero } else { Font::Heading };
-        self.label(cv, &title, tfont, x0, l.title_y, tw, 40.0 * s, WHITE, 1.0);
-        self.label(cv, &subtitle, Font::Body, x0 + 1.0 * s, l.title_y + 38.0 * s, tw, 22.0 * s, WHITE, 0.55);
+        self.label(cv, &title, RectF::new(x0, l.title_y, tw, 40.0 * s), Ink { font: tfont, c: WHITE, a: 1.0 });
+        self.label(cv, &subtitle, RectF::new(x0 + 1.0 * s, l.title_y + 38.0 * s, tw, 22.0 * s), Ink { font: Font::Body, c: WHITE, a: 0.55 });
         for (t, y) in &l.heads {
             let (txt, font, a) = if sk.look() == Look::Ilha { (t.clone(), Font::BodyStrong, 0.8) } else { (t.to_uppercase(), Font::Label, 0.5) };
-            self.label(cv, &txt, font, x0 + 2.0 * s, *y, tw, 20.0 * s, WHITE, a);
+            self.label(cv, &txt, RectF::new(x0 + 2.0 * s, *y, tw, 20.0 * s), Ink { font, c: WHITE, a });
         }
         for (ri, row) in l.rows.iter().enumerate() {
             if row.hidden {
@@ -470,11 +468,16 @@ impl Ui {
         if two_lines {
             let sub = if *key == Key::BrowserExt { browser_ext_status() } else { tr(desc).to_string() };
             let font = if matches!(kind, Kind::Link(_)) { Font::BodyStrong } else { Font::Body };
-            self.label(cv, tr(title), font, tx, r.card.y + 9.0 * s, tw, 22.0 * s, WHITE, 0.94 * en);
-            self.label(cv, &sub, Font::Caption, tx, r.card.y + 31.0 * s, tw, 20.0 * s, WHITE, 0.55 * en);
+            self.label(cv, tr(title), RectF::new(tx, r.card.y + 9.0 * s, tw, 22.0 * s), Ink { font, c: WHITE, a: 0.94 * en });
+            self.label(cv, &sub, RectF::new(tx, r.card.y + 31.0 * s, tw, 20.0 * s), Ink { font: Font::Caption, c: WHITE, a: 0.55 * en });
         } else {
             let font = if matches!(kind, Kind::Expander) { Font::BodyStrong } else { Font::Body };
-            self.label(cv, tr(title), font, tx, r.card.y, tw, rh, WHITE, (if matches!(kind, Kind::Expander) { 0.85 } else { 0.94 }) * en);
+            self.label(
+                cv,
+                tr(title),
+                RectF::new(tx, r.card.y, tw, rh),
+                Ink { font, c: WHITE, a: (if matches!(kind, Kind::Expander) { 0.85 } else { 0.94 }) * en },
+            );
         }
         if !st.enabled {
             let w = self.text.mask(tr(title), Font::Body, tw.max(1.0) as i32, rh as i32, Align::Left).used_width();
@@ -491,19 +494,26 @@ impl Ui {
             Kind::Toggle => sk.switch(cv, r.ctl, a.toggle, a.hover, en),
             Kind::Segmented(opts) => {
                 let names: Vec<&str> = opts.iter().map(|o| tr(o)).collect();
-                sk.segmented(cv, &mut self.text, r.ctl, &r.segs, &names, v.max(0) as usize, a.seg, st.seg_hover, en);
+                sk.segmented(
+                    &mut DrawCtx { cv, tr: &mut self.text, s },
+                    &Segments { track: r.ctl, cells: &r.segs, opts: &names },
+                    v.max(0) as usize,
+                    a.seg,
+                    st.seg_hover,
+                    en,
+                );
             }
             Kind::Choice(names) => {
                 let name = tr(names.get(v.max(0) as usize).copied().unwrap_or(""));
-                sk.choice(cv, &mut self.text, r.ctl, name, a.hover, en);
+                sk.choice(&mut DrawCtx { cv, tr: &mut self.text, s }, r.ctl, name, a.hover, en);
             }
             Kind::Slider { min, max, .. } => {
                 let label = value_label(*kind, *key, v);
-                sk.slider(cv, &mut self.text, r.ctl, (v - min) as f32 / (max - min) as f32, &label, a.hover, en);
+                sk.slider(&mut DrawCtx { cv, tr: &mut self.text, s }, r.ctl, (v - min) as f32 / (max - min) as f32, &label, a.hover, en);
             }
             // Com a extensão conectada, não há o que instalar: só o texto.
             Kind::Button(_) if *key == Key::BrowserExt && ext_connected() => {}
-            Kind::Button(t) => sk.button(cv, &mut self.text, r.ctl, tr(t), primary_button(*key), a.hover, en),
+            Kind::Button(t) => sk.button(&mut DrawCtx { cv, tr: &mut self.text, s }, r.ctl, tr(t), primary_button(*key), a.hover, en),
             Kind::Info => {}
             Kind::AppList => self.draw_app_list(cv, ri, r, en),
             Kind::Color => self.draw_picker(cv, ri, r, *key, en),
@@ -511,8 +521,8 @@ impl Ui {
                 let lw = self.text.mask(tr(title), Font::BodyStrong, (300.0 * s) as i32, rh as i32, Align::Left).used_width();
                 let sum = adv_summary(r.page, r.item);
                 let sx = tx + lw + 12.0 * s;
-                self.label(cv, &sum, Font::Caption, sx, r.card.y, (r.ctl.x - sx - 8.0 * s).max(10.0), rh, WHITE, 0.45 * en);
-                sk.chevron(cv, &mut self.text, r.ctl, v != 0, en);
+                self.label(cv, &sum, RectF::new(sx, r.card.y, (r.ctl.x - sx - 8.0 * s).max(10.0), rh), Ink { font: Font::Caption, c: WHITE, a: 0.45 * en });
+                sk.chevron(&mut DrawCtx { cv, tr: &mut self.text, s }, r.ctl, v != 0, en);
             }
             Kind::Link(_) => {
                 ui::glyph(&mut DrawCtx { cv, tr: &mut self.text, s }, r.ctl, "\u{E76C}", Ink { font: Font::IconSmall, c: WHITE, a: (0.55 + 0.4 * hover) * en })
@@ -557,7 +567,7 @@ impl Ui {
         let sw = r.ctl;
         cv.fill_round(sw, 8.0 * s, cur, en.max(0.5));
         cv.stroke_round(sw, 8.0 * s, s, fg, 0.25);
-        self.label_right(cv, &hex_of(rgb), Font::Body, sw.x - 12.0 * s, sw.cy(), 22.0 * s, fg, 0.8 * en);
+        self.label_right(cv, &hex_of(rgb), sw.x - 12.0 * s, sw.cy(), 22.0 * s, Ink { font: Font::Body, c: fg, a: 0.8 * en });
         if r.segs.len() <= PICK_HEX {
             return;
         }
@@ -617,13 +627,18 @@ impl Ui {
             Some(t) => format!("#{t}"),
             None => hex_of(rgb),
         };
-        self.label(cv, &shown, Font::Body, hx.x + 12.0 * s, hx.y, hx.w - 20.0 * s, hx.h, fg, en);
+        self.label(cv, &shown, RectF::new(hx.x + 12.0 * s, hx.y, hx.w - 20.0 * s, hx.h), Ink { font: Font::Body, c: fg, a: en });
         if editing.is_some() {
             let tw = self.text.mask(&shown, Font::Body, (hx.w - 20.0 * s) as i32, hx.h as i32, Align::Left).used_width();
             let cx = hx.x + 13.0 * s + tw;
             cv.fill_rrect(Edges { x0: cx, y0: hx.y + 8.0 * s, x1: cx + 1.5 * s, y1: hx.bottom() - 8.0 * s }, 0.5 * s, 1.0, fg);
         }
-        self.label(cv, tr("Clique e digite o código (ex.: FF6B9A)"), Font::Caption, hx.x, hx.bottom() + 4.0 * s, 300.0 * s, 18.0 * s, fg, 0.5 * en);
+        self.label(
+            cv,
+            tr("Clique e digite o código (ex.: FF6B9A)"),
+            RectF::new(hx.x, hx.bottom() + 4.0 * s, 300.0 * s, 18.0 * s),
+            Ink { font: Font::Caption, c: fg, a: 0.5 * en },
+        );
     }
 
     /// Todos os apps de música achados, na ordem escolhida, com "à mostra?".
@@ -651,7 +666,12 @@ impl Ui {
         let apps = self.app_list(&cfg);
         if apps.is_empty() {
             if let Some(row) = r.segs.first() {
-                self.label(cv, tr("Nenhum app de música encontrado"), Font::Caption, row.x + 12.0 * s, row.y, row.w, row.h, fg, 0.6 * en);
+                self.label(
+                    cv,
+                    tr("Nenhum app de música encontrado"),
+                    RectF::new(row.x + 12.0 * s, row.y, row.w, row.h),
+                    Ink { font: Font::Caption, c: fg, a: 0.6 * en },
+                );
             }
             return;
         }
@@ -708,7 +728,12 @@ impl Ui {
         }
         let (tw, th) = sk.toggle_size();
         let sw = RectF::new(row.right() - 12.0 * s - tw, row.cy() - th / 2.0, tw, th);
-        self.label(cv, &app.name, Font::Body, ir.right() + 12.0 * s, row.y, sw.x - ir.right() - 40.0 * s, row.h, WHITE, if on { en } else { 0.55 * en });
+        self.label(
+            cv,
+            &app.name,
+            RectF::new(ir.right() + 12.0 * s, row.y, sw.x - ir.right() - 40.0 * s, row.h),
+            Ink { font: Font::Body, c: WHITE, a: if on { en } else { 0.55 * en } },
+        );
         sk.switch(cv, sw, if on { 1.0 } else { 0.0 }, if hot { 1.0 } else { 0.0 }, en);
     }
 
@@ -745,7 +770,7 @@ impl Ui {
         }
         let r = r.offset(0.0, ((1.0 - ui::ease_enter(a)) * 4.0 * s).round());
         let sk = self.skin();
-        sk.tip(cv, &mut self.text, r, msg, a);
+        sk.tip(&mut DrawCtx { cv, tr: &mut self.text, s }, r, msg, a);
     }
 }
 

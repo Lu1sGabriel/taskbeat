@@ -250,7 +250,7 @@ mod lyrics_page;
 
 /// Controles nos três visuais.
 mod controls;
-use controls::{Skin, WHITE, nav_color};
+use controls::{NavItem, Segments, Skin, WHITE, nav_color};
 
 // ---------------------------------------------------------------- estado da janela
 
@@ -775,7 +775,7 @@ mod tests {
             let light_tb = self.preview_light(&cfg);
             let wall_dark = self.wall_dark();
             let mut bg = vec![0u32; hw * hh];
-            self.hero_static(&mut Canvas::new(hw, hh, &mut bg), local, local, preview, light_tb, wall_dark, s);
+            self.hero_static(&mut Canvas::new(hw, hh, &mut bg), local, local, preview, Wall { light_tb, dark: wall_dark }, s);
             let key = HeroKey { preview, w: hw as i32, h: hh as i32, scale: s.to_bits(), light_tb, wall_dark, skin: 0 };
             self.hero_bg = Some(Cached { key, w: hw, h: hh, px: bg.clone() });
             self.backdrop = None;

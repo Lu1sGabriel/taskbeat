@@ -499,22 +499,23 @@ fn draw_status(cv: &mut Canvas, tr: &mut TextRenderer, band: RectF, cfg: &Config
     );
 }
 
+/// O que a prévia da letra mostra.
+pub(super) struct LyricsPreview<'a> {
+    pub cfg: &'a Config,
+    pub colors: &'a Colors,
+    pub media: &'a MediaInfo,
+    pub pb: Playback,
+    /// Instante da letra de exemplo e do fundo animado (s).
+    pub t: f32,
+}
+
 /// A sobreposição na prévia, com a música de agora (ou a de exemplo) e a letra de exemplo.
 /// `tr` é só da prévia da letra: fica na escala dela (trocar a escala apaga o cache).
 /// `tools`: a barrinha de cima (travar, tela cheia, fechar) à mostra (0..1).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_preview(
-    cv: &mut Canvas,
-    tr: &mut TextRenderer,
-    r: RectF,
-    cfg: &Config,
-    colors: &Colors,
-    media: &MediaInfo,
-    pb: Playback,
-    s: f32,
-    t: f32,
-    tools: f32,
-) {
+pub(super) fn draw_preview(ctx: &mut DrawCtx, r: RectF, p: &LyricsPreview, tools: f32) {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
+    let LyricsPreview { cfg, colors, media, pb, t } = *p;
     SAMPLE.with(|(l, lines)| {
         let lines = crate::lyrics::with_gaps(lines);
         let n_text = lines.len();
@@ -560,18 +561,10 @@ pub(super) fn draw_preview(
 }
 
 /// Tela cheia da letra em miniatura (no retângulo `r`), com o fundo animado.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_fullscreen_preview(
-    cv: &mut Canvas,
-    tr: &mut TextRenderer,
-    r: RectF,
-    cfg: &Config,
-    colors: &Colors,
-    media: &MediaInfo,
-    pb: Playback,
-    s: f32,
-    t: f32,
-) {
+pub(super) fn draw_fullscreen_preview(ctx: &mut DrawCtx, r: RectF, p: &LyricsPreview) {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
+    let LyricsPreview { cfg, colors, media, pb, t } = *p;
     SAMPLE.with(|(l, lines)| {
         let lines = crate::lyrics::with_gaps(lines);
         let n_text = lines.len();
