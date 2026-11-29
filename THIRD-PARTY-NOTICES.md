@@ -44,7 +44,6 @@ Arquivo gerado por `python tools/third_party_notices.py`.
 | objc2-core-graphics | 0.3.2 | Zlib OR Apache-2.0 OR MIT | app | Mac | https://github.com/madsmtm/objc2 |
 | objc2-core-image | 0.3.2 | Zlib OR Apache-2.0 OR MIT | app | Mac | https://github.com/madsmtm/objc2 |
 | objc2-core-text | 0.3.2 | Zlib OR Apache-2.0 OR MIT | app | Mac | https://github.com/madsmtm/objc2 |
-| objc2-core-video | 0.3.2 | Zlib OR Apache-2.0 OR MIT | app | Mac | https://github.com/madsmtm/objc2 |
 | objc2-encode | 4.1.0 | MIT | app | Mac | https://github.com/madsmtm/objc2 |
 | objc2-foundation | 0.3.2 | MIT | app | Mac | https://github.com/madsmtm/objc2 |
 | objc2-io-surface | 0.3.2 | Zlib OR Apache-2.0 OR MIT | app | Mac | https://github.com/madsmtm/objc2 |
