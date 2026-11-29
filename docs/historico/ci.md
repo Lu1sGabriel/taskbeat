@@ -108,7 +108,11 @@ script apaga o arquivo.
 `XDG_STATE_HOME` (onde fica o `crash.log` do Linux) passa a ser temporário, e o do
 Mac tem a mesma cópia.
 
-**Pendente:** o `soak-local.ps1` recusa rodar com qualquer processo `taskbeat` aberto,
-e o host da extensão do navegador é um `Taskbeat.exe` que continua aberto depois do
-"Sair" (só fecha quando o navegador fecha a conexão). Lido no código, não executado. A
-instância única é o mutex `Local\Taskbeat.SingleInstance`, que o host não segura.
+**Soak local, instância:** a conferência de "já há um Taskbeat aberto" passa do nome do
+processo para o mutex da instância única (`ff73f3b`). O host da extensão do navegador
+também é um `Taskbeat.exe` e continua aberto depois do "Sair": o soak recusava começar.
+Testados sem abrir o app: com o Taskbeat aberto recusa; sem o mutex, segue.
+
+**Ao rodar:** o host da extensão se liga ao app do soak, e o `taskbeat.log` (detalhado)
+pode ter títulos e abas da pessoa. Passe `-Out` para uma pasta fora do repositório (o
+`soak-out/` não está no `.gitignore`).
