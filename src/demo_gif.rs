@@ -536,7 +536,10 @@ fn demo_gif() {
                 };
                 let pop = layer(uw, uh, |c| {
                     let th = ui::card_theme(&cfg, &colors, &media);
-                    ui::draw_upnext(c, &mut tr, &cfg, &colors, &media, &th, s, tp, total, None);
+                    ui::draw_upnext(
+                        &mut DrawCtx { cv: c, tr: &mut tr, s },
+                        &ui::UpNextFrame { cfg: &cfg, colors: &colors, media: &media, th: &th, t: tp, total, backdrop: None },
+                    );
                 });
                 let ux = (wx + 2.0 * s - m).min(W - uw + m - 16.0 * s).round();
                 let uy = (bar.y - (uh - m) - 10.0 * s + (1.0 - e) * 18.0 * s).round();
@@ -557,7 +560,10 @@ fn demo_gif() {
                 };
                 let osd = layer(ow, oh, |c| {
                     let th = ui::osd_theme(&cfg, &colors);
-                    ui::draw_osd(c, &mut tr, &cfg, &colors, &th, s, crate::i18n::tr("Caps Lock"), false, true, to, None);
+                    ui::draw_osd(
+                        &mut DrawCtx { cv: c, tr: &mut tr, s },
+                        &ui::OsdFrame { cfg: &cfg, colors: &colors, th: &th, key: crate::i18n::tr("Caps Lock"), num: false, on: true, t: to, backdrop: None },
+                    );
                 });
                 let ox = (W / 2.0 - ow / 2.0).round();
                 let oy = (bar.y - oh + m - 20.0 * s + (1.0 - e) * 14.0 * s).round();
@@ -780,7 +786,10 @@ fn mac_gif(name: &str, has_notch: bool) {
                 };
                 let osd = layer(ow, oh, |c| {
                     let th = ui::osd_theme(&cfg, &colors0);
-                    ui::draw_osd(c, &mut tr, &cfg, &colors0, &th, S, crate::i18n::tr("Caps Lock"), false, true, to, None);
+                    ui::draw_osd(
+                        &mut DrawCtx { cv: c, tr: &mut tr, s: S },
+                        &ui::OsdFrame { cfg: &cfg, colors: &colors0, th: &th, key: crate::i18n::tr("Caps Lock"), num: false, on: true, t: to, backdrop: None },
+                    );
                 });
                 let k = 0.88 + 0.12 * e;
                 let (zw, zh) = (ow * k, oh * k);

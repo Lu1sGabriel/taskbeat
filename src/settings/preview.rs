@@ -569,7 +569,10 @@ impl Ui {
                 let mut sub = SubCanvas::new(rc.cx() - uw / 2.0, rc.y + 12.0 * s, uw, uh);
                 let backdrop =
                     ui::card_wants_backdrop(cfg).then(|| self.preview_backdrop(ui::upnext_card(s).offset(sub.x, sub.y), ui::glass_blur_px(cfg, s))).flatten();
-                ui::draw_upnext(&mut sub.canvas(), &mut self.preview_text, cfg, &sc.colors, &sc.media, &th, s, tt, total, backdrop.as_deref());
+                ui::draw_upnext(
+                    &mut DrawCtx { cv: &mut sub.canvas(), tr: &mut self.preview_text, s },
+                    &ui::UpNextFrame { cfg, colors: &sc.colors, media: &sc.media, th: &th, t: tt, total, backdrop: backdrop.as_deref() },
+                );
                 if on {
                     sub.commit(cv);
                 } else {
@@ -731,17 +734,8 @@ impl Ui {
         match osd_phase(cfg, sc.t, names.len()) {
             None => {
                 ui::draw_osd(
-                    &mut Canvas::new(w, h, &mut px),
-                    &mut self.preview_text,
-                    cfg,
-                    &sc.colors,
-                    &th,
-                    s,
-                    tr("Caps Lock"),
-                    false,
-                    true,
-                    1.0,
-                    backdrop.as_deref(),
+                    &mut DrawCtx { cv: &mut Canvas::new(w, h, &mut px), tr: &mut self.preview_text, s },
+                    &ui::OsdFrame { cfg, colors: &sc.colors, th: &th, key: tr("Caps Lock"), num: false, on: true, t: 1.0, backdrop: backdrop.as_deref() },
                 );
                 cv.composite(osd.x as i32, osd.y as i32, &px, w, h, 0.32);
                 self.preview_caption(cv, osd.cx(), card.cy(), 0.5, tr("Desligado"), s);
@@ -749,7 +743,10 @@ impl Ui {
             Some((k, on, tt, e)) => {
                 let (name, num) = names[k];
                 if e > 0.0 {
-                    ui::draw_osd(&mut Canvas::new(w, h, &mut px), &mut self.preview_text, cfg, &sc.colors, &th, s, name, num, on, tt, backdrop.as_deref());
+                    ui::draw_osd(
+                        &mut DrawCtx { cv: &mut Canvas::new(w, h, &mut px), tr: &mut self.preview_text, s },
+                        &ui::OsdFrame { cfg, colors: &sc.colors, th: &th, key: name, num, on, t: tt, backdrop: backdrop.as_deref() },
+                    );
                     match cfg.osd_anim {
                         OsdAnim::Slide => cv.composite(osd.x as i32, (osd.y + (1.0 - e) * 18.0 * s).round() as i32, &px, w, h, e),
                         OsdAnim::Fade => cv.composite(osd.x as i32, osd.y as i32, &px, w, h, e),

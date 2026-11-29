@@ -20,7 +20,7 @@ use crate::shared::{Launcher, MediaCmd, MediaInfo, MixCmd, Shared, WebCmd};
 use crate::system;
 use crate::taskbar::{self, Placement};
 use crate::text::TextRenderer;
-use crate::ui::{self, CLayout, Hit, Interact, Playback, WLayout};
+use crate::ui::{self, CLayout, DrawCtx, Hit, Interact, Playback, WLayout};
 use crate::volume::Volume;
 use crate::vsync::{Pacer, Target};
 use std::cell::{Cell, RefCell};

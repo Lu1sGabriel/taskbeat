@@ -560,7 +560,9 @@ fn panel(cv: &mut Canvas, g: &Geo, v: &View, th: &Theme) {
 fn draw_panel(cv: &mut Canvas, g: &Geo, v: &View, th: &Theme) {
     let s = v.s;
     match v.lc.background {
-        Background::Artwork | Background::AlbumColor => ui::card_background(cv, g.card, g.radius, v.card_cfg, v.colors, v.media, th, s, None),
+        Background::Artwork | Background::AlbumColor => {
+            ui::card_background(cv, &ui::BgSpec { card: g.card, radius: g.radius, cfg: v.card_cfg, colors: v.colors, media: v.media, th, s, backdrop: None })
+        }
         Background::Dark => {
             cv.drop_shadow(g.card, g.radius, 18.0 * s, 4.0 * s, 0.35);
             cv.fill_round(g.card, g.radius, [0.04, 0.04, 0.05], 0.66);
@@ -962,14 +964,14 @@ fn compact_header(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th:
     let e = v.change.map(|(_, p)| ui::ease_out_cubic(p)).unwrap_or(1.0);
     match v.change {
         Some((old, _)) => {
-            ui::draw_art_a(cv, tr, g.art, old, th, crate::config::Shape::Rounded, s, None, 1.0 - e);
-            ui::draw_art_a(cv, tr, g.art, m, th, crate::config::Shape::Rounded, s, None, e);
+            ui::draw_art_a(&mut DrawCtx { cv, tr, s }, g.art, old, th, crate::config::Shape::Rounded, None, 1.0 - e);
+            ui::draw_art_a(&mut DrawCtx { cv, tr, s }, g.art, m, th, crate::config::Shape::Rounded, None, e);
         }
         None => {
             if let Some(a) = &m.art {
                 ui::art_shadow(cv, g.art, rad, a, th, s);
             }
-            ui::draw_art(cv, tr, g.art, m, th, crate::config::Shape::Rounded, s, None);
+            ui::draw_art(&mut DrawCtx { cv, tr, s }, g.art, m, th, crate::config::Shape::Rounded, None);
         }
     }
     let clip = cv.clip_rect();
@@ -1010,7 +1012,13 @@ fn compact_header(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th:
         &it,
         Hit::Prev,
     );
-    ui::play_button(cv, tr, g.play, g.play_size, v.card_cfg.play_shape, &ct, &it, v.pb.playing, m.can_toggle, s);
+    ui::play_button(
+        &mut DrawCtx { cv, tr, s },
+        g.play,
+        ui::PlayBtn { size: g.play_size, shape: v.card_cfg.play_shape, playing: v.pb.playing, enabled: m.can_toggle },
+        &ct,
+        &it,
+    );
     ui::ctrl_glyph(
         &mut DrawCtx { cv, tr, s },
         g.next,
@@ -1026,7 +1034,7 @@ fn compact_header(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th:
         t = p;
     }
     let hot = m.can_seek && (v.it.hover == Some(Hit::Seek) || v.it.drag == Some(Hit::Seek));
-    ui::slider(cv, b.x, b.right(), b.cy(), t, th, hot, hot, s * 0.8);
+    ui::slider(cv, ui::SliderPos { x0: b.x, x1: b.right(), cy: b.cy(), t }, th, hot, hot, s * 0.8);
     if v.lc.show_time && m.dur > 0.0 {
         let pos = t as f64 * m.dur;
         ui::text(
@@ -1064,7 +1072,7 @@ fn compact_header(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th:
         if let Some((x0, x1)) = vol_track(g, s) {
             let hot = v.it.hover == Some(Hit::Vol) || v.it.drag == Some(Hit::Vol);
             let fill = if v.pb.muted { 0.0 } else { lv };
-            ui::slider(cv, x0, x1, g.vol.cy(), fill, th, hot, hot, s * 0.8);
+            ui::slider(cv, ui::SliderPos { x0, x1, cy: g.vol.cy(), t: fill }, th, hot, hot, s * 0.8);
         }
     }
 }
@@ -1110,7 +1118,7 @@ fn fullscreen_left(
                     lc.draw_image_cover(off(g.art), a, rad, 1.0);
                     lc.stroke_round(off(g.art), rad, s, [1.0; 3], 0.10);
                 }
-                None => ui::draw_art(&mut lc, tr, off(g.art), m, th, crate::config::Shape::Rounded, s, None),
+                None => ui::draw_art(&mut DrawCtx { cv: &mut lc, tr, s }, off(g.art), m, th, crate::config::Shape::Rounded, None),
             }
             let title = if !m.present() {
                 crate::i18n::tr("Nada tocando").to_string()
@@ -1148,7 +1156,7 @@ fn fullscreen(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th: &Th
     if let Some(p) = v.pb.seek_preview {
         t = p;
     }
-    ui::slider(cv, g.bar.x, g.bar.right(), g.bar.cy(), t, th, hot, hot, s);
+    ui::slider(cv, ui::SliderPos { x0: g.bar.x, x1: g.bar.right(), cy: g.bar.cy(), t }, th, hot, hot, s);
     let pos = t as f64 * m.dur;
     if v.lc.show_time {
         ui::text(
@@ -1188,7 +1196,13 @@ fn fullscreen(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th: &Th
         toggle(cv, tr, g.shuffle, G_SHUFFLE, v.pb.shuffle, Hit::Shuffle);
     }
     ui::ctrl_glyph(&mut DrawCtx { cv, tr, s: k }, g.prev, G_PREV, Ink { font: Font::Icon, c: ct.fg, a: 1.0 }, &it, Hit::Prev);
-    ui::play_button(cv, tr, g.play, g.play_size, v.card_cfg.play_shape, &ct, &it, v.pb.playing, m.can_toggle, s * 1.5);
+    ui::play_button(
+        &mut DrawCtx { cv, tr, s: s * 1.5 },
+        g.play,
+        ui::PlayBtn { size: g.play_size, shape: v.card_cfg.play_shape, playing: v.pb.playing, enabled: m.can_toggle },
+        &ct,
+        &it,
+    );
     ui::ctrl_glyph(&mut DrawCtx { cv, tr, s: k }, g.next, G_NEXT, Ink { font: Font::Icon, c: ct.fg, a: 1.0 }, &it, Hit::Next);
     if m.can_repeat {
         let gl = if v.pb.repeat == 1 { G_REPEAT_ONE } else { G_REPEAT_ALL };

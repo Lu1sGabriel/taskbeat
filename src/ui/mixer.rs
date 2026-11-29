@@ -119,7 +119,7 @@ pub(super) fn mixer_section(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout,
             if let Some((x0, x1)) = l.mix_track(i, s) {
                 // Mesma cor do slider de volume principal, logo acima.
                 let v = mx.fill.get(i).copied().unwrap_or(if app.muted { 0.0 } else { app.volume });
-                slider(cv, x0, x1, slider_r.cy(), v, th, hot, hot, s);
+                slider(cv, SliderPos { x0, x1, cy: slider_r.cy(), t: v }, th, hot, hot, s);
             }
             let mh = Hit::MixMute(i as u8);
             if f.it.hover == Some(mh) {

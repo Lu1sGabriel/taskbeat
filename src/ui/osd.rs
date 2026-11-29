@@ -53,22 +53,27 @@ pub fn osd_theme(cfg: &Config, colors: &Colors) -> Theme {
     Theme { fg, accent, on_accent: on_color(accent), dark, style: Style::of(cfg) }
 }
 
+/// Um quadro do aviso de teclas.
+pub struct OsdFrame<'a> {
+    pub cfg: &'a Config,
+    pub colors: &'a Colors,
+    pub th: &'a Theme,
+    /// Nome da tecla.
+    pub key: &'a str,
+    /// Num Lock (senão Caps Lock).
+    pub num: bool,
+    pub on: bool,
+    /// Segundos desde que apareceu.
+    pub t: f32,
+    /// O que está atrás, já desfocado (material acrílico).
+    pub backdrop: Option<&'a Image>,
+}
+
 /// Aviso de tecla de bloqueio: cartão (sólido, acrílico ou colorido) com ícone
-/// que "acende" quando liga. `num`: Num Lock (senão Caps Lock). `backdrop`: o
-/// que está atrás, já desfocado, para o material acrílico.
-pub fn draw_osd(
-    cv: &mut Canvas,
-    tr: &mut TextRenderer,
-    cfg: &Config,
-    colors: &Colors,
-    th: &Theme,
-    s: f32,
-    key: &str,
-    num: bool,
-    on: bool,
-    t: f32,
-    backdrop: Option<&Image>,
-) {
+/// que "acende" quando liga.
+pub fn draw_osd(ctx: &mut DrawCtx, f: &OsdFrame) {
+    let s = ctx.s;
+    let OsdFrame { cfg, colors, th, key, num, on, t, backdrop } = *f;
     let m = SHADOW_MARGIN * s;
     let k = s * cfg.osd_size.factor();
     let (cw, ch) = osd_card(s, cfg);
@@ -80,24 +85,24 @@ pub fn draw_osd(
         OsdShape::Square => 5.0 * k,
     };
     let opacity = cfg.osd_opacity as f32 / 100.0;
-    cv.drop_shadow(card, radius, 22.0 * s, 7.0 * s, (if th.dark { 0.5 } else { 0.22 }) * (0.4 + 0.6 * opacity));
+    ctx.cv.drop_shadow(card, radius, 22.0 * s, 7.0 * s, (if th.dark { 0.5 } else { 0.22 }) * (0.4 + 0.6 * opacity));
     let base: Rgb = if th.dark { [0.13, 0.13, 0.14] } else { [0.975, 0.975, 0.98] };
     match (cfg.osd_material, backdrop) {
-        (OsdMaterial::Accent, _) => cv.fill_round(card, radius, osd_accent_bg(cfg, colors), opacity),
+        (OsdMaterial::Accent, _) => ctx.cv.fill_round(card, radius, osd_accent_bg(cfg, colors), opacity),
         (OsdMaterial::Acrylic, Some(b)) => {
             // Sem a sombra por baixo: no Mac o fundo é translúcido (desfoque do sistema).
-            cv.erase_round(card, radius);
-            acrylic(cv, card, radius, b, base, opacity * 0.78)
+            ctx.cv.erase_round(card, radius);
+            acrylic(ctx.cv, card, radius, b, base, opacity * 0.78)
         }
-        _ => cv.fill_round(card, radius, base, opacity),
+        _ => ctx.cv.fill_round(card, radius, base, opacity),
     }
     match st.look {
-        crate::config::Look::Palco => cv.stroke_round(card, radius, s, if th.dark { [1.0; 3] } else { [0.0; 3] }, if th.dark { 0.12 } else { 0.08 }),
+        crate::config::Look::Palco => ctx.cv.stroke_round(card, radius, s, if th.dark { [1.0; 3] } else { [0.0; 3] }, if th.dark { 0.12 } else { 0.08 }),
         _ => {
             if st.look == crate::config::Look::Estudio && cfg.osd_material != OsdMaterial::Accent {
-                look::graphite(cv, card, radius, th.dark, 0.18);
+                look::graphite(ctx.cv, card, radius, th.dark, 0.18);
             }
-            look::finish(cv, card, radius, st, th.dark, 0.0, s);
+            look::finish(ctx.cv, card, radius, st, th.dark, 0.0, s);
         }
     }
 
@@ -118,21 +123,21 @@ pub fn draw_osd(
         OsdShape::Square => 4.0 * k,
     };
     let lit = if on { ease_out_cubic(t / 0.3) } else { 1.0 - ease_out_cubic(t / 0.3) };
-    cv.fill_round(c, icon_r, th.fg, 0.10 * (1.0 - lit));
-    cv.fill_round(c, icon_r, th.accent, lit);
+    ctx.cv.fill_round(c, icon_r, th.fg, 0.10 * (1.0 - lit));
+    ctx.cv.fill_round(c, icon_r, th.accent, lit);
     let sym_c = lerp3(th.fg, th.on_accent, lit);
     match cfg.osd_icon {
-        OsdIcon::Letter => text_center(&mut DrawCtx { cv, tr, s }, if num { "1" } else { "A" }, c, Ink { font: f_sym, c: sym_c, a: 1.0 }),
-        OsdIcon::Lock => glyph(&mut DrawCtx { cv, tr, s }, c, if on { G_LOCK } else { G_UNLOCK }, Ink { font: f_icon, c: sym_c, a: 1.0 }),
-        OsdIcon::Keyboard => glyph(&mut DrawCtx { cv, tr, s }, c, if num { G_NUMPAD } else { G_KEYBOARD }, Ink { font: f_icon, c: sym_c, a: 1.0 }),
+        OsdIcon::Letter => text_center(ctx, if num { "1" } else { "A" }, c, Ink { font: f_sym, c: sym_c, a: 1.0 }),
+        OsdIcon::Lock => glyph(ctx, c, if on { G_LOCK } else { G_UNLOCK }, Ink { font: f_icon, c: sym_c, a: 1.0 }),
+        OsdIcon::Keyboard => glyph(ctx, c, if num { G_NUMPAD } else { G_KEYBOARD }, Ink { font: f_icon, c: sym_c, a: 1.0 }),
     }
 
     let tx = card.x + 64.0 * k;
     let right = if cfg.osd_switch { card.right() - 64.0 * k } else { card.right() - 14.0 * k };
-    text(&mut DrawCtx { cv, tr, s }, key, RectF::new(tx, card.y + 11.0 * k, right - tx, 22.0 * k), Ink { font: f_key, c: th.fg, a: 1.0 });
+    text(ctx, key, RectF::new(tx, card.y + 11.0 * k, right - tx, 22.0 * k), Ink { font: f_key, c: th.fg, a: 1.0 });
     let state = crate::i18n::tr(if on { "Ativado" } else { "Desativado" });
     text(
-        &mut DrawCtx { cv, tr, s },
+        ctx,
         state,
         RectF::new(tx, card.y + 33.0 * k, right - tx, 19.0 * k),
         Ink { font: f_state, c: if on { th.accent } else { th.fg }, a: if on { 1.0 } else { 0.65 } },
@@ -141,6 +146,6 @@ pub fn draw_osd(
     if cfg.osd_switch {
         let sw = RectF::new(card.right() - 56.0 * k, card.cy() - 10.0 * k, 40.0 * k, 20.0 * k);
         let e = if on { ease_out_cubic(t / 0.35) } else { 1.0 - ease_out_cubic(t / 0.35) };
-        look::switch(cv, sw, e, st, th.accent, th.on_accent, th.fg, 1.0, 0.0, k);
+        look::switch(ctx.cv, sw, e, st, th.accent, th.on_accent, th.fg, 1.0, 0.0, k);
     }
 }

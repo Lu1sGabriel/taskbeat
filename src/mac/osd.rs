@@ -12,7 +12,7 @@ use super::{Msg, gfx, shared, system};
 use crate::config::{Config, OsdAnim, OsdMaterial, OsdPosition, OsdShape};
 use crate::render::{Canvas, Colors, Image, RectF};
 use crate::text::TextRenderer;
-use crate::ui;
+use crate::ui::{self, DrawCtx};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly};
@@ -326,7 +326,10 @@ impl Osd {
         if zoom < 0.999 {
             self.tmp.clear();
             self.tmp.resize(sw * sh, 0);
-            ui::draw_osd(&mut Canvas::new(sw, sh, &mut self.tmp), &mut self.tr, &self.cfg, &self.colors, &th, s, key, false, self.on, t, backdrop);
+            ui::draw_osd(
+                &mut DrawCtx { cv: &mut Canvas::new(sw, sh, &mut self.tmp), tr: &mut self.tr, s },
+                &ui::OsdFrame { cfg: &self.cfg, colors: &self.colors, th: &th, key, num: false, on: self.on, t, backdrop },
+            );
             let img = Image::plain(sw, sh, std::mem::take(&mut self.tmp));
             let (zw, zh) = (sw as f32 * zoom, sh as f32 * zoom);
             let mut cv = Canvas::new(sw, sh, &mut self.buf);
@@ -336,7 +339,10 @@ impl Osd {
         } else {
             let mut cv = Canvas::new(sw, sh, &mut self.buf);
             cv.clear();
-            ui::draw_osd(&mut cv, &mut self.tr, &self.cfg, &self.colors, &th, s, key, false, self.on, t, backdrop);
+            ui::draw_osd(
+                &mut DrawCtx { cv: &mut cv, tr: &mut self.tr, s },
+                &ui::OsdFrame { cfg: &self.cfg, colors: &self.colors, th: &th, key, num: false, on: self.on, t, backdrop },
+            );
         }
         let Some(img) = gfx::to_cgimage(std::mem::take(&mut self.buf), sw, sh) else { return };
 

@@ -189,18 +189,8 @@ impl CLayout {
 
 /// Sombra + fundo do card no estilo escolhido. `backdrop`: o que está atrás,
 /// já desfocado (estilo acrílico); sem ele o acrílico vira um vidro sólido.
-pub fn card_background(
-    cv: &mut Canvas,
-    card: RectF,
-    radius: f32,
-    cfg: &Config,
-    colors: &Colors,
-    media: &MediaInfo,
-    th: &Theme,
-    s: f32,
-    backdrop: Option<&Image>,
-) {
-    card_bg(cv, &BgSpec { card, radius, cfg, colors, media, th, s, backdrop }, None);
+pub fn card_background(cv: &mut Canvas, b: &BgSpec) {
+    card_bg(cv, b, None);
 }
 
 /// Opções de design que mudam o fundo do card e do "A seguir" (entram na
@@ -210,15 +200,15 @@ fn card_look(cfg: &Config) -> (u8, bool, i32, i32, Style) {
 }
 
 /// O que `card_background` desenha (para passar adiante sem uma lista enorme).
-struct BgSpec<'a> {
-    card: RectF,
-    radius: f32,
-    cfg: &'a Config,
-    colors: &'a Colors,
-    media: &'a MediaInfo,
-    th: &'a Theme,
-    s: f32,
-    backdrop: Option<&'a Image>,
+pub struct BgSpec<'a> {
+    pub card: RectF,
+    pub radius: f32,
+    pub cfg: &'a Config,
+    pub colors: &'a Colors,
+    pub media: &'a MediaInfo,
+    pub th: &'a Theme,
+    pub s: f32,
+    pub backdrop: Option<&'a Image>,
 }
 
 /// Intensidade do granulado do card (o acrílico tem o dele).
@@ -404,13 +394,13 @@ pub fn draw_card(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
             art_shadow(cv, l.art, art_r, a, th, s);
         }
         match art_shape {
-            Shape::Circle => draw_art(cv, tr, l.art, m, th, Shape::Circle, s, cfg.show_source.then_some(0.0)),
+            Shape::Circle => draw_art(&mut DrawCtx { cv, tr, s }, l.art, m, th, Shape::Circle, cfg.show_source.then_some(0.0)),
             _ => match &m.art {
                 Some(a) => {
                     cv.draw_image_cover(l.art, a, art_r, 1.0);
                     cv.stroke_round(l.art, art_r, s, [1.0; 3], 0.10);
                 }
-                None => draw_art(cv, tr, l.art, m, th, Shape::Rounded, s, cfg.show_source.then_some(0.0)),
+                None => draw_art(&mut DrawCtx { cv, tr, s }, l.art, m, th, Shape::Rounded, cfg.show_source.then_some(0.0)),
             },
         }
         // Sem capa o próprio ícone do app já está no lugar dela.
@@ -518,7 +508,13 @@ pub fn draw_card(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
         side.toggle(cv, tr, l.shuffle, G_SHUFFLE, f.pb.shuffle && m.can_shuffle, Hit::Shuffle);
     }
     side.draw(cv, tr, l.prev, G_PREV, Font::Icon, Hit::Prev);
-    play_button(cv, tr, l.play, l.play_size, cfg.play_shape, &ct, &it, f.pb.playing, m.can_toggle, s);
+    play_button(
+        &mut DrawCtx { cv, tr, s },
+        l.play,
+        PlayBtn { size: l.play_size, shape: cfg.play_shape, playing: f.pb.playing, enabled: m.can_toggle },
+        &ct,
+        &it,
+    );
     side.draw(cv, tr, l.next, G_NEXT, Font::Icon, Hit::Next);
     let g = if f.pb.repeat == 1 { G_REPEAT_ONE } else { G_REPEAT_ALL };
     if m.can_repeat || always {
@@ -539,7 +535,7 @@ pub fn draw_card(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
             pos = p as f64 * m.dur;
         }
         let hot = (f.it.hover == Some(Hit::Seek) || f.it.drag == Some(Hit::Seek)) && m.can_seek;
-        slider(cv, x0, x1, r.y + 7.0 * s, t, th, hot, hot, s);
+        slider(cv, SliderPos { x0, x1, cy: r.y + 7.0 * s, t }, th, hot, hot, s);
         if l.times {
             text(&mut DrawCtx { cv, tr, s }, &fmt_time(pos), RectF::new(x0, r.y + 13.0 * s, 60.0 * s, 16.0 * s), Ink { font: Font::Small, c: th.fg, a: 0.62 });
             text_right(
@@ -568,7 +564,7 @@ pub fn draw_card(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
         ctrl_glyph(&mut DrawCtx { cv, tr, s }, b, g, Ink { font: Font::IconSmall, c: th.fg, a: 0.9 }, &it, Hit::VolBtn);
         let hot = f.it.hover == Some(Hit::Vol) || f.it.drag == Some(Hit::Vol);
         let fill = f.it.vol_fill.unwrap_or(if f.pb.muted { 0.0 } else { v });
-        slider(cv, x0, x1, r.cy(), fill, th, hot, true, s);
+        slider(cv, SliderPos { x0, x1, cy: r.cy(), t: fill }, th, hot, true, s);
     }
 
     // Letra na tela: ícone com o pontinho embaixo quando ela está à vista
@@ -710,23 +706,27 @@ pub fn upnext_card(s: f32) -> RectF {
     RectF::new(m, m, UPNEXT_W * s, UPNEXT_H * s)
 }
 
+/// Um quadro do cartão "A seguir".
+pub struct UpNextFrame<'a> {
+    pub cfg: &'a Config,
+    pub colors: &'a Colors,
+    pub media: &'a MediaInfo,
+    pub th: &'a Theme,
+    /// Segundos desde que apareceu e quanto ele dura.
+    pub t: f32,
+    pub total: f32,
+    /// O que está atrás do cartão, já desfocado (estilo acrílico).
+    pub backdrop: Option<&'a Image>,
+}
+
 /// Cartão "A seguir" (t = segundos desde que apareceu; `total` = duração).
 ///
 /// Grade: capa de 64 px à esquerda; à direita, quatro linhas cujo topo e base
 /// coincidem com os da capa: selo "A SEGUIR", título, "artista · álbum" e a
 /// barrinha do tempo restante do cartão.
-pub fn draw_upnext(
-    cv: &mut Canvas,
-    tr: &mut TextRenderer,
-    cfg: &Config,
-    colors: &Colors,
-    media: &MediaInfo,
-    th: &Theme,
-    s: f32,
-    t: f32,
-    total: f32,
-    backdrop: Option<&Image>,
-) {
+pub fn draw_upnext(ctx: &mut DrawCtx, f: &UpNextFrame) {
+    let s = ctx.s;
+    let UpNextFrame { cfg, colors, media, th, t, total, backdrop } = *f;
     let card = upnext_card(s);
     let radius = Style::of(cfg).card_radius() * s;
     let key = layer_key((
@@ -735,7 +735,7 @@ pub fn draw_upnext(
         (th.dark, th.accent.map(f32::to_bits), colors.accent.map(f32::to_bits)),
         backdrop.map(|b| b.id),
     ));
-    cached_layer(cv, LayerTag::UpNext, key, 1.0, |cv| card_background(cv, card, radius, cfg, colors, media, th, s, backdrop));
+    cached_layer(ctx.cv, LayerTag::UpNext, key, 1.0, |cv| card_background(cv, &BgSpec { card, radius, cfg, colors, media, th, s, backdrop }));
 
     let pad = 14.0 * s;
     let full = card.h - 2.0 * pad;
@@ -746,17 +746,17 @@ pub fn draw_upnext(
     let art = RectF::new(slot.cx() - a / 2.0, slot.cy() - a / 2.0, a, a);
     match &media.art {
         Some(img) => {
-            art_shadow(cv, art, art_r, img, th, s);
-            cv.draw_image_cover(art, img, art_r, 1.0);
-            cv.stroke_round(art, art_r, s, [1.0; 3], 0.10);
+            art_shadow(ctx.cv, art, art_r, img, th, s);
+            ctx.cv.draw_image_cover(art, img, art_r, 1.0);
+            ctx.cv.stroke_round(art, art_r, s, [1.0; 3], 0.10);
             // Selo do app no canto da capa, como no card.
             if cfg.show_source {
                 let b = (18.0 * s * k).round();
                 let (cx, cy) = (art.right() - b * 0.22, art.bottom() - b * 0.22);
-                card_badge(cv, RectF::new(cx - b / 2.0, cy - b / 2.0, b, b), media, th, s);
+                card_badge(ctx.cv, RectF::new(cx - b / 2.0, cy - b / 2.0, b, b), media, th, s);
             }
         }
-        None => draw_art(cv, tr, art, media, th, Shape::Rounded, s, cfg.show_source.then_some(0.0)),
+        None => draw_art(ctx, art, media, th, Shape::Rounded, cfg.show_source.then_some(0.0)),
     }
 
     let tx0 = slot.right() + 14.0 * s;
@@ -772,27 +772,27 @@ pub fn draw_upnext(
     // e o mini equalizador; entra crescendo da esquerda.
     let label = crate::i18n::tr("A SEGUIR");
     let lh = 19.0 * s;
-    let lw = tr.mask(label, Font::Label, (160.0 * s) as i32, lh as i32, Align::Left).used_width();
+    let lw = ctx.tr.mask(label, Font::Label, (160.0 * s) as i32, lh as i32, Align::Left).used_width();
     let grow = ease_enter(((t - 0.05) / 0.45).clamp(0.0, 1.0));
     let full_w = 27.0 * s + lw + 10.0 * s;
     let badge = RectF::new(tx0, top - 1.5 * s, (lh + (full_w - lh) * grow).round(), lh);
     let ba = ((t - 0.05) / 0.2).clamp(0.0, 1.0);
     let on = th.on_accent;
-    cv.glow(badge, lh / 2.0, 10.0 * s, 2.0 * s, th.accent, 0.38 * ba);
+    ctx.cv.glow(badge, lh / 2.0, 10.0 * s, 2.0 * s, th.accent, 0.38 * ba);
     let (by0, bh) = (badge.y, badge.h);
     let (c0, c1) = (lerp3(th.accent, [1.0; 3], 0.12), lerp3(th.accent, [0.0; 3], 0.10));
-    cv.fill_rrect_ca(badge.x, badge.y, badge.right(), badge.bottom(), lh / 2.0, |_, y| (lerp3(c0, c1, ((y - by0) / bh).clamp(0.0, 1.0)), ba));
-    cv.stroke_round(badge, lh / 2.0, s, [1.0; 3], 0.14 * ba);
-    eq_indicator(cv, RectF::new(badge.x + 7.5 * s, badge.y - 0.5 * s, 13.0 * s, lh), on, true, t, s, ba);
-    let clip = cv.clip_rect();
-    cv.set_clip(clip.intersect(badge));
-    text(&mut DrawCtx { cv, tr, s }, label, RectF::new(badge.x + 25.5 * s, badge.y, lw + 4.0 * s, lh), Ink { font: Font::Label, c: on, a: ba * grow });
-    cv.set_clip(clip);
+    ctx.cv.fill_rrect_ca(badge.x, badge.y, badge.right(), badge.bottom(), lh / 2.0, |_, y| (lerp3(c0, c1, ((y - by0) / bh).clamp(0.0, 1.0)), ba));
+    ctx.cv.stroke_round(badge, lh / 2.0, s, [1.0; 3], 0.14 * ba);
+    eq_indicator(ctx.cv, RectF::new(badge.x + 7.5 * s, badge.y - 0.5 * s, 13.0 * s, lh), on, true, t, s, ba);
+    let clip = ctx.cv.clip_rect();
+    ctx.cv.set_clip(clip.intersect(badge));
+    text(ctx, label, RectF::new(badge.x + 25.5 * s, badge.y, lw + 4.0 * s, lh), Ink { font: Font::Label, c: on, a: ba * grow });
+    ctx.cv.set_clip(clip);
 
     let title = if media.title.is_empty() { media.app.clone() } else { media.title.clone() };
-    text(&mut DrawCtx { cv, tr, s }, &title, RectF::new(tx, top + 20.0 * s, tw, 22.0 * s), Ink { font: Font::CardTitle, c: th.fg, a: ta });
+    text(ctx, &title, RectF::new(tx, top + 20.0 * s, tw, 22.0 * s), Ink { font: Font::CardTitle, c: th.fg, a: ta });
     artist_line(
-        &mut DrawCtx { cv, tr, s },
+        ctx,
         &artist_album(media),
         source_name(cfg, media),
         RectF::new(tx, top + 42.0 * s, tw, 17.0 * s),
@@ -803,10 +803,10 @@ pub fn draw_upnext(
     let hold = ((t - 0.45) / (total - 0.85).max(0.5)).clamp(0.0, 1.0);
     let (bx0, bx1) = (tx0, right);
     let by = slot.bottom() - 3.0 * s;
-    cv.fill_rrect(bx0, by, bx1, by + 3.0 * s, 1.5 * s, if th.dark { 0.18 } else { 0.12 }, th.fg);
+    ctx.cv.fill_rrect(bx0, by, bx1, by + 3.0 * s, 1.5 * s, if th.dark { 0.18 } else { 0.12 }, th.fg);
     let xe = bx0 + (bx1 - bx0) * (1.0 - hold);
     if xe > bx0 + 1.0 {
-        cv.fill_rrect(bx0, by, xe, by + 3.0 * s, 1.5 * s, 0.95, th.accent);
+        ctx.cv.fill_rrect(bx0, by, xe, by + 3.0 * s, 1.5 * s, 0.95, th.accent);
     }
 }
 

@@ -295,7 +295,7 @@ fn badge(cv: &mut Canvas, tr: &mut TextRenderer, (x, y): (f32, f32), label: &str
 fn draw_static(cv: &mut Canvas, tr: &mut TextRenderer, l: &Layout, f: &Frame) {
     let s = f.s;
     let radius = f.cfg.corners.radius() * s;
-    ui::card_background(cv, l.card, radius, f.cfg, f.colors, f.media, f.th, s, f.backdrop);
+    ui::card_background(cv, &ui::BgSpec { card: l.card, radius, cfg: f.cfg, colors: f.colors, media: f.media, th: f.th, s, backdrop: f.backdrop });
     let r = (radius * 0.55).max(6.0 * s);
     if let Some(img) = &f.media.art {
         ui::art_shadow(cv, l.logo, r, img, f.th, s);

@@ -9,7 +9,7 @@ use crate::config::*;
 use crate::i18n::tr;
 use crate::notch::{self as nd, Geom};
 use crate::text::TextRenderer;
-use crate::ui;
+use crate::ui::{self, DrawCtx};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -859,7 +859,10 @@ fn osd_preview(tr: &mut TextRenderer, cfg: &Config, colors: &crate::render::Colo
     let mut layer = vec![0u32; ow_ * oh_];
     {
         let th = ui::osd_theme(cfg, colors);
-        ui::draw_osd(&mut Canvas::new(ow_, oh_, &mut layer), tr, cfg, colors, &th, sc, tr_caps(), false, true, 1.0, backdrop.as_ref());
+        ui::draw_osd(
+            &mut DrawCtx { cv: &mut Canvas::new(ow_, oh_, &mut layer), tr, s: sc },
+            &ui::OsdFrame { cfg, colors, th: &th, key: tr_caps(), num: false, on: true, t: 1.0, backdrop: backdrop.as_ref() },
+        );
     }
     let mut cv = Canvas::new(pw, ph, &mut bg);
     cv.composite(x as i32, y as i32, &layer, ow_, oh_, 1.0);

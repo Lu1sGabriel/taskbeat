@@ -377,7 +377,10 @@ fn shots() {
         let (w, h) = ui::upnext_size(S);
         let img = render(w, h, |cv| {
             let th = ui::card_theme(&cfg, &c, &media);
-            ui::draw_upnext(cv, &mut tr, &cfg, &c, &media, &th, S, 2.5, cfg.popup_secs as f32 + 0.5, None);
+            ui::draw_upnext(
+                &mut DrawCtx { cv, tr: &mut tr, s: S },
+                &ui::UpNextFrame { cfg: &cfg, colors: &c, media: &media, th: &th, t: 2.5, total: cfg.popup_secs as f32 + 0.5, backdrop: None },
+            );
         });
         save_png("up-next.png", img.0, img.1, &img.2);
     }
@@ -388,7 +391,10 @@ fn shots() {
         let (w, h) = ui::osd_size(S, &cfg);
         let img = render(w, h, |cv| {
             let th = ui::osd_theme(&cfg, &c);
-            ui::draw_osd(cv, &mut tr, &cfg, &c, &th, S, crate::i18n::tr("Caps Lock"), false, true, 1.0, None);
+            ui::draw_osd(
+                &mut DrawCtx { cv, tr: &mut tr, s: S },
+                &ui::OsdFrame { cfg: &cfg, colors: &c, th: &th, key: crate::i18n::tr("Caps Lock"), num: false, on: true, t: 1.0, backdrop: None },
+            );
         });
         save_png("caps-lock.png", img.0, img.1, &img.2);
     }
@@ -416,7 +422,10 @@ fn shots() {
             let backdrop = acrylic_backdrop(&bg.2, bg.0, bg.1, RectF::new(x + m, y + m, cw, ch), ui::osd_blur_px(&cfg, S));
             let layer = render(ow, oh, |cv| {
                 let th = ui::osd_theme(&cfg, &c);
-                ui::draw_osd(cv, &mut tr, &cfg, &c, &th, S, crate::i18n::tr(key), num, true, 1.0, Some(&backdrop));
+                ui::draw_osd(
+                    &mut DrawCtx { cv, tr: &mut tr, s: S },
+                    &ui::OsdFrame { cfg: &cfg, colors: &c, th: &th, key: crate::i18n::tr(key), num, on: true, t: 1.0, backdrop: Some(&backdrop) },
+                );
             });
             layers.push((x, y, layer));
         }
@@ -1460,7 +1469,10 @@ fn looks_sheet() {
         let osd = render(ow, oh, |cv| {
             let oc = colors(&ocfg, &MediaInfo::default());
             let th = ui::osd_theme(&ocfg, &oc);
-            ui::draw_osd(cv, &mut tr, &ocfg, &oc, &th, SC, "Caps Lock", false, true, 1.0, None);
+            ui::draw_osd(
+                &mut DrawCtx { cv, tr: &mut tr, s: SC },
+                &ui::OsdFrame { cfg: &ocfg, colors: &oc, th: &th, key: "Caps Lock", num: false, on: true, t: 1.0, backdrop: None },
+            );
         });
         layers.push((x0 - ui::SHADOW_MARGIN * SC, y - 14.0 * SC, osd));
         y += row_h[2];
@@ -1468,7 +1480,10 @@ fn looks_sheet() {
         let (uw, uh) = ui::upnext_size(SC);
         let up = render(uw, uh, |cv| {
             let th = ui::card_theme(&cfg, &c, &media);
-            ui::draw_upnext(cv, &mut tr, &cfg, &c, &media, &th, SC, 2.5, cfg.popup_secs as f32 + 0.5, None);
+            ui::draw_upnext(
+                &mut DrawCtx { cv, tr: &mut tr, s: SC },
+                &ui::UpNextFrame { cfg: &cfg, colors: &c, media: &media, th: &th, t: 2.5, total: cfg.popup_secs as f32 + 0.5, backdrop: None },
+            );
         });
         layers.push((x0 - 20.0 * SC, y - 18.0 * SC, up));
         y += row_h[3];

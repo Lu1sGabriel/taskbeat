@@ -386,7 +386,10 @@ impl Overlay {
                 let mut px = std::mem::take(&mut self.osd_tmp);
                 px.clear();
                 px.resize(sw * sh, 0);
-                ui::draw_osd(&mut Canvas::new(sw, sh, &mut px), &mut self.text, &self.cfg, &self.colors, &th, s, name, num, on, t, backdrop.as_deref());
+                ui::draw_osd(
+                    &mut DrawCtx { cv: &mut Canvas::new(sw, sh, &mut px), tr: &mut self.text, s },
+                    &ui::OsdFrame { cfg: &self.cfg, colors: &self.colors, th: &th, key: name, num, on, t, backdrop: backdrop.as_deref() },
+                );
                 let img = Image::plain(sw, sh, px);
                 let (zw, zh) = (sw as f32 * zoom, sh as f32 * zoom);
                 let mut cv = surf.canvas();
@@ -396,7 +399,10 @@ impl Overlay {
             } else {
                 let mut cv = surf.canvas();
                 cv.clear();
-                ui::draw_osd(&mut cv, &mut self.text, &self.cfg, &self.colors, &th, s, name, num, on, t, backdrop.as_deref());
+                ui::draw_osd(
+                    &mut DrawCtx { cv: &mut cv, tr: &mut self.text, s },
+                    &ui::OsdFrame { cfg: &self.cfg, colors: &self.colors, th: &th, key: name, num, on, t, backdrop: backdrop.as_deref() },
+                );
             }
         }
         surf.present_at(self.osd.hwnd, x, y as f32 + dir as f32 * slide, e);
@@ -479,7 +485,9 @@ impl Overlay {
         {
             let th = ui::card_theme(&self.cfg, &self.colors, &self.media);
             let (cfg, colors, media) = (&self.cfg, &self.colors, &self.media);
-            let draw = |cv: &mut Canvas, tr: &mut TextRenderer| ui::draw_upnext(cv, tr, cfg, colors, media, &th, s, t, total, backdrop.as_deref());
+            let draw = |cv: &mut Canvas, tr: &mut TextRenderer| {
+                ui::draw_upnext(&mut DrawCtx { cv, tr, s }, &ui::UpNextFrame { cfg, colors, media, th: &th, t, total, backdrop: backdrop.as_deref() })
+            };
             if pose.transforms() {
                 let wl = WLayout::build_for(s, p.h as f32, cfg, self.panel, self.viz, self.bar_launchers(), self.bar_toggles());
                 let art_cx = p.x as f32 + wl.art.map(|a| a.cx()).unwrap_or(p.w as f32 / 2.0);

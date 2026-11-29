@@ -356,15 +356,26 @@ fn rich_widget_bg(cv: &mut Canvas, l: &WLayout, f: &WidgetFrame, m: &MediaInfo, 
                     cv.stroke_round(bg, radius, s, if light { [0.0; 3] } else { [1.0; 3] }, if light { 0.10 } else { 0.12 });
                 }
             }
-            _ => widget_finish(cv, bg, radius, st, cfg.widget_border, !light, if light { [0.0; 3] } else { [1.0; 3] }, a, s),
+            _ => widget_finish(cv, bg, radius, Finish { st, border: cfg.widget_border, dark: !light, fg: if light { [0.0; 3] } else { [1.0; 3] }, a }, s),
         }
     });
 }
 
+/// O acabamento do fundo do widget: visual, contorno, fundo escuro, cor do
+/// contorno e opacidade.
+#[derive(Clone, Copy)]
+struct Finish {
+    st: Style,
+    border: bool,
+    dark: bool,
+    fg: Rgb,
+    a: f32,
+}
+
 /// Acabamento do fundo do widget: reflexo fino e contorno (Palco), linha fina
 /// e película grafite (Estúdio) ou vidro fosco (Ilha).
-#[allow(clippy::too_many_arguments)]
-fn widget_finish(cv: &mut Canvas, bg: RectF, radius: f32, st: Style, border: bool, dark: bool, fg: Rgb, a: f32, s: f32) {
+fn widget_finish(cv: &mut Canvas, bg: RectF, radius: f32, f: Finish, s: f32) {
+    let Finish { st, border, dark, fg, a } = f;
     let y0 = bg.y;
     match st.look {
         crate::config::Look::Palco => {
@@ -412,7 +423,7 @@ pub fn draw_widget(cv: &mut Canvas, tr: &mut TextRenderer, l: &WLayout, f: &Widg
         } else {
             let a = cfg.widget_opacity as f32 / 100.0 + if f.flyout_open { 0.04 } else { 0.0 };
             cv.fill_round(bg, l.radius, widget_tint(cfg, f.colors, m), a.min(1.0));
-            widget_finish(cv, bg, l.radius, th.style, cfg.widget_border, th.dark, th.fg, 1.0, s);
+            widget_finish(cv, bg, l.radius, Finish { st: th.style, border: cfg.widget_border, dark: th.dark, fg: th.fg, a: 1.0 }, s);
         }
     }
     // Hover dentro do fundo: a área da música e cada botão têm o próprio destaque.
@@ -447,12 +458,12 @@ pub fn draw_widget(cv: &mut Canvas, tr: &mut TextRenderer, l: &WLayout, f: &Widg
             // Troca de música: a capa nova cresce um pouco e aparece sobre a antiga.
             Some((old, t)) => {
                 let e = ease_enter(t);
-                draw_art_a(cv, tr, r, old, th, cfg.cover_shape, s, None, 1.0 - e * e);
+                draw_art_a(&mut DrawCtx { cv, tr, s }, r, old, th, cfg.cover_shape, None, 1.0 - e * e);
                 let k = 0.82 + 0.18 * e;
                 let rr = RectF::new(r.cx() - r.w * k / 2.0, r.cy() - r.h * k / 2.0, r.w * k, r.h * k);
-                draw_art_a(cv, tr, rr, m, th, cfg.cover_shape, s, badge.filter(|_| t > 0.98), e);
+                draw_art_a(&mut DrawCtx { cv, tr, s }, rr, m, th, cfg.cover_shape, badge.filter(|_| t > 0.98), e);
             }
-            None => draw_art(cv, tr, r, m, th, cfg.cover_shape, s, badge),
+            None => draw_art(&mut DrawCtx { cv, tr, s }, r, m, th, cfg.cover_shape, badge),
         }
     }
     if let Some(r) = l.text {
@@ -504,7 +515,9 @@ pub fn draw_widget(cv: &mut Canvas, tr: &mut TextRenderer, l: &WLayout, f: &Widg
     }
     if let Some(r) = l.play {
         match filled_play(cfg, r, s) {
-            Some(size) => play_button(cv, tr, r, size, f.cfg.play_shape, &ct, &it, f.pb.playing, m.can_toggle, s),
+            Some(size) => {
+                play_button(&mut DrawCtx { cv, tr, s }, r, PlayBtn { size, shape: f.cfg.play_shape, playing: f.pb.playing, enabled: m.can_toggle }, &ct, &it)
+            }
             // Só o ícone (opção, ou barra fina sem lugar para o círculo): na
             // barra fina, na cor dos botões do lado, do tamanho deles.
             None if cfg.taskbar_play == TaskbarPlay::Filled => {

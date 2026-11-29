@@ -99,8 +99,8 @@ pub(crate) fn hover_bg(cv: &mut Canvas, r: RectF, radius: f32, th: &Theme, press
 /// Capa com o formato escolhido (ou ícone do app / nota musical).
 /// `source`: `None` esconde o app de origem; `Some(badge)` mostra o ícone do app
 /// (sobre a capa quando `badge > 0`, ou no lugar dela quando não há capa).
-pub fn draw_art(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, media: &MediaInfo, th: &Theme, shape: Shape, s: f32, source: Option<f32>) {
-    draw_art_a(cv, tr, r, media, th, shape, s, source, 1.0);
+pub fn draw_art(ctx: &mut DrawCtx, r: RectF, media: &MediaInfo, th: &Theme, shape: Shape, source: Option<f32>) {
+    draw_art_a(ctx, r, media, th, shape, source, 1.0);
 }
 
 /// Selo do app de origem no canto da capa: círculo com o ícone do app e um vão
@@ -133,26 +133,27 @@ pub(super) fn card_badge(cv: &mut Canvas, b: RectF, media: &MediaInfo, th: &Them
     cv.draw_image(RectF::new(cx - k / 2.0, cy - k / 2.0, k, k), icon, k * 0.22, 1.0);
 }
 
-pub fn draw_art_a(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, media: &MediaInfo, th: &Theme, shape: Shape, s: f32, source: Option<f32>, alpha: f32) {
+pub fn draw_art_a(ctx: &mut DrawCtx, r: RectF, media: &MediaInfo, th: &Theme, shape: Shape, source: Option<f32>, alpha: f32) {
+    let s = ctx.s;
     let badge = source.unwrap_or(0.0);
     let icon = if source.is_some() { &media.icon } else { &None };
     let radius = cover_radius(shape, r.w, s, th.style);
     match (&media.art, icon) {
         (Some(a), icon) => {
-            cv.draw_image_cover(r, a, radius, alpha);
-            cv.stroke_round(r, radius, s, th.fg, 0.08 * alpha);
+            ctx.cv.draw_image_cover(r, a, radius, alpha);
+            ctx.cv.stroke_round(r, radius, s, th.fg, 0.08 * alpha);
             if let (Some(i), true) = (icon, badge > 0.0) {
-                source_badge(cv, r, i, badge, th, s, alpha);
+                source_badge(ctx.cv, r, i, badge, th, s, alpha);
             }
         }
         (None, Some(i)) => {
-            cv.fill_round(r, radius, th.accent, 0.18 * alpha);
+            ctx.cv.fill_round(r, radius, th.accent, 0.18 * alpha);
             let k = r.w * 0.6;
-            cv.draw_image(RectF::new(r.cx() - k / 2.0, r.cy() - k / 2.0, k, k), i, 3.0 * s, alpha);
+            ctx.cv.draw_image(RectF::new(r.cx() - k / 2.0, r.cy() - k / 2.0, k, k), i, 3.0 * s, alpha);
         }
         (None, None) => {
-            cv.fill_round(r, radius, th.accent, 0.28 * alpha);
-            glyph(&mut DrawCtx { cv, tr, s }, r, G_MUSIC, Ink { font: if r.w > 64.0 * s { Font::IconXl } else { Font::Icon }, c: th.fg, a: 0.9 * alpha });
+            ctx.cv.fill_round(r, radius, th.accent, 0.28 * alpha);
+            glyph(ctx, r, G_MUSIC, Ink { font: if r.w > 64.0 * s { Font::IconXl } else { Font::Icon }, c: th.fg, a: 0.9 * alpha });
         }
     }
 }
@@ -176,18 +177,18 @@ pub(crate) fn eq_indicator(cv: &mut Canvas, r: RectF, color: Rgb, playing: bool,
     }
 }
 
-pub(crate) fn play_button(
-    cv: &mut Canvas,
-    tr: &mut TextRenderer,
-    r: RectF,
-    size: f32,
-    shape: Shape,
-    th: &Theme,
-    it: &Interact,
-    playing: bool,
-    enabled: bool,
-    s: f32,
-) {
+/// Botão do meio (play/pausa): tamanho, formato e estado.
+#[derive(Clone, Copy)]
+pub(crate) struct PlayBtn {
+    pub size: f32,
+    pub shape: Shape,
+    pub playing: bool,
+    pub enabled: bool,
+}
+
+pub(crate) fn play_button(ctx: &mut DrawCtx, r: RectF, btn: PlayBtn, th: &Theme, it: &Interact) {
+    let s = ctx.s;
+    let PlayBtn { size, shape, playing, enabled } = btn;
     let hot = it.hover == Some(Hit::Play);
     let pressed = it.pressed == Some(Hit::Play);
     let mut k = size
@@ -211,43 +212,52 @@ pub(crate) fn play_button(
     let en = if enabled { 1.0 } else { 0.35 };
     if th.style.look == crate::config::Look::Estudio {
         // Estúdio: liso, sem brilho nem sombra; uma linha fina em volta.
-        cv.fill_round(b, radius, if hot { lerp3(th.accent, [1.0; 3], 0.08) } else { th.accent }, en);
-        cv.stroke_round(b, radius, s, if luma(th.accent) > 0.6 { [0.0; 3] } else { [1.0; 3] }, 0.14 * en);
+        ctx.cv.fill_round(b, radius, if hot { lerp3(th.accent, [1.0; 3], 0.08) } else { th.accent }, en);
+        ctx.cv.stroke_round(b, radius, s, if luma(th.accent) > 0.6 { [0.0; 3] } else { [1.0; 3] }, 0.14 * en);
     } else if th.style.look == crate::config::Look::Ilha {
         // Ilha: botão claro com sombra macia (sem brilho colorido) e reflexo no alto.
         if enabled {
-            cv.drop_shadow(b, radius, 10.0 * s, 3.0 * s, if th.dark { 0.34 } else { 0.16 });
+            ctx.cv.drop_shadow(b, radius, 10.0 * s, 3.0 * s, if th.dark { 0.34 } else { 0.16 });
         }
         let (top, bot) = (lerp3(th.accent, [1.0; 3], 0.22), th.accent);
         let (y0, h) = (b.y, b.h);
-        cv.fill_rrect_ca(b.x, b.y, b.right(), b.bottom(), radius, |_, y| (lerp3(top, bot, ((y - y0) / h).clamp(0.0, 1.0).sqrt()), en));
-        cv.stroke_round(b, radius, s, [1.0; 3], 0.32 * en);
+        ctx.cv.fill_rrect_ca(b.x, b.y, b.right(), b.bottom(), radius, |_, y| (lerp3(top, bot, ((y - y0) / h).clamp(0.0, 1.0).sqrt()), en));
+        ctx.cv.stroke_round(b, radius, s, [1.0; 3], 0.32 * en);
     } else if it.glow {
         // Windows: brilho suave na cor do botão por baixo dele e um degradê
         // discreto (mais claro em cima), como um botão com volume.
         if enabled {
             let big = size > 30.0 * s;
             let (blur, dy) = if big { (16.0 * s, 5.0 * s) } else { (9.0 * s, 2.5 * s) };
-            cv.glow(b, radius, blur, dy, th.accent, (if th.dark { 0.55 } else { 0.42 }) * if hot { 1.25 } else { 1.0 });
-            cv.drop_shadow(b, radius, 4.0 * s, 1.0 * s, if th.dark { 0.25 } else { 0.10 });
+            ctx.cv.glow(b, radius, blur, dy, th.accent, (if th.dark { 0.55 } else { 0.42 }) * if hot { 1.25 } else { 1.0 });
+            ctx.cv.drop_shadow(b, radius, 4.0 * s, 1.0 * s, if th.dark { 0.25 } else { 0.10 });
         }
         let (top, bot) = (lerp3(th.accent, [1.0; 3], 0.14), lerp3(th.accent, [0.0; 3], 0.06));
         let (y0, h) = (b.y, b.h);
-        cv.fill_rrect_ca(b.x, b.y, b.right(), b.bottom(), radius, |_, y| (lerp3(top, bot, ((y - y0) / h).clamp(0.0, 1.0)), en));
-        cv.stroke_round(b, radius, s, [1.0; 3], 0.12 * en);
+        ctx.cv.fill_rrect_ca(b.x, b.y, b.right(), b.bottom(), radius, |_, y| (lerp3(top, bot, ((y - y0) / h).clamp(0.0, 1.0)), en));
+        ctx.cv.stroke_round(b, radius, s, [1.0; 3], 0.12 * en);
     } else {
         if enabled {
-            cv.drop_shadow(b, radius, 8.0 * s, 2.0 * s, if th.dark { 0.35 } else { 0.18 });
+            ctx.cv.drop_shadow(b, radius, 8.0 * s, 2.0 * s, if th.dark { 0.35 } else { 0.18 });
         }
-        cv.fill_round(b, radius, th.accent, en);
+        ctx.cv.fill_round(b, radius, th.accent, en);
     }
     // Caixa do ícone no tamanho normal (o mesmo desenho em cache em qualquer quadro).
     let font = if size > 30.0 * s { Font::Icon } else { Font::IconSmall };
     let gb = RectF::new(r.cx() - size / 2.0, r.cy() - size / 2.0, size, size);
-    play_glyph(&mut DrawCtx { cv, tr, s }, gb, playing, Ink { font, c: th.on_accent, a: en }, it);
+    play_glyph(ctx, gb, playing, Ink { font, c: th.on_accent, a: en }, it);
 }
 
-pub(crate) fn toggle_glyph(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, g: &str, on: bool, enabled: bool, th: &Theme, s: f32, it: &Interact, h: Hit) {
+/// Um botão de liga/desliga: ligado, e se o player deixa mudar.
+#[derive(Clone, Copy)]
+pub(crate) struct ToggleState {
+    pub on: bool,
+    pub enabled: bool,
+}
+
+pub(crate) fn toggle_glyph(ctx: &mut DrawCtx, r: RectF, g: &str, st: ToggleState, th: &Theme, it: &Interact, h: Hit) {
+    let s = ctx.s;
+    let ToggleState { on, enabled } = st;
     let c = if on && enabled { th.accent } else { th.fg };
     let a = if !enabled {
         0.3
@@ -256,9 +266,9 @@ pub(crate) fn toggle_glyph(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, g: 
     } else {
         0.8
     };
-    ctrl_glyph(&mut DrawCtx { cv, tr, s }, r, g, Ink { font: Font::IconSmall, c, a }, it, h);
+    ctrl_glyph(ctx, r, g, Ink { font: Font::IconSmall, c, a }, it, h);
     if on && enabled {
-        on_mark(cv, r.cx(), r.bottom() - 5.0 * s, th.accent, 1.0, th.style, s);
+        on_mark(ctx.cv, r.cx(), r.bottom() - 5.0 * s, th.accent, 1.0, th.style, s);
     }
 }
 
@@ -272,7 +282,17 @@ fn on_mark(cv: &mut Canvas, cx: f32, cy: f32, c: Rgb, a: f32, st: Style, s: f32)
     }
 }
 
-pub(crate) fn slider(cv: &mut Canvas, x0: f32, x1: f32, cy: f32, t: f32, th: &Theme, hot: bool, thumb: bool, s: f32) {
+/// Onde fica um slider (da ponta `x0` à `x1`, no meio `cy`) e o valor (0..1).
+#[derive(Clone, Copy)]
+pub(crate) struct SliderPos {
+    pub x0: f32,
+    pub x1: f32,
+    pub cy: f32,
+    pub t: f32,
+}
+
+pub(crate) fn slider(cv: &mut Canvas, at: SliderPos, th: &Theme, hot: bool, thumb: bool, s: f32) {
+    let SliderPos { x0, x1, cy, t } = at;
     use crate::config::{Corners, Look};
     let st = th.style;
     let xv = x0 + (x1 - x0) * t.clamp(0.0, 1.0);

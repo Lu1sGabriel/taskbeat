@@ -547,21 +547,32 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
     }
     if a >= 0.999 {
         if m.can_shuffle || always {
-            ui::toggle_glyph(cv, tr, l.shuffle, G_SHUFFLE, f.pb.shuffle, m.can_shuffle, th, s, &f.it, Hit::Shuffle);
+            ui::toggle_glyph(
+                &mut DrawCtx { cv, tr, s },
+                l.shuffle,
+                G_SHUFFLE,
+                ui::ToggleState { on: f.pb.shuffle, enabled: m.can_shuffle },
+                th,
+                &f.it,
+                Hit::Shuffle,
+            );
         }
         ui::ctrl_glyph(&mut DrawCtx { cv, tr, s }, l.prev, G_PREV, Ink { font: Font::IconLg, c: th.fg, a: dim(m.can_prev) }, &f.it, Hit::Prev);
-        ui::play_button(cv, tr, l.play, l.play_size, cfg.play_shape, th, &f.it, f.pb.playing, m.can_toggle, s);
+        ui::play_button(
+            &mut DrawCtx { cv, tr, s },
+            l.play,
+            ui::PlayBtn { size: l.play_size, shape: cfg.play_shape, playing: f.pb.playing, enabled: m.can_toggle },
+            th,
+            &f.it,
+        );
         ui::ctrl_glyph(&mut DrawCtx { cv, tr, s }, l.next, G_NEXT, Ink { font: Font::IconLg, c: th.fg, a: dim(m.can_next) }, &f.it, Hit::Next);
         if m.can_repeat || always {
             ui::toggle_glyph(
-                cv,
-                tr,
+                &mut DrawCtx { cv, tr, s },
                 l.repeat,
                 if f.pb.repeat == 1 { G_REPEAT_ONE } else { G_REPEAT_ALL },
-                f.pb.repeat != 0,
-                m.can_repeat,
+                ui::ToggleState { on: f.pb.repeat != 0, enabled: m.can_repeat },
                 th,
-                s,
                 &f.it,
                 Hit::Repeat,
             );
