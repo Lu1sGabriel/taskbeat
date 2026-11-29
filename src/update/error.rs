@@ -24,6 +24,8 @@ pub enum UpdateError {
     Incomplete { got: u64, want: u64 },
     /// Disco ou permissão.
     Io { op: &'static str, kind: ErrorKind, detail: String },
+    /// A versão nova foi instalada e não abriu.
+    Launch(String),
     /// Falha nossa ou do sistema que não tem a ver com a rede nem com o disco.
     Internal(String),
 }
@@ -63,6 +65,7 @@ impl UpdateError {
             UpdateError::Io { kind: ErrorKind::StorageFull | ErrorKind::QuotaExceeded, .. } => "Não há espaço no disco",
             UpdateError::Io { kind: ErrorKind::PermissionDenied, .. } => "Sem permissão para gravar na pasta do Taskbeat",
             UpdateError::Io { .. } => "Não foi possível ler ou gravar os arquivos da atualização",
+            UpdateError::Launch(_) => "A versão nova foi instalada, mas não abriu; abra o Taskbeat de novo",
             UpdateError::Internal(_) => "Algo falhou no computador; o detalhe está no update.log",
         }
     }
@@ -72,6 +75,7 @@ impl std::fmt::Display for UpdateError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             UpdateError::Network { detail, .. } | UpdateError::Tls(detail) | UpdateError::Protocol(detail) | UpdateError::Internal(detail) => f.write_str(detail),
+            UpdateError::Launch(detail) => write!(f, "abrir a versão nova: {detail}"),
             UpdateError::Http { status, what } => write!(f, "{what} respondeu {status}"),
             UpdateError::TooLarge => f.write_str("resposta grande demais"),
             UpdateError::Signature(why) => write!(f, "assinatura {why}; não instala"),
@@ -117,6 +121,7 @@ pub fn samples() -> Vec<UpdateError> {
         io(ErrorKind::QuotaExceeded),
         io(ErrorKind::PermissionDenied),
         io(ErrorKind::NotFound),
+        UpdateError::Launch("x".into()),
         UpdateError::Internal("x".into()),
     ]
 }

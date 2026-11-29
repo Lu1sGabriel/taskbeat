@@ -705,5 +705,6 @@ static T: &[[&str; 4]] = &[
     ["Não há espaço no disco", "There isn't enough disk space", "No hay espacio en el disco", "Nicht genug Speicherplatz"],
     ["Sem permissão para gravar na pasta do Taskbeat", "No permission to write to Taskbeat's folder", "Sin permiso para escribir en la carpeta de Taskbeat", "Keine Schreibberechtigung für den Taskbeat-Ordner"],
     ["Não foi possível ler ou gravar os arquivos da atualização", "Couldn't read or write the update files", "No se pudieron leer o guardar los archivos de la actualización", "Update-Dateien konnten nicht gelesen oder geschrieben werden"],
+    ["A versão nova foi instalada, mas não abriu; abra o Taskbeat de novo", "The new version was installed but didn't open; open Taskbeat again", "La versión nueva se instaló, pero no se abrió; vuelve a abrir Taskbeat", "Die neue Version wurde installiert, ließ sich aber nicht starten; öffne Taskbeat erneut"],
     ["Algo falhou no computador; o detalhe está no update.log", "Something failed on this computer; details are in update.log", "Algo falló en el equipo; el detalle está en update.log", "Auf dem Computer ist etwas fehlgeschlagen; Details stehen in update.log"],
 ];

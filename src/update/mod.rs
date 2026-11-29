@@ -549,8 +549,10 @@ pub fn spawn(shared: Arc<Shared>) {
 fn run(shared: Arc<Shared>) {
     let _ = THREAD.set(std::thread::current());
     // STA para o ShellExecute (abrir a página da release), a thread inteira.
+    // SAFETY: no começo da thread; o atualizador só usa o shell em chamadas que não deixam
+    // objeto.
     #[cfg(windows)]
-    let _com = crate::win::guard::ComInit::new(windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+    let _com = unsafe { crate::win::guard::ComInit::new(windows::Win32::System::Com::COINIT_APARTMENTTHREADED) };
     #[cfg(windows)]
     {
         crate::system::background_thread();

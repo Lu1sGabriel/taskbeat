@@ -182,7 +182,7 @@ pub fn restart(shared: &crate::shared::Shared, exe: &Path, from: &Version) -> Re
         .current_dir(dir)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(UpdateError::io("abrir a versão nova"))?;
+        .map_err(|e| UpdateError::Launch(e.to_string()))?;
     log(&format!("reiniciando na versão nova ({})", exe.display()));
     let tray = shared.tray_hwnd.load(std::sync::atomic::Ordering::Relaxed);
     // SAFETY: o `HWND` da bandeja é só um número: janela fechada é erro, e 0 (ainda não criada) posta na
