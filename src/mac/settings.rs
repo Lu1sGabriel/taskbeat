@@ -806,13 +806,18 @@ fn render_previews(s: &mut Settings, cfg: &Config) {
                 let (open, peek) = if *kind == Preview::Open { (1.0, 0.0) } else { (0.0, 1.0) };
                 s.tr.set_scale(2.0);
                 let g = Geom { notch_w: 196.0 * 2.0, notch_h: 32.0 * 2.0 };
-                nd::preview_sized(&mut s.tr, 2.0, g, cfg, &colors, &media, open, peek, 1.3, Some((pw, ph))).2
+                nd::preview_sized(&mut s.tr, &nd::PreviewSpec { s: 2.0, g, cfg, colors: &colors, media: &media, open, peek, time: 1.3 }, Some((pw, ph))).2
             }
             // Ilha fechada é pequena: desenhada em 4x (o dobro do tamanho real), nítida.
             Preview::Closed => {
                 s.tr.set_scale(4.0);
                 let g = Geom { notch_w: 196.0 * 4.0, notch_h: 32.0 * 4.0 };
-                let px = nd::preview_sized(&mut s.tr, 4.0, g, cfg, &colors, &media, 0.0, 0.0, 1.3, Some((pw, ph))).2;
+                let px = nd::preview_sized(
+                    &mut s.tr,
+                    &nd::PreviewSpec { s: 4.0, g, cfg, colors: &colors, media: &media, open: 0.0, peek: 0.0, time: 1.3 },
+                    Some((pw, ph)),
+                )
+                .2;
                 s.tr.set_scale(2.0);
                 px
             }

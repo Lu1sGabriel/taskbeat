@@ -379,12 +379,12 @@ pub fn draw(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame,
     match f.change {
         Some((old, t)) if t < 1.0 => {
             let e = ui::ease_enter(t);
-            art(cv, tr, art_r, rad, old, th, s, 1.0 - e * e);
+            art(&mut DrawCtx { cv, tr, s }, art_r, rad, old, th, 1.0 - e * e);
             let k = 0.82 + 0.18 * e;
             let rr = RectF::new(art_r.cx() - art_r.w * k / 2.0, art_r.cy() - art_r.h * k / 2.0, art_r.w * k, art_r.h * k);
-            art(cv, tr, rr, rad * k, m, th, s, e);
+            art(&mut DrawCtx { cv, tr, s }, rr, rad * k, m, th, e);
         }
-        _ => art(cv, tr, art_r, rad, m, th, s, 1.0),
+        _ => art(&mut DrawCtx { cv, tr, s }, art_r, rad, m, th, 1.0),
     }
 
     // ---- fechada
@@ -428,17 +428,18 @@ fn title_of(m: &MediaInfo) -> String {
 }
 
 /// Capa (ou nota musical) num retângulo arredondado.
-fn art(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, radius: f32, m: &MediaInfo, th: &Theme, s: f32, alpha: f32) {
+fn art(ctx: &mut DrawCtx, r: RectF, radius: f32, m: &MediaInfo, th: &Theme, alpha: f32) {
+    let s = ctx.s;
     if alpha <= 0.0 {
         return;
     }
     match &m.art {
         Some(a) => {
-            cv.draw_image_cover(r, a, radius, alpha);
-            cv.stroke_round(r, radius, s.max(1.0), [1.0; 3], 0.10 * alpha);
+            ctx.cv.draw_image_cover(r, a, radius, alpha);
+            ctx.cv.stroke_round(r, radius, s.max(1.0), [1.0; 3], 0.10 * alpha);
         }
         None => {
-            cv.fill_round(r, radius, th.fg, 0.14 * alpha);
+            ctx.cv.fill_round(r, radius, th.fg, 0.14 * alpha);
             let font = if r.w > 48.0 * s {
                 Font::IconXl
             } else if r.w > 26.0 * s {
@@ -446,7 +447,7 @@ fn art(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, radius: f32, m: &MediaI
             } else {
                 Font::IconSmall
             };
-            ui::glyph(&mut DrawCtx { cv, tr, s }, r, G_MUSIC, Ink { font, c: th.fg, a: 0.85 * alpha });
+            ui::glyph(ctx, r, G_MUSIC, Ink { font, c: th.fg, a: 0.85 * alpha });
         }
     }
 }
@@ -495,11 +496,11 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
             let d = 10.0 * s;
             let clip = cv.clip_rect();
             cv.set_clip(clip.intersect(RectF::new(l.title.x - 2.0 * s, l.title.y, l.title.w + 4.0 * s, l.artist.bottom() - l.title.y)));
-            text_pair(cv, tr, l, &title_of(old), &ui::artist_album(old), th, -d * gone + dy, a * (1.0 - gone));
-            text_pair(cv, tr, l, &title, &sub, th, d * (1.0 - e) + dy, a * e);
+            text_pair(&mut DrawCtx { cv, tr, s }, l, &title_of(old), &ui::artist_album(old), th, -d * gone + dy, a * (1.0 - gone));
+            text_pair(&mut DrawCtx { cv, tr, s }, l, &title, &sub, th, d * (1.0 - e) + dy, a * e);
             cv.set_clip(clip);
         }
-        _ => text_pair(cv, tr, l, &title, &sub, th, dy, a),
+        _ => text_pair(&mut DrawCtx { cv, tr, s }, l, &title, &sub, th, dy, a),
     }
 
     // Barras (ou indicador) à direita do título.
@@ -515,7 +516,7 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
             pos = p as f64 * m.dur;
         }
         let hot = (f.it.hover == Some(Hit::Seek) || f.it.drag == Some(Hit::Seek)) && m.can_seek;
-        slider(cv, x0, x1, r.y + 7.0 * s, t, th, hot, s, a);
+        slider(cv, ui::SliderPos { x0, x1, cy: r.y + 7.0 * s, t }, th, hot, s, a);
         ui::text(
             &mut DrawCtx { cv, tr, s },
             &ui::fmt_time(pos),
@@ -610,7 +611,7 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
         };
         ui::ctrl_glyph(&mut DrawCtx { cv, tr, s }, b, g, Ink { font: Font::IconSmall, c: th.fg, a: 0.85 * a }, &f.it, Hit::VolBtn);
         let hot = f.it.hover == Some(Hit::Vol) || f.it.drag == Some(Hit::Vol);
-        slider(cv, x0, x1, r.cy(), if f.pb.muted { 0.0 } else { v }, th, hot, s, a);
+        slider(cv, ui::SliderPos { x0, x1, cy: r.cy(), t: if f.pb.muted { 0.0 } else { v } }, th, hot, s, a);
     }
 
     // Letra na tela: o botão fica na cor de destaque com ela à mostra.
@@ -663,17 +664,18 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
     }
 }
 
-fn text_pair(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, title: &str, sub: &str, th: &Theme, dy: f32, a: f32) {
+fn text_pair(ctx: &mut DrawCtx, l: &NLayout, title: &str, sub: &str, th: &Theme, dy: f32, a: f32) {
     if a <= 0.0 {
         return;
     }
     let (t, ar) = (l.title.offset(0.0, dy.round()), l.artist.offset(0.0, dy.round()));
-    ui::text(&mut DrawCtx { cv, tr, s: l.s }, title, t, Ink { font: Font::CardTitle, c: th.fg, a });
-    ui::text(&mut DrawCtx { cv, tr, s: l.s }, sub, ar, Ink { font: Font::Subtitle, c: th.fg, a: 0.68 * a });
+    ui::text(ctx, title, t, Ink { font: Font::CardTitle, c: th.fg, a });
+    ui::text(ctx, sub, ar, Ink { font: Font::Subtitle, c: th.fg, a: 0.68 * a });
 }
 
 /// Trilho fino do macOS: preenchido na cor de destaque; a bolinha só aparece com o mouse em cima.
-fn slider(cv: &mut Canvas, x0: f32, x1: f32, cy: f32, t: f32, th: &Theme, hot: bool, s: f32, a: f32) {
+fn slider(cv: &mut Canvas, at: ui::SliderPos, th: &Theme, hot: bool, s: f32, a: f32) {
+    let ui::SliderPos { x0, x1, cy, t } = at;
     let h = if hot { 6.0 } else { 4.0 } * s;
     cv.fill_rrect(Edges { x0, y0: cy - h / 2.0, x1, y1: cy + h / 2.0 }, h / 2.0, 0.22 * a, th.fg);
     let xv = x0 + (x1 - x0) * t.clamp(0.0, 1.0);
@@ -719,38 +721,32 @@ fn draw_peek(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
     }
 }
 
+/// O que a prévia da ilha mostra.
+pub struct PreviewSpec<'a> {
+    pub s: f32,
+    pub g: Geom,
+    pub cfg: &'a Config,
+    pub colors: &'a Colors,
+    pub media: &'a MediaInfo,
+    /// Abertura do card e do "A seguir" (0..1, já com a curva).
+    pub open: f32,
+    pub peek: f32,
+    /// Instante das animações (s).
+    pub time: f32,
+}
+
 /// Prévia da ilha sobre uma tela de mentira (papel de parede, barra de menus e
 /// notch de hardware): usada na tela de configurações e nas capturas.
 #[cfg(test)]
-pub fn preview(
-    tr: &mut TextRenderer,
-    s: f32,
-    g: Geom,
-    cfg: &Config,
-    colors: &Colors,
-    media: &MediaInfo,
-    open: f32,
-    peek: f32,
-    time: f32,
-) -> (usize, usize, Vec<u32>) {
-    preview_sized(tr, s, g, cfg, colors, media, open, peek, time, None)
+pub fn preview(tr: &mut TextRenderer, p: &PreviewSpec) -> (usize, usize, Vec<u32>) {
+    preview_sized(tr, p, None)
 }
 
 /// Como `preview`, numa imagem de tamanho fixo (`size` em pixels) com a ilha
 /// centralizada no topo: as prévias das configurações aparecem 1:1, sem
 /// reamostrar (nítidas em telas Retina).
-pub fn preview_sized(
-    tr: &mut TextRenderer,
-    s: f32,
-    g: Geom,
-    cfg: &Config,
-    colors: &Colors,
-    media: &MediaInfo,
-    open: f32,
-    peek: f32,
-    time: f32,
-    size: Option<(usize, usize)>,
-) -> (usize, usize, Vec<u32>) {
+pub fn preview_sized(tr: &mut TextRenderer, p: &PreviewSpec, size: Option<(usize, usize)>) -> (usize, usize, Vec<u32>) {
+    let PreviewSpec { s, g, cfg, colors, media, open, peek, time } = *p;
     let l = NLayout::build(s, g, cfg, true);
     let viz_v: Vec<f32> = (0..cfg.bars).map(|i| 0.35 + 0.6 * ((i as f32 * 1.7 + time * 3.0).sin() * 0.5 + 0.5)).collect();
     let peaks: Vec<f32> = viz_v.iter().map(|v| (v + 0.12).min(1.0)).collect();
@@ -887,7 +883,7 @@ mod tests {
         let mut tr = TextRenderer::new();
         tr.set_scale(S);
         let c = Colors { palette: crate::config::Palette::Album, accent: [0.0, 0.48, 1.0], accent_light: [0.25, 0.6, 1.0], light_taskbar: false, album: None };
-        let (w, h, px) = preview(&mut tr, S, g, cfg, &c, media, open, peek, 1.3);
+        let (w, h, px) = preview(&mut tr, &PreviewSpec { s: S, g, cfg, colors: &c, media, open, peek, time: 1.3 });
         crate::png::save(&out(name), w, h, &px);
     }
 
