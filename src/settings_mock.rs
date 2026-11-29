@@ -227,7 +227,7 @@ fn window_bg(cv: &mut Canvas, look: &Look, w: f32, h: f32, s: f32, media: &Media
             cv.fill_round(full, 0.0, [0.071, 0.073, 0.082], 1.0);
             let nav = RectF::new(0.0, 0.0, 236.0 * s, h);
             cv.fill_round(nav, 0.0, [0.052, 0.053, 0.060], 1.0);
-            cv.fill_rrect(nav.right() - s, 0.0, nav.right(), h, 0.0, 0.07, WHITE);
+            cv.fill_rrect(Edges { x0: nav.right() - s, y0: 0.0, x1: nav.right(), y1: h }, 0.0, 0.07, WHITE);
         }
         Dir::Ilha => {
             // A capa desfocada cobrindo a janela, bem escura: as cores da música
@@ -248,8 +248,8 @@ fn window_bg(cv: &mut Canvas, look: &Look, w: f32, h: f32, s: f32, media: &Media
 fn title_bar(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, w: f32, s: f32) {
     let h = 32.0 * s;
     if look.dir == Dir::Estudio {
-        cv.fill_rrect(0.0, 0.0, w, h, 0.0, 1.0, [0.052, 0.053, 0.060]);
-        cv.fill_rrect(0.0, h - s, w, h, 0.0, 0.07, WHITE);
+        cv.fill_rrect(Edges { x0: 0.0, y0: 0.0, x1: w, y1: h }, 0.0, 1.0, [0.052, 0.053, 0.060]);
+        cv.fill_rrect(Edges { x0: 0.0, y0: h - s, x1: w, y1: h }, 0.0, 0.07, WHITE);
     }
     ui::text(&mut DrawCtx { cv, tr, s }, "Taskbeat — Configurações", RectF::new(14.0 * s, 0.0, 400.0 * s, h), Ink { font: Font::Caption, c: WHITE, a: 0.72 });
     for (k, g) in ["\u{E8BB}", "\u{E922}", "\u{E921}"].iter().enumerate() {
@@ -315,7 +315,7 @@ fn nav(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, h: f32, s: f32, sele
         Some(q) => {
             ui::text(&mut DrawCtx { cv, tr, s }, q, RectF::new(sr.x + 34.0 * s, sr.y, sr.w - 60.0 * s, sr.h), Ink { font: Font::Body, c: WHITE, a: 1.0 });
             let cx = sr.x + 35.0 * s + text_w(tr, q, Font::Body, s);
-            cv.fill_rrect(cx, sr.y + 9.0 * s, cx + 1.5 * s, sr.bottom() - 9.0 * s, 0.5 * s, 1.0, WHITE);
+            cv.fill_rrect(Edges { x0: cx, y0: sr.y + 9.0 * s, x1: cx + 1.5 * s, y1: sr.bottom() - 9.0 * s }, 0.5 * s, 1.0, WHITE);
             ui::glyph(
                 &mut DrawCtx { cv, tr, s },
                 RectF::new(sr.right() - 30.0 * s, sr.y, 22.0 * s, sr.h),
@@ -526,7 +526,7 @@ fn segmented(
             }
             cv.stroke_round(r, look.r(5.0, r.h, s), s, WHITE, 0.16 * en.max(0.5));
             for c in cells.iter().skip(1) {
-                cv.fill_rrect(c.x, r.y + s, c.x + s, r.bottom() - s, 0.0, 0.16 * en.max(0.5), WHITE);
+                cv.fill_rrect(Edges { x0: c.x, y0: r.y + s, x1: c.x + s, y1: r.bottom() - s }, 0.0, 0.16 * en.max(0.5), WHITE);
             }
             for (k, c) in cells.iter().enumerate() {
                 let on = k == sel;
@@ -580,7 +580,7 @@ fn list(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f32
             cv.stroke_round(r, look.r(6.0, r.h, s), s, if hot { look.accent } else { WHITE }, if hot { 0.8 } else { 0.16 });
             ui::text(&mut DrawCtx { cv, tr, s }, value, RectF::new(r.x + 12.0 * s, r.y, r.w - 40.0 * s, r.h), Ink { font: Font::Body, c: WHITE, a: 0.95 * en });
             let a = RectF::new(r.right() - 28.0 * s, r.y, 28.0 * s, r.h);
-            cv.fill_rrect(a.x, r.y + 6.0 * s, a.x + s, r.bottom() - 6.0 * s, 0.0, 0.16, WHITE);
+            cv.fill_rrect(Edges { x0: a.x, y0: r.y + 6.0 * s, x1: a.x + s, y1: r.bottom() - 6.0 * s }, 0.0, 0.16, WHITE);
             ui::glyph(&mut DrawCtx { cv, tr, s }, a, "\u{E70D}", Ink { font: Font::IconSmall, c: WHITE, a: 0.7 * en });
             r
         }
@@ -609,7 +609,7 @@ fn slider(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
         Dir::Palco => {
             let th = if hot { 6.0 } else { 4.0 } * s;
             let tr_r = look.r(1.5, th, s);
-            cv.fill_rrect(x0, cy - th / 2.0, x1, cy + th / 2.0, tr_r, 0.16 * ea, WHITE);
+            cv.fill_rrect(Edges { x0, y0: cy - th / 2.0, x1, y1: cy + th / 2.0 }, tr_r, 0.16 * ea, WHITE);
             let bar = RectF::new(x0, cy - th / 2.0, (xv - x0).max(th), th);
             if en > 0.5 {
                 cv.glow(bar, tr_r, 7.0 * s, 0.0, look.accent, 0.35);
@@ -634,15 +634,15 @@ fn slider(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
                 let x = x0 + (x1 - x0) * k as f32 / 10.0;
                 let big = k % 5 == 0;
                 let th = if big { 5.0 } else { 3.0 } * s;
-                cv.fill_rrect(x - 0.5 * s, cy + 6.0 * s, x + 0.5 * s, cy + 6.0 * s + th, 0.0, 0.22 * ea, WHITE);
+                cv.fill_rrect(Edges { x0: x - 0.5 * s, y0: cy + 6.0 * s, x1: x + 0.5 * s, y1: cy + 6.0 * s + th }, 0.0, 0.22 * ea, WHITE);
             }
-            cv.fill_rrect(x0, cy - s, x1, cy + s, 0.0, 0.22 * ea, WHITE);
+            cv.fill_rrect(Edges { x0, y0: cy - s, x1, y1: cy + s }, 0.0, 0.22 * ea, WHITE);
             let bar = RectF::new(x0, cy - s, (xv - x0).max(2.0 * s), 2.0 * s);
             look.fill_accent(cv, bar, 0.0, ea);
             let k = RectF::new(xv - 4.5 * s, cy - 10.0 * s, 9.0 * s, 20.0 * s);
             cv.drop_shadow(k, 2.0 * s, 4.0 * s, 1.0 * s, 0.4 * en);
             cv.fill_round(k, 2.0 * s, if en > 0.5 { WHITE } else { [0.5; 3] }, 1.0);
-            cv.fill_rrect(k.x + 2.0 * s, cy - 0.5 * s, k.right() - 2.0 * s, cy + 0.5 * s, 0.0, 0.8, INK);
+            cv.fill_rrect(Edges { x0: k.x + 2.0 * s, y0: cy - 0.5 * s, x1: k.right() - 2.0 * s, y1: cy + 0.5 * s }, 0.0, 0.8, INK);
             let b = RectF::new(r.x - 62.0 * s, cy - 12.0 * s, 50.0 * s, 24.0 * s);
             cv.stroke_round(b, look.r(5.0, b.h, s), s, WHITE, 0.16 * ea);
             ui::text_center(&mut DrawCtx { cv, tr, s }, label, b, Ink { font: Font::Caption, c: WHITE, a: 0.9 * en.max(0.4) });
@@ -650,8 +650,8 @@ fn slider(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
         Dir::Ilha => {
             let th = 6.0 * s;
             let tr_r = look.r(2.0, th, s);
-            cv.fill_rrect(x0, cy - th / 2.0, x1, cy + th / 2.0, tr_r, 0.20 * ea, WHITE);
-            cv.fill_rrect(x0, cy - th / 2.0, xv.max(x0 + th), cy + th / 2.0, tr_r, ea, look.accent);
+            cv.fill_rrect(Edges { x0, y0: cy - th / 2.0, x1, y1: cy + th / 2.0 }, tr_r, 0.20 * ea, WHITE);
+            cv.fill_rrect(Edges { x0, y0: cy - th / 2.0, x1: xv.max(x0 + th), y1: cy + th / 2.0 }, tr_r, ea, look.accent);
             let k = if look.round == Round::Mais {
                 RectF::new(xv - 10.5 * s, cy - 10.5 * s, 21.0 * s, 21.0 * s)
             } else {
@@ -801,7 +801,7 @@ fn page_head(
                 }
                 tx += tw + 28.0 * s;
             }
-            cv.fill_rrect(x, ty + 36.0 * s, x + w, ty + 37.0 * s, 0.0, 0.08, WHITE);
+            cv.fill_rrect(Edges { x0: x, y0: ty + 36.0 * s, x1: x + w, y1: ty + 37.0 * s }, 0.0, 0.08, WHITE);
             ty + 37.0 * s + 10.0 * s
         }
         Dir::Ilha => {
@@ -836,7 +836,7 @@ fn rows_block(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, x: f32, y: f3
         }
         Dir::Ilha => frost(cv, panel, radius, s),
         Dir::Estudio => {
-            cv.fill_rrect(x, y, x + w, y + s, 0.0, 0.08, WHITE);
+            cv.fill_rrect(Edges { x0: x, y0: y, x1: x + w, y1: y + s }, 0.0, 0.08, WHITE);
         }
     }
     for (k, r) in rows.iter().enumerate() {
@@ -854,10 +854,10 @@ fn rows_block(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, x: f32, y: f3
         }
         if k > 0 {
             let inset = if look.dir == Dir::Estudio { 0.0 } else { 20.0 * s };
-            cv.fill_rrect(x + inset, ry, x + w - inset, ry + s, 0.0, if look.dir == Dir::Estudio { 0.07 } else { 0.06 }, WHITE);
+            cv.fill_rrect(Edges { x0: x + inset, y0: ry, x1: x + w - inset, y1: ry + s }, 0.0, if look.dir == Dir::Estudio { 0.07 } else { 0.06 }, WHITE);
         }
         if look.dir == Dir::Estudio {
-            cv.fill_rrect(x, ry + rh - s, x + w, ry + rh, 0.0, 0.07, WHITE);
+            cv.fill_rrect(Edges { x0: x, y0: ry + rh - s, x1: x + w, y1: ry + rh }, 0.0, 0.07, WHITE);
         }
         let pad = if look.dir == Dir::Estudio { 4.0 } else { 20.0 } * s;
         // Busca: o trecho que bateu ganha um fundo na cor de destaque.
@@ -882,7 +882,7 @@ fn rows_block(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, x: f32, y: f3
             );
         }
         if r.hover && look.dir == Dir::Estudio {
-            cv.fill_rrect(x, ry + 8.0 * s, x + 2.0 * s, ry + rh - 8.0 * s, 0.0, 1.0, look.accent);
+            cv.fill_rrect(Edges { x0: x, y0: ry + 8.0 * s, x1: x + 2.0 * s, y1: ry + rh - 8.0 * s }, 0.0, 1.0, look.accent);
         }
         control(cv, tr, look, x + w - pad, ry + rh / 2.0, r.ctl, r.hover, en, s);
     }
@@ -899,7 +899,7 @@ fn expander(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, x: f32, y: f32,
             cv.stroke_round(r, look.rp(8.0, s), s, WHITE, 0.06);
         }
         Dir::Ilha => frost(cv, r, look.rp(10.0, s), s),
-        Dir::Estudio => cv.fill_rrect(x, y + h - s, x + w, y + h, 0.0, 0.07, WHITE),
+        Dir::Estudio => cv.fill_rrect(Edges { x0: x, y0: y + h - s, x1: x + w, y1: y + h }, 0.0, 0.07, WHITE),
     }
     let pad = if look.dir == Dir::Estudio { 4.0 } else { 20.0 } * s;
     let label = if look.dir == Dir::Estudio { "AJUSTE FINO" } else { "Ajuste fino" };
@@ -985,8 +985,8 @@ fn stage(
     let bar = RectF::new(inner.x, inner.bottom() - bar_h, inner.w, bar_h);
     let bc: Rgb = [0.11, 0.11, 0.12];
     cv.fill_rrect_ca(bar.x, bar.y, bar.right(), bar.bottom(), radius, |_, y| (bc, if y < bar.y + radius { 0.0 } else { 0.95 }));
-    cv.fill_rrect(bar.x, bar.y, bar.right(), bar.y + radius, 0.0, 0.95, bc);
-    cv.fill_rrect(bar.x, bar.y, bar.right(), bar.y + s, 0.0, 0.10, WHITE);
+    cv.fill_rrect(Edges { x0: bar.x, y0: bar.y, x1: bar.right(), y1: bar.y + radius }, 0.0, 0.95, bc);
+    cv.fill_rrect(Edges { x0: bar.x, y0: bar.y, x1: bar.right(), y1: bar.y + s }, 0.0, 0.10, WHITE);
     let clock = bar.right() - 70.0 * ps;
     ui::text(
         &mut DrawCtx { cv: &mut *cv, tr: ptr, s },
@@ -1096,7 +1096,7 @@ fn stage(
         match look.dir {
             Dir::Estudio => {
                 cv.fill_round(cr, 4.0 * s, [0.04; 3], 0.86);
-                cv.fill_rrect(cr.x, cr.y, cr.x + 3.0 * s, cr.bottom(), 0.0, 1.0, look.accent);
+                cv.fill_rrect(Edges { x0: cr.x, y0: cr.y, x1: cr.x + 3.0 * s, y1: cr.bottom() }, 0.0, 1.0, look.accent);
             }
             _ => {
                 cv.drop_shadow(cr, look.rp(7.0, s), 16.0 * s, 4.0 * s, 0.35);
@@ -1358,7 +1358,7 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
             );
         }
         let ry = y + 44.0 * s + mh + 30.0 * s;
-        cv.fill_rrect(x + 20.0 * s, ry, x + cw - 20.0 * s, ry + s, 0.0, 0.06, WHITE);
+        cv.fill_rrect(Edges { x0: x + 20.0 * s, y0: ry, x1: x + cw - 20.0 * s, y1: ry + s }, 0.0, 0.06, WHITE);
         ui::text(&mut DrawCtx { cv, tr, s }, "Cor de destaque", RectF::new(x + 20.0 * s, ry, 300.0 * s, 52.0 * s), Ink { font: Font::Body, c: WHITE, a: 0.94 });
         segmented(cv, tr, look, x + cw - 20.0 * s, ry + 26.0 * s, &["Cor da capa", "Cor do Windows", "Personalizada"], 0, None, 1.0, s);
         y = panel.bottom() + 22.0 * s;

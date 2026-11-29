@@ -193,7 +193,7 @@ pub(crate) fn glyph_pose(ctx: &mut DrawCtx, r: RectF, g: &str, ink: Ink, p: Pose
         return;
     }
     // O símbolo está centrado na caixa: gira e escala em volta do centro dela.
-    ctx.cv.blit_mask_xform(r.x.round() + p.dx, r.y.round(), &m, w / 2.0, h / 2.0, p.scale, p.rot, c, a * p.alpha);
+    ctx.cv.blit_mask_xform(&m, &Xform { x: r.x.round() + p.dx, y: r.y.round(), px: w / 2.0, py: h / 2.0, scale: p.scale, rot: p.rot }, c, a * p.alpha);
 }
 
 /// Tamanho (px) do ícone em vetor equivalente a uma fonte de ícones, ou

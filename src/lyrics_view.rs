@@ -10,7 +10,7 @@
 use crate::config::{CardStyle, Config, Size3};
 use crate::lyrics::config::{Background, Layout, LyricsConfig};
 use crate::lyrics::{Line, Lyrics};
-use crate::render::{Canvas, Colors, RectF, Rgb};
+use crate::render::{Canvas, Colors, Edges, RectF, Rgb};
 use crate::shared::MediaInfo;
 use crate::text::*;
 use crate::ui::{self, CLayout, CardFrame, DrawCtx, Hit, Ink, Interact, Playback, Theme};
@@ -1230,9 +1230,9 @@ fn dashed(cv: &mut Canvas, r: RectF, radius: f32, width: f32, dash: f32, gap: f3
         let mut t = (len % (dash + gap)) / 2.0 + gap / 2.0;
         while t + dash <= len {
             if horiz {
-                cv.fill_rrect(x0 + t, y0 - width / 2.0, x0 + t + dash, y0 + width / 2.0, width / 2.0, a, c);
+                cv.fill_rrect(Edges { x0: x0 + t, y0: y0 - width / 2.0, x1: x0 + t + dash, y1: y0 + width / 2.0 }, width / 2.0, a, c);
             } else {
-                cv.fill_rrect(x0 - width / 2.0, y0 + t, x0 + width / 2.0, y0 + t + dash, width / 2.0, a, c);
+                cv.fill_rrect(Edges { x0: x0 - width / 2.0, y0: y0 + t, x1: x0 + width / 2.0, y1: y0 + t + dash }, width / 2.0, a, c);
             }
             t += dash + gap;
         }
@@ -1312,7 +1312,7 @@ pub fn draw(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View) {
                 ui::draw_card(cv, tr, l, &f);
                 if lc.layout == Layout::PlayerLyrics {
                     let top = g.lyr.y - 8.0 * v.s;
-                    cv.fill_rrect(g.lyr.x, top, g.lyr.right(), top + v.s, 0.0, 0.10, th.fg);
+                    cv.fill_rrect(Edges { x0: g.lyr.x, y0: top, x1: g.lyr.right(), y1: top + v.s }, 0.0, 0.10, th.fg);
                     lyrics_area(cv, tr, g.lyr, v, g.big, g.dim, 0.42, th.fg, false);
                 }
             }

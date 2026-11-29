@@ -10,7 +10,7 @@
 use crate::config::{CardStyle, Config};
 use crate::i18n::tr;
 use crate::overlay::{Surface, capture_backdrop};
-use crate::render::{Canvas, Colors, Image, RectF, lerp3};
+use crate::render::{Canvas, Colors, Edges, Image, RectF, lerp3};
 use crate::shared::MediaInfo;
 use crate::text::{Align, Font, TextRenderer};
 use crate::ui::{self, DrawCtx, Ink, Theme};
@@ -366,22 +366,22 @@ fn draw_dynamic(cv: &mut Canvas, tr: &mut TextRenderer, l: &Layout, f: &Frame) {
     match f.texts.bar {
         Bar::None => {}
         Bar::Busy => {
-            cv.fill_rrect(x0, by, x1, by + 3.0 * s, 1.5 * s, track, th.fg);
+            cv.fill_rrect(Edges { x0, y0: by, x1, y1: by + 3.0 * s }, 1.5 * s, track, th.fg);
             let w = (x1 - x0) * 0.32;
             let p = (f.t * 0.75).fract();
             let a = (x0 - w + (x1 - x0 + w) * ui::ease_move(p)).max(x0);
             let b = (x0 + (x1 - x0 + w) * ui::ease_move(p)).min(x1);
             if b > a + 1.0 {
-                cv.fill_rrect(a, by, b, by + 3.0 * s, 1.5 * s, 0.95, th.accent);
+                cv.fill_rrect(Edges { x0: a, y0: by, x1: b, y1: by + 3.0 * s }, 1.5 * s, 0.95, th.accent);
             }
         }
         Bar::Countdown => {
             let life = f.texts.life.unwrap_or(5.0);
             let hold = ((f.t - ENTER) / (life - ENTER - EXIT).max(0.5)).clamp(0.0, 1.0);
-            cv.fill_rrect(x0, by, x1, by + 3.0 * s, 1.5 * s, track, th.fg);
+            cv.fill_rrect(Edges { x0, y0: by, x1, y1: by + 3.0 * s }, 1.5 * s, track, th.fg);
             let xe = x0 + (x1 - x0) * (1.0 - hold);
             if xe > x0 + 1.0 {
-                cv.fill_rrect(x0, by, xe, by + 3.0 * s, 1.5 * s, 0.95, th.accent);
+                cv.fill_rrect(Edges { x0, y0: by, x1: xe, y1: by + 3.0 * s }, 1.5 * s, 0.95, th.accent);
             }
         }
     }

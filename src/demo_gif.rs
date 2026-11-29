@@ -372,7 +372,7 @@ fn demo_gif() {
     let bg = layer(W, H, |cv| {
         wallpaper(cv);
         cv.fill_round(bar, 0.0, [0.11, 0.11, 0.12], 0.96);
-        cv.fill_rrect(bar.x, bar.y, bar.right(), bar.y + s, 0.0, 0.10, [1.0; 3]);
+        cv.fill_rrect(Edges { x0: bar.x, y0: bar.y, x1: bar.right(), y1: bar.y + s }, 0.0, 0.10, [1.0; 3]);
         for k in 0..5 {
             let ix = W * 0.10 + k as f32 * 40.0 * s;
             cv.fill_round(RectF::new(ix, bar.cy() - 11.0 * s, 22.0 * s, 22.0 * s), 5.0 * s, [0.85; 3], if k == 0 { 0.9 } else { 0.30 });
@@ -646,7 +646,7 @@ fn mac_gif(name: &str, has_notch: bool) {
             let base = lerp3([0.16, 0.36, 0.78], [0.62, 0.30, 0.62], (u * 0.6 + v * 0.4).clamp(0.0, 1.0));
             (lerp3(base, [0.95, 0.62, 0.38], ((v - 0.45) * 1.5).clamp(0.0, 1.0) * 0.6), 1.0)
         });
-        cv.fill_rrect(0.0, 0.0, MW, band, 0.0, 0.30, [0.0; 3]);
+        cv.fill_rrect(Edges { x0: 0.0, y0: 0.0, x1: MW, y1: band }, 0.0, 0.30, [0.0; 3]);
         let left = if has_notch { "Música   Arquivo   Editar" } else { "Música   Arquivo   Editar   Ver" };
         ui::glyph(
             &mut DrawCtx { cv, tr: &mut tr, s: S },
@@ -665,7 +665,7 @@ fn mac_gif(name: &str, has_notch: bool) {
         }
         if has_notch {
             let n = l.notch.offset(ox, 0.0);
-            cv.fill_rrect(n.x, -12.0 * S, n.right(), n.bottom(), 10.0 * S, 1.0, [0.0; 3]);
+            cv.fill_rrect(Edges { x0: n.x, y0: -12.0 * S, x1: n.right(), y1: n.bottom() }, 10.0 * S, 1.0, [0.0; 3]);
         }
     });
 
@@ -922,7 +922,7 @@ fn anim_grid(styles: &[CardAnim], cols: usize, s: f32, slow: f32, speed: AnimSpe
             });
             let bar = RectF::new(x0, y0 + ch - bar_h, cw, bar_h);
             cv.fill_round(bar, 0.0, [0.11, 0.11, 0.12], 0.97);
-            cv.fill_rrect(bar.x, bar.y, bar.right(), bar.y + s, 0.0, 0.10, [1.0; 3]);
+            cv.fill_rrect(Edges { x0: bar.x, y0: bar.y, x1: bar.right(), y1: bar.y + s }, 0.0, 0.10, [1.0; 3]);
             ui::text(
                 &mut DrawCtx { cv, tr: &mut tr, s },
                 "12:34",
@@ -937,8 +937,8 @@ fn anim_grid(styles: &[CardAnim], cols: usize, s: f32, slow: f32, speed: AnimSpe
                 Ink { font: Font::BodyStrong, c: [1.0; 3], a: 0.95 },
             );
             // Divisória entre as cenas.
-            cv.fill_rrect(x0 + cw - s, y0, x0 + cw, y0 + ch, 0.0, 0.5, [0.0; 3]);
-            cv.fill_rrect(x0, y0 + ch - s, x0 + cw, y0 + ch, 0.0, 0.5, [0.0; 3]);
+            cv.fill_rrect(Edges { x0: x0 + cw - s, y0, x1: x0 + cw, y1: y0 + ch }, 0.0, 0.5, [0.0; 3]);
+            cv.fill_rrect(Edges { x0, y0: y0 + ch - s, x1: x0 + cw, y1: y0 + ch }, 0.0, 0.5, [0.0; 3]);
         }
     });
 

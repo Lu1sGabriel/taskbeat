@@ -318,7 +318,7 @@ pub fn draw(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame,
         cv.drop_shadow(RectF::new(shape.x, shape.y - radius, shape.w, shape.h + radius).inset(2.0 * s), radius, 26.0 * s, 10.0 * s, 0.55 * p);
     }
     // Fundo preto: cantos de baixo arredondados, os de cima colados no topo da tela.
-    cv.fill_rrect(shape.x, shape.y - radius, shape.right(), shape.bottom(), radius, 1.0, [0.0; 3]);
+    cv.fill_rrect(Edges { x0: shape.x, y0: shape.y - radius, x1: shape.right(), y1: shape.bottom() }, radius, 1.0, [0.0; 3]);
     // "Orelhas" côncavas nos cantos de cima, como as do próprio notch.
     let ear = (5.0 + 5.0 * p) * s;
     for (x, dir) in [(shape.x, -1.0f32), (shape.right(), 1.0)] {
@@ -632,7 +632,7 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
     let n = l.launch.len().min(f.launchers.len());
     if n > 0 {
         let y = (l.launch[0].y - 3.0 * s + dy).round();
-        cv.fill_rrect(l.open.x + 20.0 * s, y, l.open.right() - 20.0 * s, y + 1.0 * s, 0.5 * s, 0.10 * a, th.fg);
+        cv.fill_rrect(Edges { x0: l.open.x + 20.0 * s, y0: y, x1: l.open.right() - 20.0 * s, y1: y + 1.0 * s }, 0.5 * s, 0.10 * a, th.fg);
         let mut label = None;
         for (i, app) in f.launchers.iter().take(n).enumerate() {
             let r = l.launch[i].offset(0.0, dy);
@@ -675,10 +675,10 @@ fn text_pair(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, title: &str, s
 /// Trilho fino do macOS: preenchido na cor de destaque; a bolinha só aparece com o mouse em cima.
 fn slider(cv: &mut Canvas, x0: f32, x1: f32, cy: f32, t: f32, th: &Theme, hot: bool, s: f32, a: f32) {
     let h = if hot { 6.0 } else { 4.0 } * s;
-    cv.fill_rrect(x0, cy - h / 2.0, x1, cy + h / 2.0, h / 2.0, 0.22 * a, th.fg);
+    cv.fill_rrect(Edges { x0, y0: cy - h / 2.0, x1, y1: cy + h / 2.0 }, h / 2.0, 0.22 * a, th.fg);
     let xv = x0 + (x1 - x0) * t.clamp(0.0, 1.0);
     if xv > x0 + 0.5 {
-        cv.fill_rrect(x0, cy - h / 2.0, xv.max(x0 + h), cy + h / 2.0, h / 2.0, a, if hot { th.accent } else { th.fg });
+        cv.fill_rrect(Edges { x0, y0: cy - h / 2.0, x1: xv.max(x0 + h), y1: cy + h / 2.0 }, h / 2.0, a, if hot { th.accent } else { th.fg });
     }
     if hot {
         cv.drop_shadow(RectF::new(xv - 6.0 * s, cy - 6.0 * s, 12.0 * s, 12.0 * s), 6.0 * s, 4.0 * s, 1.0 * s, 0.3 * a);
@@ -712,10 +712,10 @@ fn draw_peek(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
     let hold = ((t - 0.45) / (f.peek_total - 0.85).max(0.5)).clamp(0.0, 1.0);
     let (x0, x1) = (r.x, r.right());
     let y = r.bottom() - 3.0 * s;
-    cv.fill_rrect(x0, y, x1, y + 3.0 * s, 1.5 * s, 0.18 * a, th.fg);
+    cv.fill_rrect(Edges { x0, y0: y, x1, y1: y + 3.0 * s }, 1.5 * s, 0.18 * a, th.fg);
     let xe = x0 + (x1 - x0) * (1.0 - hold);
     if xe > x0 + 1.0 {
-        cv.fill_rrect(x0, y, xe, y + 3.0 * s, 1.5 * s, 0.95 * a, th.accent);
+        cv.fill_rrect(Edges { x0, y0: y, x1: xe, y1: y + 3.0 * s }, 1.5 * s, 0.95 * a, th.accent);
     }
 }
 
@@ -793,7 +793,7 @@ pub fn preview_sized(
         cv.set_dither(false);
         // Barra de menus (translúcida) com itens genéricos dos dois lados.
         let bar = l.band;
-        cv.fill_rrect(0.0, 0.0, fw, bar, 0.0, 0.28, [0.0; 3]);
+        cv.fill_rrect(Edges { x0: 0.0, y0: 0.0, x1: fw, y1: bar }, 0.0, 0.28, [0.0; 3]);
         ui::glyph(&mut DrawCtx { cv: &mut cv, tr, s }, RectF::new(12.0 * s, 0.0, 22.0 * s, bar), G_MUSIC, Ink { font: Font::IconSmall, c: [1.0; 3], a: 0.95 });
         ui::text(
             &mut DrawCtx { cv: &mut cv, tr, s },
@@ -805,7 +805,7 @@ pub fn preview_sized(
         let x0 = ((fw - sw as f32) / 2.0).round();
         if g.notch_w > 1.0 {
             let n = l.notch.offset(x0, 0.0);
-            cv.fill_rrect(n.x, -12.0 * s, n.right(), n.bottom(), 10.0 * s, 1.0, [0.0; 3]);
+            cv.fill_rrect(Edges { x0: n.x, y0: -12.0 * s, x1: n.right(), y1: n.bottom() }, 10.0 * s, 1.0, [0.0; 3]);
         }
         cv.composite(x0 as i32, 0, &layer, sw, sh, 1.0);
     }

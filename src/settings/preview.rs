@@ -252,8 +252,8 @@ impl Ui {
             let bar = RectF::new(inner.x, inner.bottom() - bh, inner.w, bh);
             let bar_c: Rgb = if light_tb { [0.93, 0.93, 0.94] } else { [0.11, 0.11, 0.12] };
             cv.fill_rrect_ca(bar.x, bar.y, bar.right(), bar.bottom(), radius, |_, y| (bar_c, if y < bar.y + radius { 0.0 } else { 0.95 }));
-            cv.fill_rrect(bar.x, bar.y, bar.right(), bar.y + radius.min(bh), 0.0, 0.95, bar_c);
-            cv.fill_rrect(bar.x, bar.y, bar.right(), bar.y + s, 0.0, 0.12, if light_tb { [0.0; 3] } else { [1.0; 3] });
+            cv.fill_rrect(Edges { x0: bar.x, y0: bar.y, x1: bar.right(), y1: bar.y + radius.min(bh) }, 0.0, 0.95, bar_c);
+            cv.fill_rrect(Edges { x0: bar.x, y0: bar.y, x1: bar.right(), y1: bar.y + s }, 0.0, 0.12, if light_tb { [0.0; 3] } else { [1.0; 3] });
             // Ícones no meio, como na barra do Windows 11 (o widget fica ao lado
             // do relógio ou no canto esquerdo).
             let icon_c: Rgb = if light_tb { [0.2; 3] } else { [0.85; 3] };
@@ -773,7 +773,12 @@ impl Ui {
         cv.stroke_round(map, 7.0 * s, 1.5 * s, line, 0.45);
         let k = map.w / 1920.0;
         let tb_h = (48.0 * k).max(5.0 * s);
-        cv.fill_rrect(map.x + 2.0 * s, map.bottom() - tb_h - 1.0 * s, map.right() - 2.0 * s, map.bottom() - 2.0 * s, 4.0 * s, 0.35, line);
+        cv.fill_rrect(
+            Edges { x0: map.x + 2.0 * s, y0: map.bottom() - tb_h - 1.0 * s, x1: map.right() - 2.0 * s, y1: map.bottom() - 2.0 * s },
+            4.0 * s,
+            0.35,
+            line,
+        );
         let (cw, ch) = ui::osd_card(1.0, cfg);
         let (sw, sh) = (1920.0f32, 1080.0f32);
         let (x, y) = match cfg.osd_position {
@@ -836,7 +841,12 @@ impl Ui {
         cv.fill_round(map, rad, [0.0; 3], if dark { 0.30 } else { 0.10 });
         cv.stroke_round(map, rad, 1.5 * s, line, 0.45);
         let tb = (map.h * 0.06).max(4.0 * s);
-        cv.fill_rrect(map.x + 2.0 * s, map.bottom() - tb - 1.0 * s, map.right() - 2.0 * s, map.bottom() - 2.0 * s, 2.0 * s, 0.35, line);
+        cv.fill_rrect(
+            Edges { x0: map.x + 2.0 * s, y0: map.bottom() - tb - 1.0 * s, x1: map.right() - 2.0 * s, y1: map.bottom() - 2.0 * s },
+            2.0 * s,
+            0.35,
+            line,
+        );
         let (mw, mh) = (map.w * 0.30, map.h * 0.22);
         let m = 8.0 * s;
         let (x0, x1) = (map.x + m, map.right() - m - mw);

@@ -55,7 +55,12 @@ pub(super) fn mixer_section(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout,
         let clip = cv.clip_rect();
         cv.set_clip(clip.intersect(l.mixer_area));
         let top = l.mixer_area.y;
-        cv.fill_rrect(l.card.x + 16.0 * s, top, l.card.right() - 16.0 * s, top + s, 0.5 * s, (if th.dark { 0.10 } else { 0.08 }) * a, th.fg);
+        cv.fill_rrect(
+            Edges { x0: l.card.x + 16.0 * s, y0: top, x1: l.card.right() - 16.0 * s, y1: top + s },
+            0.5 * s,
+            (if th.dark { 0.10 } else { 0.08 }) * a,
+            th.fg,
+        );
         let hd = l.mixer_head;
         text(
             &mut DrawCtx { cv, tr, s },
@@ -138,7 +143,7 @@ pub(super) fn mixer_section(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout,
             let th_h = (track.h * shown / n).max(18.0 * s).min(track.h);
             let t = l.mixer_scroll / (l.mixer_scroll_max * s).max(1.0);
             let y = track.y + (track.h - th_h) * t.clamp(0.0, 1.0);
-            cv.fill_rrect(track.x, y, track.right(), y + th_h, 1.5 * s, (if th.dark { 0.30 } else { 0.25 }) * a, th.fg);
+            cv.fill_rrect(Edges { x0: track.x, y0: y, x1: track.right(), y1: y + th_h }, 1.5 * s, (if th.dark { 0.30 } else { 0.25 }) * a, th.fg);
         }
         cv.set_clip(clip);
     }

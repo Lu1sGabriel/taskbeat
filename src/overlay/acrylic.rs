@@ -581,7 +581,7 @@ mod present_cost {
         let mut surf = super::Surface::new(w, h).unwrap();
         {
             let mut cv = surf.canvas();
-            cv.fill_rrect(0.0, 0.0, w as f32, h as f32, 24.0, 0.95, [0.2, 0.1, 0.3]);
+            cv.fill_rrect(crate::render::Edges { x0: 0.0, y0: 0.0, x1: w as f32, y1: h as f32 }, 24.0, 0.95, [0.2, 0.1, 0.3]);
         }
         let dirty = RECT { left: 700, top: 60, right: 768, bottom: 110 };
         let n = 300;

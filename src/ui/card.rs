@@ -526,7 +526,7 @@ pub fn draw_card(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
         // Estúdio: uma régua fina separa os controles do tempo (como num painel).
         if th.style.look == crate::config::Look::Estudio {
             let y = (r.y - 9.0 * s).round();
-            cv.fill_rrect(x0, y, x1, y + s.round().max(1.0), 0.0, if th.dark { 0.10 } else { 0.12 }, th.fg);
+            cv.fill_rrect(Edges { x0, y0: y, x1, y1: y + s.round().max(1.0) }, 0.0, if th.dark { 0.10 } else { 0.12 }, th.fg);
         }
         let mut pos = f.pb.pos;
         let mut t = if m.dur > 0.0 { (pos / m.dur) as f32 } else { 0.0 };
@@ -650,7 +650,7 @@ fn launcher_row(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFra
     let (s, th) = (f.s, &f.theme);
     // Linha fina separando dos controles.
     let y = l.launch[0].y - 1.0 * s;
-    cv.fill_rrect(l.card.x + 16.0 * s, y, l.card.right() - 16.0 * s, y + 1.0 * s, 0.5 * s, if th.dark { 0.10 } else { 0.08 }, th.fg);
+    cv.fill_rrect(Edges { x0: l.card.x + 16.0 * s, y0: y, x1: l.card.right() - 16.0 * s, y1: y + 1.0 * s }, 0.5 * s, if th.dark { 0.10 } else { 0.08 }, th.fg);
     let n = l.launch.len().min(f.launchers.len());
     // Arrastando um atalho: os outros abrem espaço onde ele vai cair.
     let dragging = match f.it.drag {
@@ -803,10 +803,10 @@ pub fn draw_upnext(ctx: &mut DrawCtx, f: &UpNextFrame) {
     let hold = ((t - 0.45) / (total - 0.85).max(0.5)).clamp(0.0, 1.0);
     let (bx0, bx1) = (tx0, right);
     let by = slot.bottom() - 3.0 * s;
-    ctx.cv.fill_rrect(bx0, by, bx1, by + 3.0 * s, 1.5 * s, if th.dark { 0.18 } else { 0.12 }, th.fg);
+    ctx.cv.fill_rrect(Edges { x0: bx0, y0: by, x1: bx1, y1: by + 3.0 * s }, 1.5 * s, if th.dark { 0.18 } else { 0.12 }, th.fg);
     let xe = bx0 + (bx1 - bx0) * (1.0 - hold);
     if xe > bx0 + 1.0 {
-        ctx.cv.fill_rrect(bx0, by, xe, by + 3.0 * s, 1.5 * s, 0.95, th.accent);
+        ctx.cv.fill_rrect(Edges { x0: bx0, y0: by, x1: xe, y1: by + 3.0 * s }, 1.5 * s, 0.95, th.accent);
     }
 }
 

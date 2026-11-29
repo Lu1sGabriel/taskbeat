@@ -621,7 +621,7 @@ impl Ui {
         if editing.is_some() {
             let tw = self.text.mask(&shown, Font::Body, (hx.w - 20.0 * s) as i32, hx.h as i32, Align::Left).used_width();
             let cx = hx.x + 13.0 * s + tw;
-            cv.fill_rrect(cx, hx.y + 8.0 * s, cx + 1.5 * s, hx.bottom() - 8.0 * s, 0.5 * s, 1.0, fg);
+            cv.fill_rrect(Edges { x0: cx, y0: hx.y + 8.0 * s, x1: cx + 1.5 * s, y1: hx.bottom() - 8.0 * s }, 0.5 * s, 1.0, fg);
         }
         self.label(cv, tr("Clique e digite o código (ex.: FF6B9A)"), Font::Caption, hx.x, hx.bottom() + 4.0 * s, 300.0 * s, 18.0 * s, fg, 0.5 * en);
     }
@@ -787,8 +787,8 @@ pub fn draw_logo(cv: &mut Canvas, r: RectF) {
     let base = r.y + w * 0.70;
     for (i, hgt) in heights.iter().enumerate() {
         let x = bx + i as f32 * (bw + gap);
-        cv.fill_rrect(x, base - w * hgt, x + bw, base, bw / 2.0, 1.0, [1.0; 3]);
+        cv.fill_rrect(Edges { x0: x, y0: base - w * hgt, x1: x + bw, y1: base }, bw / 2.0, 1.0, [1.0; 3]);
     }
     // "barra de tarefas" sob as barras
-    cv.fill_rrect(r.x + w * 0.2, r.y + w * 0.77, r.right() - w * 0.2, r.y + w * 0.83, w * 0.03, 0.9, [1.0; 3]);
+    cv.fill_rrect(Edges { x0: r.x + w * 0.2, y0: r.y + w * 0.77, x1: r.right() - w * 0.2, y1: r.y + w * 0.83 }, w * 0.03, 0.9, [1.0; 3]);
 }

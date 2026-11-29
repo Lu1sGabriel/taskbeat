@@ -212,8 +212,8 @@ fn shots() {
             let bc: Rgb = [0.11, 0.11, 0.12];
             let rad = 12.0 * S;
             cv.fill_rrect_ca(bar.x, bar.y, bar.right(), bar.bottom(), rad, |_, y| (bc, if y < bar.y + rad { 0.0 } else { 0.96 }));
-            cv.fill_rrect(bar.x, bar.y, bar.right(), bar.y + rad, 0.0, 0.96, bc);
-            cv.fill_rrect(bar.x, bar.y, bar.right(), bar.y + S, 0.0, 0.10, [1.0; 3]);
+            cv.fill_rrect(Edges { x0: bar.x, y0: bar.y, x1: bar.right(), y1: bar.y + rad }, 0.0, 0.96, bc);
+            cv.fill_rrect(Edges { x0: bar.x, y0: bar.y, x1: bar.right(), y1: bar.y + S }, 0.0, 0.10, [1.0; 3]);
             // Ícones fixados (genéricos) no centro.
             let n = 6;
             let x0 = iw * 0.30 - (n as f32 * 40.0 * S) / 2.0;
@@ -364,7 +364,7 @@ fn shots() {
                 let y = 10.0 * S + k as f32 * (bar_h + 10.0 * S);
                 let bar = RectF::new(0.0, y, iw, bar_h);
                 cv.fill_round(bar, 10.0 * S, [0.11, 0.11, 0.12], 0.97);
-                cv.fill_rrect(bar.x + 10.0 * S, bar.y, bar.right() - 10.0 * S, bar.y + S, 0.0, 0.10, [1.0; 3]);
+                cv.fill_rrect(Edges { x0: bar.x + 10.0 * S, y0: bar.y, x1: bar.right() - 10.0 * S, y1: bar.y + S }, 0.0, 0.10, [1.0; 3]);
                 blit(cv, iw - 24.0 * S - layer.0 as f32, y + 4.0 * S, layer);
             }
         });
@@ -577,7 +577,7 @@ fn widget_tints() {
             let x = (ci % tints.len()) as f32 * cw;
             let y0 = if light { rows as f32 * bar_h } else { 0.0 };
             let bc: Rgb = if light { [0.93, 0.93, 0.94] } else { [0.11, 0.11, 0.12] };
-            cv.fill_rrect(x, y0, x + cw, y0 + rows as f32 * bar_h, 0.0, 1.0, bc);
+            cv.fill_rrect(Edges { x0: x, y0, x1: x + cw, y1: y0 + rows as f32 * bar_h }, 0.0, 1.0, bc);
             for (ri, layer) in col.into_iter().enumerate() {
                 blit(cv, x + 8.0 * S, y0 + ri as f32 * bar_h + 4.0 * S, layer);
             }
@@ -645,7 +645,7 @@ fn control_colors() {
     let img = render(w, bar_h * rows.len() as f32, |cv| {
         for (i, (light, r)) in rows.into_iter().enumerate() {
             let y = i as f32 * bar_h;
-            cv.fill_rrect(0.0, y, w, y + bar_h, 0.0, 1.0, if light { [0.93, 0.93, 0.94] } else { [0.11, 0.11, 0.12] });
+            cv.fill_rrect(Edges { x0: 0.0, y0: y, x1: w, y1: y + bar_h }, 0.0, 1.0, if light { [0.93, 0.93, 0.94] } else { [0.11, 0.11, 0.12] });
             blit(cv, 8.0 * S, y + 4.0 * S, r);
         }
     });
@@ -678,7 +678,7 @@ fn control_colors() {
     }
     let (cw, ch) = (cards[0].0 as f32, cards[0].1 as f32);
     let img = render(cw * cards.len() as f32, ch, |cv| {
-        cv.fill_rrect(0.0, 0.0, cw * 5.0, ch, 0.0, 1.0, [0.16, 0.18, 0.24]);
+        cv.fill_rrect(Edges { x0: 0.0, y0: 0.0, x1: cw * 5.0, y1: ch }, 0.0, 1.0, [0.16, 0.18, 0.24]);
         for (i, card) in cards.into_iter().enumerate() {
             blit(cv, i as f32 * cw, 0.0, card);
         }
@@ -733,7 +733,7 @@ fn card_mixer() {
     }
     let n = cards.len() as f32;
     let img = render(full.w * n, full.h, |cv| {
-        cv.fill_rrect(0.0, 0.0, full.w * n, full.h, 0.0, 1.0, [0.16, 0.18, 0.24]);
+        cv.fill_rrect(Edges { x0: 0.0, y0: 0.0, x1: full.w * n, y1: full.h }, 0.0, 1.0, [0.16, 0.18, 0.24]);
         for (i, card) in cards.into_iter().enumerate() {
             let y = full.h - card.1 as f32;
             blit(cv, i as f32 * full.w, y, card);
@@ -997,7 +997,7 @@ fn pill_covers() {
     }
     let w = rows.iter().map(|r| r.0).max().unwrap() as f32;
     let img = render(w, h * rows.len() as f32, |cv| {
-        cv.fill_rrect(0.0, 0.0, w, h * rows.len() as f32, 0.0, 1.0, [0.12, 0.10, 0.12]);
+        cv.fill_rrect(Edges { x0: 0.0, y0: 0.0, x1: w, y1: h * rows.len() as f32 }, 0.0, 1.0, [0.12, 0.10, 0.12]);
         for (i, r) in rows.into_iter().enumerate() {
             blit(cv, 0.0, i as f32 * h, r);
         }
@@ -1050,7 +1050,7 @@ fn card_launchers() {
         }
         let n = cards.len() as f32;
         let img = render(cl.w * n, cl.h, |cv| {
-            cv.fill_rrect(0.0, 0.0, cl.w * n, cl.h, 0.0, 1.0, [0.16, 0.18, 0.24]);
+            cv.fill_rrect(Edges { x0: 0.0, y0: 0.0, x1: cl.w * n, y1: cl.h }, 0.0, 1.0, [0.16, 0.18, 0.24]);
             for (i, card) in cards.into_iter().enumerate() {
                 blit(cv, i as f32 * cl.w, 0.0, card);
             }
@@ -1086,7 +1086,7 @@ fn card_launchers() {
     }
     let w = rows.iter().map(|r| r.0).max().unwrap() as f32 + 16.0 * S;
     let img = render(w, wh * rows.len() as f32, |cv| {
-        cv.fill_rrect(0.0, 0.0, w, wh * rows.len() as f32, 0.0, 1.0, [0.11, 0.11, 0.12]);
+        cv.fill_rrect(Edges { x0: 0.0, y0: 0.0, x1: w, y1: wh * rows.len() as f32 }, 0.0, 1.0, [0.11, 0.11, 0.12]);
         for (i, r) in rows.into_iter().enumerate() {
             blit(cv, 8.0 * S, i as f32 * wh, r);
         }
@@ -1142,7 +1142,7 @@ fn thin_bars() {
     let img = render(iw, ih, |cv| {
         let mut y = 8.0 * S;
         for (bh, layer) in rows {
-            cv.fill_rrect(0.0, y, iw, y + bh, 0.0, 1.0, [0.13, 0.13, 0.14]);
+            cv.fill_rrect(Edges { x0: 0.0, y0: y, x1: iw, y1: y + bh }, 0.0, 1.0, [0.13, 0.13, 0.14]);
             let lh = layer.1 as f32;
             blit(cv, 12.0 * S, y + ((bh - lh) / 2.0).round(), layer);
             y += bh + 8.0 * S;
@@ -1527,7 +1527,7 @@ fn looks_sheet() {
             );
         }
         // Barra de tarefas atrás dos widgets.
-        cv.fill_rrect(0.0, 44.0 * SC + 11.0 * SC, iw, 44.0 * SC + 11.0 * SC + 48.0 * SC, 0.0, 0.96, [0.11, 0.11, 0.12]);
+        cv.fill_rrect(Edges { x0: 0.0, y0: 44.0 * SC + 11.0 * SC, x1: iw, y1: 44.0 * SC + 11.0 * SC + 48.0 * SC }, 0.0, 0.96, [0.11, 0.11, 0.12]);
         for (x, y, l) in layers {
             blit(cv, x, y, l);
         }

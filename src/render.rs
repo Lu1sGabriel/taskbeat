@@ -397,6 +397,37 @@ impl Mask {
     }
 }
 
+/// As quatro bordas de um retângulo. Não é o `RectF` (x, y, largura, altura):
+/// refazer `x + w` em ponto flutuante mudaria pixel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Edges {
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+}
+
+/// Onde e como uma máscara é desenhada: o canto superior esquerdo em (x, y)
+/// (pode ser fracionário), escalada por `scale` e girada `rot` radianos (sentido
+/// horário) em volta do ponto (`px`, `py`) da própria máscara.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Xform {
+    pub x: f32,
+    pub y: f32,
+    pub px: f32,
+    pub py: f32,
+    pub scale: f32,
+    pub rot: f32,
+}
+
+/// Recorte com as bordas laterais esmaecidas, em px de cada lado.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FadeClip {
+    pub clip: RectF,
+    pub fade_l: f32,
+    pub fade_r: f32,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RectF {
     pub x: f32,
@@ -806,7 +837,8 @@ impl<'a> Canvas<'a> {
 
     /// Retângulo arredondado de cor sólida com anti-aliasing. Caminho rápido em
     /// inteiros: o miolo é uma composição constante; só as bordas calculam cobertura.
-    pub fn fill_rrect(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, radius: f32, alpha: f32, color: Rgb) {
+    pub fn fill_rrect(&mut self, edges: Edges, radius: f32, alpha: f32, color: Rgb) {
+        let Edges { x0, y0, x1, y1 } = edges;
         if alpha <= 0.0 || x1 <= x0 || y1 <= y0 {
             return;
         }
@@ -839,11 +871,11 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn fill_round(&mut self, r: RectF, radius: f32, c: Rgb, alpha: f32) {
-        self.fill_rrect(r.x, r.y, r.right(), r.bottom(), radius, alpha, c);
+        self.fill_rrect(Edges { x0: r.x, y0: r.y, x1: r.right(), y1: r.bottom() }, radius, alpha, c);
     }
 
     pub fn fill_circle(&mut self, cx: f32, cy: f32, radius: f32, c: Rgb, alpha: f32) {
-        self.fill_rrect(cx - radius, cy - radius, cx + radius, cy + radius, radius, alpha, c);
+        self.fill_rrect(Edges { x0: cx - radius, y0: cy - radius, x1: cx + radius, y1: cy + radius }, radius, alpha, c);
     }
 
     /// Apaga (deixa transparente) um retângulo arredondado, com anti-aliasing:
@@ -1006,11 +1038,10 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Máscara com canto superior esquerdo em (x, y) (pode ser fracionário),
-    /// escalada por `scale` e girada `rot` radianos (sentido horário) em volta
-    /// do ponto (`px`, `py`) da própria máscara. Amostragem bilinear da
-    /// cobertura: usada só nos quadros de animação dos ícones.
-    pub fn blit_mask_xform(&mut self, x: f32, y: f32, m: &Mask, px: f32, py: f32, scale: f32, rot: f32, c: Rgb, alpha: f32) {
+    /// Máscara transformada por `xf`. Amostragem bilinear da cobertura: usada
+    /// só nos quadros de animação dos ícones.
+    pub fn blit_mask_xform(&mut self, m: &Mask, xf: &Xform, c: Rgb, alpha: f32) {
+        let Xform { x, y, px, py, scale, rot } = *xf;
         if alpha <= 0.0 || scale <= 0.01 || m.w == 0 || m.h == 0 {
             return;
         }
@@ -1097,8 +1128,9 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Máscara recortada em `clip` com bordas laterais esmaecidas de `fade` px (letreiro).
-    pub fn blit_mask_faded(&mut self, x: f32, y: i32, m: &Mask, c: Rgb, alpha: f32, clip: RectF, fade_l: f32, fade_r: f32) {
+    /// Máscara recortada, com as bordas laterais esmaecidas (letreiro).
+    pub fn blit_mask_faded(&mut self, x: f32, y: i32, m: &Mask, c: Rgb, alpha: f32, fade: FadeClip) {
+        let FadeClip { clip, fade_l, fade_r } = fade;
         let xi = x.floor() as i32;
         for my in 0..m.h {
             let py = y + my as i32;
@@ -1273,7 +1305,7 @@ fn bars(cv: &mut Canvas, a: RectF, f: &Frame, mirror: bool) {
                 if p > v + 0.03 {
                     let ph = (1.6 * f.scale).max(1.0);
                     let top = (bottom - (min_h + p * span) - ph).max(a.y);
-                    cv.fill_rrect(x0, top, x0 + bw, top + ph, ph * 0.5, 0.85, colors.at(tx, 1.0));
+                    cv.fill_rrect(Edges { x0, y0: top, x1: x0 + bw, y1: top + ph }, ph * 0.5, 0.85, colors.at(tx, 1.0));
                 }
             }
         }
@@ -1529,7 +1561,7 @@ mod tests {
         let m = Mask { w: 6, h: 6, cov: (0..36).map(|i| if i % 7 == 0 { 255 } else { 0 }).collect() };
         let (mut a, mut b) = (vec![0u32; 100], vec![0u32; 100]);
         Canvas::new(10, 10, &mut a).blit_mask(2, 2, &m, [1.0; 3], 1.0);
-        Canvas::new(10, 10, &mut b).blit_mask_xform(2.0, 2.0, &m, 3.0, 3.0, 1.0, 0.0, [1.0; 3], 1.0);
+        Canvas::new(10, 10, &mut b).blit_mask_xform(&m, &Xform { x: 2.0, y: 2.0, px: 3.0, py: 3.0, scale: 1.0, rot: 0.0 }, [1.0; 3], 1.0);
         let diff = a.iter().zip(&b).map(|(x, y)| ((x >> 24) as i32 - (y >> 24) as i32).abs()).max().unwrap();
         assert!(diff <= 2, "{diff}");
     }

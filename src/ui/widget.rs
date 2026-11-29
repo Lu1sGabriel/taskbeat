@@ -447,7 +447,7 @@ pub fn draw_widget(cv: &mut Canvas, tr: &mut TextRenderer, l: &WLayout, f: &Widg
         }
     }
     if let Some((x, y0, y1)) = l.divider {
-        cv.fill_rrect(x - 0.5 * s, y0, x + 0.5 * s, y1, 0.5 * s, 0.14, th.fg);
+        cv.fill_rrect(Edges { x0: x - 0.5 * s, y0, x1: x + 0.5 * s, y1 }, 0.5 * s, 0.14, th.fg);
     }
 
     let badge = cfg.show_source.then_some((13.0 * s).round());
@@ -486,10 +486,10 @@ pub fn draw_widget(cv: &mut Canvas, tr: &mut TextRenderer, l: &WLayout, f: &Widg
             let (x0, x1) = (r.x, r.right());
             let y = r.bottom() - 6.0 * s;
             let t = (f.pb.pos / m.dur) as f32;
-            cv.fill_rrect(x0, y, x1, y + 2.0 * s, s, 0.16, th.fg);
+            cv.fill_rrect(Edges { x0, y0: y, x1, y1: y + 2.0 * s }, s, 0.16, th.fg);
             let xv = x0 + (x1 - x0) * t.clamp(0.0, 1.0);
             if xv > x0 {
-                cv.fill_rrect(x0, y, xv, y + 2.0 * s, s, 1.0, th.accent);
+                cv.fill_rrect(Edges { x0, y0: y, x1: xv, y1: y + 2.0 * s }, s, 1.0, th.accent);
             }
         }
     }
@@ -535,7 +535,7 @@ pub fn draw_widget(cv: &mut Canvas, tr: &mut TextRenderer, l: &WLayout, f: &Widg
     }
     // Atalhos dos apps de música (opção "Na barra").
     if let Some((x, y0, y1)) = l.launch_divider {
-        cv.fill_rrect(x - 0.5 * s, y0, x + 0.5 * s, y1, 0.5 * s, 0.14, th.fg);
+        cv.fill_rrect(Edges { x0: x - 0.5 * s, y0, x1: x + 0.5 * s, y1 }, 0.5 * s, 0.14, th.fg);
     }
     for (i, r) in l.launch.iter().enumerate() {
         let Some(app) = f.launchers.get(i) else { break };

@@ -10,7 +10,7 @@
 
 use crate::i18n::tr;
 use crate::overlay::{Surface, capture_backdrop};
-use crate::render::{Canvas, Image, RectF, Rgb, lerp3, on_color};
+use crate::render::{Canvas, Edges, Image, RectF, Rgb, lerp3, on_color};
 
 use crate::text::{Align, Font, G_NEXT, G_PAUSE, G_PLAY, G_PREV, TextRenderer};
 use crate::ui::{self, DrawCtx, Ink};
@@ -367,7 +367,7 @@ impl State {
             let r = row.rect;
             match &self.entries[row.entry] {
                 Entry::Separator => {
-                    cv.fill_rrect(r.x, r.cy().round(), r.right(), r.cy().round() + s, 0.0, if dark { 0.09 } else { 0.08 }, fg);
+                    cv.fill_rrect(Edges { x0: r.x, y0: r.cy().round(), x1: r.right(), y1: r.cy().round() + s }, 0.0, if dark { 0.09 } else { 0.08 }, fg);
                 }
                 Entry::Header(hd) => self.draw_header(cv, tr, r, hd, fg, accent),
                 Entry::Item(it) => {

@@ -21,7 +21,7 @@ use crate::i18n::tr;
 use crate::look::Style as LookStyle;
 use crate::menu;
 use crate::overlay::Surface;
-use crate::render::{self, Canvas, Colors, Image, RectF, Rgb, lerp3, on_color, premul};
+use crate::render::{self, Canvas, Colors, Edges, Image, RectF, Rgb, lerp3, on_color, premul};
 use crate::shared::{MediaInfo, Shared};
 use crate::system;
 use crate::text::{Align, Font, TextRenderer};

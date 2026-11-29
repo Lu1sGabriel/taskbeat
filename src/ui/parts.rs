@@ -78,7 +78,7 @@ pub(crate) fn marquee(ctx: &mut DrawCtx, t: &str, r: RectF, ink: Ink, time: f32,
     let fade = 12.0 * s;
     let fl = if off > 0.5 { fade } else { 0.0 };
     for k in [0.0, used + gap] {
-        ctx.cv.blit_mask_faded(r.x - off + k, r.y.round() as i32, &wide, c, a, r, fl, fade);
+        ctx.cv.blit_mask_faded(r.x - off + k, r.y.round() as i32, &wide, c, a, FadeClip { clip: r, fade_l: fl, fade_r: fade });
     }
 }
 
@@ -173,7 +173,7 @@ pub(crate) fn eq_indicator(cv: &mut Canvas, r: RectF, color: Rgb, playing: bool,
             3.0 * s
         };
         let x = x0 + i as f32 * (bw + gap);
-        cv.fill_rrect(x, base - h, x + bw, base, bw / 2.0, alpha, color);
+        cv.fill_rrect(Edges { x0: x, y0: base - h, x1: x + bw, y1: base }, bw / 2.0, alpha, color);
     }
 }
 
@@ -276,7 +276,7 @@ pub(crate) fn toggle_glyph(ctx: &mut DrawCtx, r: RectF, g: &str, st: ToggleState
 /// risquinho no Estúdio.
 fn on_mark(cv: &mut Canvas, cx: f32, cy: f32, c: Rgb, a: f32, st: Style, s: f32) {
     if st.look == crate::config::Look::Estudio {
-        cv.fill_rrect(cx - 4.0 * s, cy - 0.9 * s, cx + 4.0 * s, cy + 0.9 * s, 0.5 * s, a, c);
+        cv.fill_rrect(Edges { x0: cx - 4.0 * s, y0: cy - 0.9 * s, x1: cx + 4.0 * s, y1: cy + 0.9 * s }, 0.5 * s, a, c);
     } else {
         cv.fill_circle(cx, cy, 1.7 * s, c, a);
     }
@@ -300,7 +300,7 @@ pub(crate) fn slider(cv: &mut Canvas, at: SliderPos, th: &Theme, hot: bool, thum
         Look::Estudio => {
             // Fader: linha fina, parte cheia em degradê e o botão retangular com risco.
             let h = if hot { 3.0 * s } else { 2.0 * s };
-            cv.fill_rrect(x0, cy - h / 2.0, x1, cy + h / 2.0, 0.0, if th.dark { 0.24 } else { 0.18 }, th.fg);
+            cv.fill_rrect(Edges { x0, y0: cy - h / 2.0, x1, y1: cy + h / 2.0 }, 0.0, if th.dark { 0.24 } else { 0.18 }, th.fg);
             if xv > x0 + 0.5 {
                 look::fill_accent(cv, RectF::new(x0, cy - h / 2.0, xv - x0, h), 0.0, st, th.accent, 1.0);
             }
@@ -308,16 +308,16 @@ pub(crate) fn slider(cv: &mut Canvas, at: SliderPos, th: &Theme, hot: bool, thum
                 let k = RectF::new(xv - 4.5 * s, cy - 9.0 * s, 9.0 * s, 18.0 * s);
                 cv.drop_shadow(k, 2.0 * s, 4.0 * s, 1.0 * s, 0.35);
                 cv.fill_round(k, 2.0 * s, if th.dark { [1.0; 3] } else { [0.98; 3] }, 1.0);
-                cv.fill_rrect(k.x + 2.0 * s, cy - 0.5 * s, k.right() - 2.0 * s, cy + 0.5 * s, 0.0, 0.85, [0.06, 0.06, 0.08]);
+                cv.fill_rrect(Edges { x0: k.x + 2.0 * s, y0: cy - 0.5 * s, x1: k.right() - 2.0 * s, y1: cy + 0.5 * s }, 0.0, 0.85, [0.06, 0.06, 0.08]);
             }
         }
         Look::Ilha => {
             // Trilho mais grosso, cheio na cor lisa, botão branco com sombra macia.
             let h = if hot { 7.0 * s } else { 6.0 * s };
             let tr_r = st.r(2.0, h, s);
-            cv.fill_rrect(x0, cy - h / 2.0, x1, cy + h / 2.0, tr_r, if th.dark { 0.22 } else { 0.15 }, th.fg);
+            cv.fill_rrect(Edges { x0, y0: cy - h / 2.0, x1, y1: cy + h / 2.0 }, tr_r, if th.dark { 0.22 } else { 0.15 }, th.fg);
             if xv > x0 + 0.5 {
-                cv.fill_rrect(x0, cy - h / 2.0, xv.max(x0 + h), cy + h / 2.0, tr_r, 1.0, th.accent);
+                cv.fill_rrect(Edges { x0, y0: cy - h / 2.0, x1: xv.max(x0 + h), y1: cy + h / 2.0 }, tr_r, 1.0, th.accent);
             }
             if thumb {
                 let k = if st.round == Corners::Large {
@@ -335,7 +335,7 @@ pub(crate) fn slider(cv: &mut Canvas, at: SliderPos, th: &Theme, hot: bool, thum
             // Engrossa sob o mouse; a parte cheia tem um brilho suave da própria cor.
             let h = if hot { 6.0 * s } else { 4.0 * s };
             let tr_r = if st.round == Corners::Small { 1.5 * s } else { h / 2.0 };
-            cv.fill_rrect(x0, cy - h / 2.0, x1, cy + h / 2.0, tr_r, if th.dark { 0.22 } else { 0.16 }, th.fg);
+            cv.fill_rrect(Edges { x0, y0: cy - h / 2.0, x1, y1: cy + h / 2.0 }, tr_r, if th.dark { 0.22 } else { 0.16 }, th.fg);
             if xv > x0 + 0.5 {
                 let bar = RectF::new(x0, cy - h / 2.0, xv - x0, h);
                 cv.glow(bar, tr_r, 7.0 * s, 0.0, th.accent, if th.dark { 0.30 } else { 0.18 });

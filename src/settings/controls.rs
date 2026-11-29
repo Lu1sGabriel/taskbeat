@@ -163,8 +163,8 @@ impl Skin {
                 cv.stroke_round(r, rad, s, WHITE, 0.065);
             }
             Look::Estudio => {
-                cv.fill_rrect(r.x, r.y, r.right(), r.y + s, 0.0, 0.08, WHITE);
-                cv.fill_rrect(r.x, r.bottom() - s, r.right(), r.bottom(), 0.0, 0.07, WHITE);
+                cv.fill_rrect(Edges { x0: r.x, y0: r.y, x1: r.right(), y1: r.y + s }, 0.0, 0.08, WHITE);
+                cv.fill_rrect(Edges { x0: r.x, y0: r.bottom() - s, x1: r.right(), y1: r.bottom() }, 0.0, 0.07, WHITE);
             }
             Look::Ilha => self.frost_flat(cv, r, rad),
         }
@@ -180,7 +180,7 @@ impl Skin {
         match self.look() {
             Look::Estudio => {
                 cv.fill_round(row, 0.0, WHITE, 0.035 * a);
-                cv.fill_rrect(row.x, row.y + 8.0 * self.s, row.x + 2.0 * self.s, row.bottom() - 8.0 * self.s, 0.0, a, self.accent);
+                cv.fill_rrect(Edges { x0: row.x, y0: row.y + 8.0 * self.s, x1: row.x + 2.0 * self.s, y1: row.bottom() - 8.0 * self.s }, 0.0, a, self.accent);
             }
             _ => cv.fill_round(panel, self.panel_r(), WHITE, 0.045 * a),
         }
@@ -191,7 +191,12 @@ impl Skin {
     pub fn divider(&self, cv: &mut Canvas, x0: f32, x1: f32, y: f32) {
         let s = self.s;
         let inset = if self.look() == Look::Estudio { 0.0 } else { 18.0 * s };
-        cv.fill_rrect(x0 + inset, y, x1 - inset, y + s.round().max(1.0), 0.0, if self.look() == Look::Estudio { 0.07 } else { 0.06 }, WHITE);
+        cv.fill_rrect(
+            Edges { x0: x0 + inset, y0: y, x1: x1 - inset, y1: y + s.round().max(1.0) },
+            0.0,
+            if self.look() == Look::Estudio { 0.07 } else { 0.06 },
+            WHITE,
+        );
     }
 
     // ---------------------------------------------------------------- menu lateral
@@ -341,7 +346,7 @@ impl Skin {
         if focused {
             let tw = if text.is_empty() { 0.0 } else { tr.mask(text, Font::Body, (r.w - 64.0 * s) as i32, r.h as i32, Align::Left).used_width() };
             let cx = r.x + 35.0 * s + tw;
-            cv.fill_rrect(cx, r.y + 9.0 * s, cx + 1.5 * s, r.bottom() - 9.0 * s, 0.5 * s, 1.0, WHITE);
+            cv.fill_rrect(Edges { x0: cx, y0: r.y + 9.0 * s, x1: cx + 1.5 * s, y1: r.bottom() - 9.0 * s }, 0.5 * s, 1.0, WHITE);
         }
     }
 
@@ -496,7 +501,7 @@ impl Skin {
                 look::fill_accent(cv, pill, ends(sel), self.st, self.accent, ea);
                 cv.stroke_round(track, rad, s, WHITE, 0.16 * ea);
                 for c in cells.iter().skip(1) {
-                    cv.fill_rrect(c.x, track.y + s, c.x + s, track.bottom() - s, 0.0, 0.16 * ea, WHITE);
+                    cv.fill_rrect(Edges { x0: c.x, y0: track.y + s, x1: c.x + s, y1: track.bottom() - s }, 0.0, 0.16 * ea, WHITE);
                 }
                 for (k, c) in cells.iter().enumerate() {
                     let on = k == sel;
@@ -562,7 +567,7 @@ impl Skin {
                     Ink { font: Font::Body, c: WHITE, a: 0.95 * en },
                 );
                 let a = RectF::new(r.right() - 28.0 * s, r.y, 28.0 * s, r.h);
-                cv.fill_rrect(a.x, r.y + 6.0 * s, a.x + s, r.bottom() - 6.0 * s, 0.0, 0.16, WHITE);
+                cv.fill_rrect(Edges { x0: a.x, y0: r.y + 6.0 * s, x1: a.x + s, y1: r.bottom() - 6.0 * s }, 0.0, 0.16, WHITE);
                 ui::glyph(&mut DrawCtx { cv, tr, s }, a, "\u{E70D}", Ink { font: Font::IconSmall, c: WHITE, a: 0.7 * en });
             }
             Look::Ilha => {
@@ -590,7 +595,7 @@ impl Skin {
             Look::Palco => {
                 let th = (4.0 + 2.0 * hot) * s;
                 let rr = self.st.r(1.5, th, s);
-                cv.fill_rrect(x0, cy - th / 2.0, x1, cy + th / 2.0, rr, 0.16 * ea, WHITE);
+                cv.fill_rrect(Edges { x0, y0: cy - th / 2.0, x1, y1: cy + th / 2.0 }, rr, 0.16 * ea, WHITE);
                 let bar = RectF::new(x0, cy - th / 2.0, (xv - x0).max(th), th);
                 if en > 0.5 {
                     cv.glow(bar, rr, 7.0 * s, 0.0, self.accent, 0.35);
@@ -613,14 +618,14 @@ impl Skin {
                 for k in 0..=10 {
                     let x = x0 + (x1 - x0) * k as f32 / 10.0;
                     let th = if k % 5 == 0 { 5.0 } else { 3.0 } * s;
-                    cv.fill_rrect(x - 0.5 * s, cy + 6.0 * s, x + 0.5 * s, cy + 6.0 * s + th, 0.0, 0.22 * ea, WHITE);
+                    cv.fill_rrect(Edges { x0: x - 0.5 * s, y0: cy + 6.0 * s, x1: x + 0.5 * s, y1: cy + 6.0 * s + th }, 0.0, 0.22 * ea, WHITE);
                 }
-                cv.fill_rrect(x0, cy - s, x1, cy + s, 0.0, 0.22 * ea, WHITE);
+                cv.fill_rrect(Edges { x0, y0: cy - s, x1, y1: cy + s }, 0.0, 0.22 * ea, WHITE);
                 look::fill_accent(cv, RectF::new(x0, cy - s, (xv - x0).max(2.0 * s), 2.0 * s), 0.0, self.st, self.accent, ea);
                 let k = RectF::new(xv - 4.5 * s, cy - 10.0 * s, 9.0 * s, 20.0 * s);
                 cv.drop_shadow(k, 2.0 * s, 4.0 * s, 1.0 * s, 0.4 * en);
                 cv.fill_round(k, 2.0 * s, if en > 0.5 { WHITE } else { [0.5; 3] }, 1.0);
-                cv.fill_rrect(k.x + 2.0 * s, cy - 0.5 * s, k.right() - 2.0 * s, cy + 0.5 * s, 0.0, 0.8, INK);
+                cv.fill_rrect(Edges { x0: k.x + 2.0 * s, y0: cy - 0.5 * s, x1: k.right() - 2.0 * s, y1: cy + 0.5 * s }, 0.0, 0.8, INK);
                 let b = RectF::new(r.x - 66.0 * s, cy - 12.0 * s, 54.0 * s, 24.0 * s);
                 cv.stroke_round(b, self.st.r(5.0, b.h, s), s, WHITE, 0.16 * ea);
                 ui::text_center(&mut DrawCtx { cv, tr, s }, label, b, Ink { font: Font::Caption, c: WHITE, a: 0.9 * en.max(0.4) });
@@ -628,8 +633,8 @@ impl Skin {
             Look::Ilha => {
                 let th = 6.0 * s;
                 let rr = self.st.r(2.0, th, s);
-                cv.fill_rrect(x0, cy - th / 2.0, x1, cy + th / 2.0, rr, 0.20 * ea, WHITE);
-                cv.fill_rrect(x0, cy - th / 2.0, xv.max(x0 + th), cy + th / 2.0, rr, ea, self.accent);
+                cv.fill_rrect(Edges { x0, y0: cy - th / 2.0, x1, y1: cy + th / 2.0 }, rr, 0.20 * ea, WHITE);
+                cv.fill_rrect(Edges { x0, y0: cy - th / 2.0, x1: xv.max(x0 + th), y1: cy + th / 2.0 }, rr, ea, self.accent);
                 let k = if self.st.round == Corners::Large {
                     RectF::new(xv - 10.5 * s, cy - 10.5 * s, 21.0 * s, 21.0 * s)
                 } else {
@@ -752,7 +757,7 @@ impl Skin {
         match self.look() {
             Look::Estudio => {
                 cv.fill_round(r, rad, [0.04; 3], 0.88 * a);
-                cv.fill_rrect(r.x, r.y, r.x + 3.0 * s, r.bottom(), 0.0, a, self.accent);
+                cv.fill_rrect(Edges { x0: r.x, y0: r.y, x1: r.x + 3.0 * s, y1: r.bottom() }, 0.0, a, self.accent);
             }
             _ => {
                 cv.drop_shadow(r, rad, 16.0 * s, 4.0 * s, 0.35 * a);
@@ -787,7 +792,7 @@ impl Skin {
         cv.drop_shadow(r, rad, 12.0 * s, 3.0 * s, 0.45 * a);
         cv.fill_round(r, rad, [0.12, 0.12, 0.14], a);
         match self.look() {
-            Look::Estudio => cv.fill_rrect(r.x, r.y, r.x + 3.0 * s, r.bottom(), 0.0, a, self.accent),
+            Look::Estudio => cv.fill_rrect(Edges { x0: r.x, y0: r.y, x1: r.x + 3.0 * s, y1: r.bottom() }, 0.0, a, self.accent),
             _ => cv.stroke_round(r, rad, s, WHITE, 0.12 * a),
         }
         ui::glyph(&mut DrawCtx { cv, tr, s }, RectF::new(r.x + 9.0 * s, r.y, 20.0 * s, r.h), "\u{E946}", Ink { font: Font::IconSmall, c: self.accent, a });
