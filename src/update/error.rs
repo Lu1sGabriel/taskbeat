@@ -65,7 +65,7 @@ impl UpdateError {
             UpdateError::Io { kind: ErrorKind::StorageFull | ErrorKind::QuotaExceeded, .. } => "Não há espaço no disco",
             UpdateError::Io { kind: ErrorKind::PermissionDenied, .. } => "Sem permissão para gravar na pasta do Taskbeat",
             UpdateError::Io { .. } => "Não foi possível ler ou gravar os arquivos da atualização",
-            UpdateError::Launch(_) => "A versão nova foi instalada, mas não abriu; abra o Taskbeat de novo",
+            UpdateError::Launch(_) => "A versão nova foi instalada, mas não abriu; saia do Taskbeat pela bandeja e abra de novo",
             UpdateError::Internal(_) => "Algo falhou no computador; o detalhe está no update.log",
         }
     }

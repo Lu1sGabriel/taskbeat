@@ -45,6 +45,12 @@ pub fn offer(shared: &Arc<Shared>, o: Offer, manual: bool) {
         match install_now() {
             // O processo fecha em instantes; a versão nova avisa ao abrir.
             Ok(()) => return,
+            // Já está instalada: oferecer de novo só daria erro.
+            Err(e @ UpdateError::Launch(_)) => {
+                log(&format!("instalação automática: {e}"));
+                popup::toast(&cfg, View::Installed { version: o.version.to_string(), reason: e.message() });
+                return;
+            }
             Err(e) => log(&format!("instalação automática falhou: {e}")),
         }
     }
@@ -57,7 +63,10 @@ pub fn offer(shared: &Arc<Shared>, o: Offer, manual: bool) {
                     Ok(()) => return,
                     Err(e) => {
                         log(&format!("atualização falhou: {e}"));
-                        p.set(View::Failed { title: "Não foi possível atualizar", reason: e.message(), page: Some(o.page.clone()) });
+                        p.set(match e {
+                            UpdateError::Launch(_) => View::Installed { version: o.version.to_string(), reason: e.message() },
+                            _ => View::Failed { title: "Não foi possível atualizar", reason: e.message(), page: Some(o.page.clone()) },
+                        });
                     }
                 }
             }

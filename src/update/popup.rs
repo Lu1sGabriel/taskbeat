@@ -54,6 +54,8 @@ pub enum View {
     Updated { version: String },
     /// "Procurar agora" sem versão nova (some sozinho).
     UpToDate { current: String },
+    /// Instalada, mas não abriu: diz o que fazer.
+    Installed { version: String, reason: String },
     /// Erro. `page`: a página da release, para baixar à mão; sem ela, some sozinho.
     Failed { title: &'static str, reason: String, page: Option<String> },
 }
@@ -111,6 +113,11 @@ fn texts(v: &View) -> Texts {
         View::Working { version } => Texts { bar: Bar::Busy, ..base("ATUALIZAÇÃO", "\u{E895}", fill(tr("Instalando o Taskbeat {}…"), version), tr("O Taskbeat reabre sozinho em instantes").into()) },
         View::Updated { version } => Texts { life: Some(6.0), bar: Bar::Countdown, ..base("ATUALIZADO", "\u{E73E}", fill(tr("Taskbeat atualizado para {}"), version), tr("Suas configurações foram mantidas.").into()) },
         View::UpToDate { current } => Texts { life: Some(5.0), bar: Bar::Countdown, ..base("ATUALIZADO", "\u{E73E}", tr("O Taskbeat está atualizado").into(), fill(tr("A versão {} é a mais recente"), current)) },
+        View::Installed { version, reason } => Texts {
+            notes: reason.clone(),
+            buttons: vec![(Choice::Close, "Fechar")],
+            ..base("ATUALIZADO", "\u{E7BA}", fill(tr("Taskbeat atualizado para {}"), version), tr("Suas configurações foram mantidas.").into())
+        },
         View::Failed { title, reason, page } => Texts {
             notes: reason.clone(),
             buttons: if page.is_some() { vec![(Choice::Page, "Abrir página"), (Choice::Close, "Fechar")] } else { vec![(Choice::Close, "Fechar")] },
@@ -780,6 +787,7 @@ mod tests {
             ("updated", View::Updated { version: "1.4.0".into() }),
             ("uptodate", View::UpToDate { current: "1.3.0".into() }),
             ("failed", View::Failed { title: "Não foi possível atualizar", reason: crate::update::UpdateError::Signature("inválida").message(), page: Some("https://github.com/Lu1sGabriel/taskbeat/releases/tag/v1.4.0".into()) }),
+            ("installed", View::Installed { version: "1.4.0".into(), reason: crate::update::UpdateError::Launch("x".into()).message() }),
             ("check-failed", View::Failed { title: "Não foi possível procurar atualizações", reason: crate::update::UpdateError::Tls("x".into()).message(), page: None }),
         ]
     }
