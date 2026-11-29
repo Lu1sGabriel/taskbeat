@@ -4,7 +4,7 @@
 //! - principal: ícone da bandeja + menu (tray.rs)
 //! - audio-loopback: captura WASAPI de tudo que toca no PC (audio.rs)
 //! - media-sessions: o que está tocando e em qual app (media.rs)
-//! - overlay: análise FFT + desenho sobre a barra de tarefas (overlay.rs)
+//! - overlay: análise FFT + desenho sobre a barra de tarefas (`overlay`)
 //!
 //! macOS: veja `mac/mod.rs` (widget no notch, AppKit na thread principal).
 //! Linux: veja `linux/mod.rs` (ilha no topo da tela, Wayland ou X11).

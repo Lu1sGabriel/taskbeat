@@ -1,10 +1,10 @@
 //! Desenho da sobreposição de letra (Windows): os layouts (só a letra, só o
 //! player, player e letra, compacto, legenda), a tela cheia e a barrinha de
-//! ferramentas da janela destravada. Usado pela janela (`lyrics_overlay.rs`)
+//! ferramentas da janela destravada. Usado pela janela (`lyrics_overlay`)
 //! e pela prévia das configurações.
 //!
 //! Mesma família do card expandido: o fundo, a capa, os botões e o player são
-//! os de `ui.rs`. A letra usa máscaras de texto guardadas (cada linha é
+//! os de `ui`. A letra usa máscaras de texto guardadas (cada linha é
 //! rasterizada uma vez); a troca de linha só recompõe máscaras.
 
 use crate::config::{CardStyle, Config, Size3};
