@@ -870,8 +870,6 @@ impl St {
         self.mixer_view().apps.get(i).map(|a| (a.key.clone(), a.muted))
     }
 
-    // ------------------------------------------------------------ entrada
-
     fn playback(&self) -> Playback {
         let playing = self.play_override.map(|(p, _)| p).unwrap_or(self.media.playing);
         let (volume, muted) = self.volume.as_ref().map(|v| (v.level, v.muted)).unwrap_or((0.0, false));

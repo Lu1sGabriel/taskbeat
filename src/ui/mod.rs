@@ -165,7 +165,7 @@ struct Sides {
     st: Style,
 }
 
-// ---------------------------------------------------------------- utilidades
+// ---------------------------------------------------------------- guardados entre os quadros
 
 /// Onde ficaram as mini barras do último card desenhado e o fundo debaixo
 /// delas: só as barras mexendo, o quadro refaz só essa área (`card_bars_update`).

@@ -648,8 +648,6 @@ impl Overlay {
         }
     }
 
-    // ------------------------------------------------------------ entrada
-
     /// Pede para procurar os botões de aleatório/repetir na página do player
     /// (só nos players sem esses controles pelo Windows). `force`: mesmo que a
     /// música não tenha mudado (o card acabou de abrir: relê o repetir).
