@@ -81,6 +81,7 @@ impl Entry {
 }
 
 /// Onde o menu aparece.
+#[derive(Clone, Copy)]
 pub enum Anchor {
     /// Junto ao ponteiro (bandeja): acima dele, alinhado à direita, se couber.
     Cursor(POINT),
@@ -163,6 +164,26 @@ fn layout(entries: &[Entry], s: f32, min_w: f32, text: &mut TextRenderer) -> Lay
     Layout { w: w + 2.0 * m, h: card_h + 2.0 * m, card: RectF::new(m, m, w, card_h), rows, media, has_icons }
 }
 
+/// Onde o cartão fica na tela: (x, y, direção). `dir` mantém o lado em que o
+/// menu já abriu (+1: acima da âncora, e o pé fica parado quando a altura muda).
+fn place(anchor: &Anchor, work: RECT, s: f32, (cw, ch): (i32, i32), dir: Option<f32>) -> (i32, i32, f32) {
+    let gap = (4.0 * s) as i32;
+    let (x, y, dir) = match anchor {
+        Anchor::Cursor(p) => {
+            // Acima e à esquerda do ponteiro (barra embaixo); abaixo se não couber.
+            let up = dir.map_or(p.y - ch - gap >= work.top, |d| d > 0.0);
+            (p.x - cw, if up { p.y - ch - gap } else { p.y + gap }, if up { 1.0 } else { -1.0 })
+        }
+        Anchor::Below(r) => {
+            let down = dir.map_or(r.bottom + gap + ch <= work.bottom, |d| d < 0.0);
+            (r.left, if down { r.bottom + gap } else { r.top - gap - ch }, if down { -1.0 } else { 1.0 })
+        }
+    };
+    let x = x.clamp(work.left + gap, (work.right - cw - gap).max(work.left + gap));
+    let y = y.clamp(work.top + gap, (work.bottom - ch - gap).max(work.top + gap));
+    (x, y, dir)
+}
+
 // ---------------------------------------------------------------- estado
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -177,6 +198,10 @@ struct State {
     opts: Options,
     s: f32,
     l: Layout,
+    anchor: Anchor,
+    /// Área útil do monitor e largura mínima (px lógicos): para refazer o layout.
+    work: RECT,
+    min_w: f32,
     /// Posição final do cartão na tela.
     x: i32,
     y: i32,
@@ -222,11 +247,56 @@ fn knob_targets(entries: &[Entry]) -> Vec<f32> {
     entries.iter().map(|e| if let Entry::Item(Item { kind: Kind::Toggle(true), .. }) = e { 1.0 } else { 0.0 }).collect()
 }
 
+fn item_id(e: &Entry) -> Option<u32> {
+    match e {
+        Entry::Item(i) => Some(i.id),
+        _ => None,
+    }
+}
+
 fn selectable(e: &Entry) -> bool {
     matches!(e, Entry::Item(i) if i.enabled)
 }
 
 impl State {
+    /// Troca os itens com o menu aberto. As linhas apontam para os itens pelo
+    /// índice: o layout, a posição e o que está marcado mudam junto.
+    fn replace_entries(&mut self, new: Vec<Entry>) {
+        let old = std::mem::replace(&mut self.entries, new);
+        let hot = self.hot.and_then(|h| self.same_hot(h, &old));
+        let pressed = self.pressed.and_then(|h| self.same_hot(h, &old));
+        (self.hot, self.pressed) = (hot, pressed);
+        // Mantém a posição atual das bolinhas para animar até o novo estado.
+        let knobs = std::mem::replace(&mut self.knobs, knob_targets(&self.entries));
+        for (k, e) in self.knobs.iter_mut().zip(&self.entries) {
+            let was = item_id(e).and_then(|id| old.iter().position(|o| item_id(o) == Some(id)));
+            if let Some(v) = was.and_then(|i| knobs.get(i)) {
+                *k = *v;
+            }
+        }
+        self.l = with_text(self.s, |tr| layout(&self.entries, self.s, self.min_w, tr));
+        let card = (self.l.card.w as i32, self.l.card.h as i32);
+        (self.x, self.y, self.dir) = place(&self.anchor, self.work, self.s, card, Some(self.dir));
+    }
+
+    /// A mesma linha (ou botão de mídia) nos itens novos, se ela continua lá.
+    /// Uma linha por item, na ordem deles: o índice serve para os dois.
+    fn same_hot(&self, hot: Hot, old: &[Entry]) -> Option<Hot> {
+        match hot {
+            Hot::Media(_) => self.entries.iter().any(|e| matches!(e, Entry::Header(_))).then_some(hot),
+            Hot::Row(r) => {
+                let id = old.get(r).and_then(item_id)?;
+                self.entries.iter().position(|e| item_id(e) == Some(id) && selectable(e)).map(Hot::Row)
+            }
+        }
+    }
+
+    /// O que está embaixo do ponteiro (`p`, na tela), depois de o layout mudar.
+    fn hover(&mut self, p: POINT) {
+        let m = (MARGIN * self.s) as i32;
+        self.hot = self.hit((p.x - self.x + m) as f32, (p.y - self.y + m) as f32);
+    }
+
     fn hit(&self, x: f32, y: f32) -> Option<Hot> {
         if let Some((id, _)) = self.l.media.iter().find(|(_, r)| r.contains(x, y)) {
             return Some(Hot::Media(*id));
@@ -536,20 +606,7 @@ pub fn popup(owner: HWND, entries: Vec<Entry>, anchor: Anchor, opts: Options, on
     };
     let l = with_text(s, |tr| layout(&entries, s, min_w, tr));
     let (cw, ch) = (l.card.w as i32, l.card.h as i32);
-    let gap = (4.0 * s) as i32;
-    let (mut x, mut y, dir) = match &anchor {
-        Anchor::Cursor(p) => {
-            // Acima e à esquerda do ponteiro (barra embaixo); abaixo se não couber.
-            let up = p.y - ch - gap >= work.top;
-            (p.x - cw, if up { p.y - ch - gap } else { p.y + gap }, if up { 1.0 } else { -1.0 })
-        }
-        Anchor::Below(r) => {
-            let down = r.bottom + gap + ch <= work.bottom;
-            (r.left, if down { r.bottom + gap } else { r.top - gap - ch }, if down { -1.0 } else { 1.0 })
-        }
-    };
-    x = x.clamp(work.left + gap, (work.right - cw - gap).max(work.left));
-    y = y.clamp(work.top + gap, (work.bottom - ch - gap).max(work.top));
+    let (x, y, dir) = place(&anchor, work, s, (cw, ch), None);
 
     let backdrop = capture_backdrop((x, y, cw, ch), 30.0 * s).map(Arc::new);
     let hwnd = unsafe {
@@ -568,6 +625,9 @@ pub fn popup(owner: HWND, entries: Vec<Entry>, anchor: Anchor, opts: Options, on
             opts,
             s,
             l,
+            anchor,
+            work,
+            min_w,
             x,
             y,
             dir,
@@ -624,13 +684,12 @@ pub fn popup(owner: HWND, entries: Vec<Entry>, anchor: Anchor, opts: Options, on
         let keep: Vec<u32> = KEEP.with(|k| std::mem::take(&mut *k.borrow_mut()));
         for id in keep {
             if let Some(new) = on_keep(id) {
+                let mut p = POINT::default();
+                let cursor = unsafe { GetCursorPos(&mut p).is_ok() };
                 with_state(|st| {
-                    let knobs = std::mem::take(&mut st.knobs);
-                    st.entries = new;
-                    st.knobs = knob_targets(&st.entries);
-                    // Mantém a posição atual das bolinhas para animar até o novo estado.
-                    for (k, old) in st.knobs.iter_mut().zip(knobs) {
-                        *k = old;
+                    st.replace_entries(new);
+                    if cursor && !st.keyboard {
+                        st.hover(p);
                     }
                 });
             }
@@ -654,4 +713,167 @@ pub fn popup(owner: HWND, entries: Vec<Entry>, anchor: Anchor, opts: Options, on
     drop(pacer);
     let _ = tr;
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LYRICS: u32 = 10;
+    const LOCK: u32 = 11;
+    const AUTOSTART: u32 = 12;
+    const EXIT: u32 = 13;
+
+    /// Um menu como o da bandeja: cabeçalho só com música, "Travar" só com a letra.
+    fn entries(music: bool, lyrics: bool) -> Vec<Entry> {
+        let mut v = Vec::new();
+        if music {
+            v.push(Entry::Header(Header {
+                art: None,
+                title: "Título".into(),
+                subtitle: "Artista".into(),
+                playing: true,
+                can_prev: true,
+                can_next: true,
+                can_toggle: true,
+            }));
+            v.push(Entry::Separator);
+        }
+        v.push(Entry::toggle(LYRICS, "{E7F0}", "Letra na tela", lyrics, true));
+        if lyrics {
+            v.push(Entry::action(LOCK, "{E72E}", "Travar a letra"));
+        }
+        v.push(Entry::Separator);
+        v.push(Entry::toggle(AUTOSTART, "{E7E8}", "Iniciar com o Windows", true, true));
+        v.push(Entry::action(EXIT, "{E8BB}", "Sair do Taskbeat"));
+        v
+    }
+
+    /// O estado do menu sem janela nenhuma.
+    fn state(entries: Vec<Entry>) -> State {
+        let cfg = crate::config::Config::default();
+        let opts = Options { dark: true, accent: [0.2, 0.5, 1.0], min_width: 260.0, style: crate::look::Style::of(&cfg) };
+        let l = with_text(1.0, |tr| layout(&entries, 1.0, opts.min_width, tr));
+        let knobs = knob_targets(&entries);
+        let now = Instant::now();
+        State {
+            hwnd: HWND::default(),
+            entries,
+            opts,
+            s: 1.0,
+            l,
+            anchor: Anchor::Cursor(POINT { x: 1900, y: 1030 }),
+            work: RECT { left: 0, top: 0, right: 1920, bottom: 1040 },
+            min_w: 260.0,
+            x: 0,
+            y: 0,
+            dir: 1.0,
+            hot: None,
+            pressed: None,
+            knobs,
+            opened: now,
+            last: now,
+            backdrop: None,
+            surface: None,
+            result: None,
+            keyboard: false,
+        }
+    }
+
+    /// Cada linha desenhada e clicada é a do próprio item.
+    fn check(st: &mut State) {
+        let (w, h) = (st.l.w.round() as usize, st.l.h.round() as usize);
+        let mut px = vec![0u32; w * h];
+        with_text(st.s, |tr| st.draw(&mut Canvas::new(w, h, &mut px), tr));
+        for k in 0..st.l.rows.len() {
+            let r = st.l.rows[k].rect;
+            // Longe dos botões de mídia do cabeçalho.
+            let hot = st.hit(r.x + 20.0, r.cy());
+            match &st.entries[k] {
+                Entry::Item(it) => {
+                    assert_eq!(hot, Some(Hot::Row(k)));
+                    let Some(Hot::Row(r)) = hot else { unreachable!() };
+                    let Entry::Item(got) = &st.entries[st.l.rows[r].entry] else { panic!("a linha {r} não é um item") };
+                    assert_eq!(got.id, it.id);
+                }
+                _ => assert_eq!(hot, None),
+            }
+        }
+        assert_eq!(st.l.rows.len(), st.entries.len());
+        assert_eq!(st.l.media.len(), if matches!(st.entries.first(), Some(Entry::Header(_))) { 3 } else { 0 });
+    }
+
+    #[test]
+    fn encolher_os_itens_refaz_o_layout() {
+        // A letra é desligada (sai "Travar") e a música some (sai o cabeçalho).
+        let mut st = state(entries(true, true));
+        check(&mut st);
+        st.replace_entries(entries(true, false));
+        check(&mut st);
+        st.replace_entries(entries(false, false));
+        check(&mut st);
+    }
+
+    #[test]
+    fn crescer_os_itens_refaz_o_layout() {
+        let mut st = state(entries(false, false));
+        st.replace_entries(entries(false, true));
+        check(&mut st);
+        st.replace_entries(entries(true, true));
+        check(&mut st);
+    }
+
+    /// Preso embaixo: o pé do cartão fica no lugar, e o lado em que ele abriu
+    /// não muda. Um menu mais alto que a tela não dá panic no `clamp`.
+    #[test]
+    fn a_altura_muda_com_o_pe_parado() {
+        let mut st = state(entries(true, true));
+        st.replace_entries(entries(true, true));
+        let foot = st.y + st.l.card.h as i32;
+        let tall = st.l.card.h;
+        st.replace_entries(entries(false, false));
+        assert!(st.l.card.h < tall);
+        assert_eq!((st.y + st.l.card.h as i32, st.dir), (foot, 1.0));
+        st.replace_entries(entries(true, true));
+        assert_eq!((st.y + st.l.card.h as i32, st.dir), (foot, 1.0));
+        st.work = RECT { left: 0, top: 0, right: 100, bottom: 60 };
+        st.replace_entries(entries(true, true));
+        assert_eq!((st.x, st.y), (4, 4));
+    }
+
+    /// O que está marcado segue o item pelo id, e some com ele.
+    #[test]
+    fn a_marca_segue_o_item() {
+        let mut st = state(entries(true, true));
+        let row = |st: &State, id| st.entries.iter().position(|e| item_id(e) == Some(id)).map(Hot::Row);
+        st.hot = row(&st, LOCK);
+        st.pressed = row(&st, EXIT);
+        st.replace_entries(entries(true, false));
+        assert_eq!((st.hot, st.pressed), (None, row(&st, EXIT)));
+        st.hot = Some(Hot::Media(ID_PLAY));
+        st.replace_entries(entries(true, true));
+        assert_eq!((st.hot, st.pressed), (Some(Hot::Media(ID_PLAY)), row(&st, EXIT)));
+        st.replace_entries(entries(false, true));
+        assert_eq!(st.hot, None);
+        // Debaixo do ponteiro, o item novo.
+        let r = st.l.rows[1].rect;
+        st.hover(POINT { x: st.x + (r.cx() - MARGIN) as i32, y: st.y + (r.cy() - MARGIN) as i32 });
+        assert_eq!(st.hot, row(&st, LOCK));
+    }
+
+    /// As bolinhas continuam de onde estavam, casadas pelo id: um item novo no
+    /// meio não herda a do vizinho.
+    #[test]
+    fn as_bolinhas_seguem_o_item() {
+        let mut st = state(entries(false, true));
+        let at = |st: &State, id| st.entries.iter().position(|e| item_id(e) == Some(id)).unwrap();
+        assert_eq!((st.knobs[at(&st, LYRICS)], st.knobs[at(&st, AUTOSTART)]), (1.0, 1.0));
+        st.replace_entries(entries(false, false));
+        // "Letra" anima de 1 até 0; "Iniciar" fica ligado, sem piscar.
+        assert_eq!((st.knobs[at(&st, LYRICS)], st.knobs[at(&st, AUTOSTART)]), (1.0, 1.0));
+        assert!(st.animating());
+        st.replace_entries(entries(true, true));
+        assert_eq!((st.knobs[at(&st, LYRICS)], st.knobs[at(&st, AUTOSTART)]), (1.0, 1.0));
+        assert_eq!(st.knobs.len(), st.entries.len());
+    }
 }
