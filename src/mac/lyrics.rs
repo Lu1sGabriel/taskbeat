@@ -68,23 +68,9 @@ thread_local! {
     static O: RefCell<Option<Overlay>> = const { RefCell::new(None) };
 }
 
+/// Roda `f` com a janela da letra; um tick no meio de outro é pulado.
 fn with<R>(f: impl FnOnce(&mut Overlay) -> R) -> Option<R> {
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| O.with(|o| o.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))));
-    match r {
-        Ok(v) => v,
-        Err(_) => {
-            // Um pânico aqui não pode fechar o app: a letra some e o resto segue.
-            system::log::crash("letra: falha no desenho; janela da letra fechada");
-            O.with(|o| {
-                if let Ok(mut g) = o.try_borrow_mut() {
-                    if let Some(o) = g.take() {
-                        o.close();
-                    }
-                }
-            });
-            None
-        }
-    }
+    O.with(|o| o.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
 }
 
 // ---------------------------------------------------------------- de fora
