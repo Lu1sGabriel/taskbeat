@@ -34,8 +34,8 @@ feito, por área, em `docs/historico/`.
 
 - **`Option<Instant>` para "nunca" ou "há muito tempo"**, e nada de subtrair
   `Duration` de `Instant` (`Instant::now() - d`). Use `crate::clock`:
-  `elapsed_or_max`, `since`, `back`, `secs_f32`. O crate tem
-  `#![warn(clippy::unchecked_time_subtraction)]`.
+  `elapsed_or_max`, `since`, `back`, `secs_f32` (o
+  `clippy::unchecked_time_subtraction` cobra).
 - `Duration::from_secs_f32` dá panic com NaN, negativo ou infinito: use
   `clock::secs_f32`.
 - Relógio que só soma por horas (animação contínua): `f64`, e ângulos
@@ -48,6 +48,23 @@ feito, por área, em `docs/historico/`.
   Para achar separadores ASCII e cortar, use `to_ascii_lowercase()`, que
   preserva os offsets. O `to_lowercase` só serve para comparar.
 - Textos novos nas 4 línguas (PT é a chave da tabela em `i18n.rs`).
+
+## `unsafe`
+
+- Todo bloco `unsafe` e cada `unsafe impl` tem um `// SAFETY:` **logo acima** (ou
+  como primeira coisa dentro do bloco), que diz **por que** é seguro: dono do
+  handle, tempo de vida, thread, tamanho. Nunca o que a chamada faz, e nada de
+  texto genérico. `unsafe fn` tem `/// # Safety`. O CI cobra.
+- **Se a justificativa não se sustenta, é um bug:** corrigir em commit próprio,
+  não escrever um `SAFETY` falso. Uma fn segura não pode depender de quem chama:
+  conferir dentro dela, usar um tipo fechado (`Class`, `Msg`, `Plain`) ou virar
+  `unsafe fn`.
+- Bloco por justificativa, sem mudar a ordem de `Drop` das guardas.
+- Número no lugar de ponteiro (`MAKEINTRESOURCE`): `ptr::without_provenance`
+  (`win::resource_id`), nunca `ptr::dangling`, que devolve o alinhamento.
+- Lints no `[lints]` do `Cargo.toml` (um atributo no código vence a seção). O CI
+  roda o clippy com `CARGO_BUILD_WARNINGS=deny`: nenhum aviso passa. Nada de
+  `cargo clippy --fix`, nem de `allow(dead_code)` do crate inteiro.
 
 ## Windows: recursos e COM
 
@@ -77,6 +94,8 @@ feito, por área, em `docs/historico/`.
 
 - `osascript`/`curl` sempre com `stdin` nulo e as saídas em pipe, prazo e
   `wait()` depois do `kill()` (sem `Stdio` explícito o `spawn` herda as três).
+- Seletor do `Target` só pelo `Msg`. Uma janela ou controle nunca é solto de
+  dentro da própria ação ou do próprio `close`: fica guardado até o próximo.
 - Thread própria com objetos do Cocoa: `autoreleasepool` em volta do corpo do
   laço. Um `NSTimer` invalidado não volta: guardar `Option<Retained<NSTimer>>`
   e recriar.
@@ -92,6 +111,23 @@ feito, por área, em `docs/historico/`.
   do player (capa) abrem com `O_NONBLOCK`, `is_file()` no arquivo aberto e
   limite de bytes; imagens têm limite de área antes de decodificar.
 
+- **Linux, ilha:** `retry` é "a janela estava ocupada" (tenta de novo, sem pular
+  a comparação com o último quadro); `dirty` é "desenhe sem comparar". Marcar
+  `dirty` com a janela ocupada vira um redesenho por vblank, para sempre.
+- **Linux, PulseAudio:** o estado só por ponteiro cru, pela raiz do
+  `Box::into_raw` (que é o `ud`), com o laço travado antes de olhar. Nenhum
+  `&`/`&mut Pulse` vivo através de uma `pa_*` (o `connect` e o `connect_record`
+  chamam callbacks antes de voltar).
+
+## Falhas
+
+- `crash.log` (`src/crash.rs`): instalado antes de qualquer thread, em todos os
+  modos. Só falhas, nunca música, título ou caminho tocado (`redact`). O gancho
+  não usa trava nossa, `unwrap`, processo nem a saída padrão (no host da
+  extensão ela é o protocolo do navegador). Só cobre panic do Rust.
+- Erro mostrado à pessoa: variante com tipo e texto nas 4 línguas
+  (`UpdateError::message`); o detalhe técnico vai para o log.
+
 ## Trabalho
 
 - Commits `tipo(área): descrição em português` (`fix(letras): …`,
@@ -99,7 +135,7 @@ feito, por área, em `docs/historico/`.
   `Co-Authored-By:` combinada. Commit só de docs leva `[skip ci]`.
 - Suíte antes de entregar, uma por vez na máquina: `cargo test --locked` e
   `--release` no Windows; `cargo clippy --all-targets --locked` no Windows e
-  com `--target aarch64-apple-darwin` (sem aviso novo); `cargo test` no
+  com `--target aarch64-apple-darwin` (nenhum aviso); `cargo test` e clippy no
   Linux pelo WSL (`CARGO_TARGET_DIR` no ext4); o CI do Mac no branch.
 - `graphify-out/` é gerado e não vai para o git.
 - Toolchain fixo em `rust-toolchain.toml` (a partir da `release/2.0`): trocar

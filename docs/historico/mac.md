@@ -67,3 +67,21 @@ a troca de saída só conta como vista depois de uma leitura que deu certo.
 
 **Não verificado:** tudo em execução (só o CI compila e testa): processos por
 hora, memória, timers, o diálogo de Automação e o Core Audio.
+
+## 2.0 (branch `m2b`, etapa 2b, M2)
+
+- **PR-29:** saíram o `catch_unwind`, `PANICS` e `MAX_PANICS` da ilha e da letra
+  (inócuos com `panic = "abort"`); ficam o `try_borrow_mut` e o gancho de panic
+  (`src/crash.rs`, agora comum).
+- **Tipos fechados:** `Msg` para os seletores do `Target` (temporizador, vblank,
+  menu, botões) e `Plain` para as propriedades do Core Audio. O ponteiro dos
+  buffers do IOProc sai da raiz (`&raw const`).
+- **PR-33:** `SAFETY` em todos os blocos, e os `define_class!` conferidos à mão
+  contra os bindings do SDK (nenhuma assinatura diverge). Corrigido: a troca de
+  idioma soltava a janela das configurações de dentro da ação do próprio
+  controle (fica em `CLOSED` até a próxima); `autoreleasepool` na captura.
+- Saiu o `settingsFrame:`, que ninguém chamava, e o `objc2-core-video`.
+
+**Pendente:** `media::shutdown` pode mandar SIGTERM a um PID reciclado (janela
+mínima); `licenses:` no `Target` sem uso.
+**Não verificado:** tudo em execução (só o CI compila, testa e tira prints).

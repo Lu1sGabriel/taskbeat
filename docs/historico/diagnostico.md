@@ -55,3 +55,18 @@ no Mac.
   `10·log10`), igual à antiga até 0,1 dB por banda (teste).
 - `tools/measure.ps1`: o host do Native Messaging (aberto pelo navegador, com
   a extensão) não conta mais como "há um Taskbeat aberto".
+
+## 2.0 (branch `m2b`, etapa 2b, M2)
+
+**`feat(diagnostico): crash.log no Windows e no Linux`** (`src/crash.rs`)
+- Windows: `%APPDATA%\Taskbeat\crash.log`. Linux:
+  `$XDG_STATE_HOME/taskbeat` (senão `~/.local/state/taskbeat`). Mac:
+  `~/Library/Logs/Taskbeat`, como antes.
+- Mensagem, linha, thread e pilha com endereços (a release não tem símbolos); o
+  endereço de `crash::install` dá a base do executável.
+- `redact`: o que a mensagem cita entre aspas ou crases sai (uma fatia inválida
+  cita o texto inteiro, que pode ser um título).
+- Instalado antes de qualquer thread no app, no instalador, no modo só
+  configurações e no host da extensão. Teto de 256 KB, com uma cópia `.old`.
+- **Só panics do Rust:** violação de acesso, pilha estourada ou `abort` de outra
+  biblioteca não passam por aqui.

@@ -114,3 +114,45 @@ aloca na consulta; teste de alocação por thread (`src/alloc_count.rs`).
 
 **PR-28 (Windows):** `exe_icon` por `SHDefExtractIconW`; o locale do
 `CreateTextFormat` é o do usuário (`GetUserDefaultLocaleName`).
+
+## 1.4.3 (branch `hotfix/1.4.3`, etapa 2b)
+
+**`fix(windows): menu da bandeja refaz o layout quando os itens mudam`**
+- Um interruptor troca os itens com o menu aberto, e as linhas (`Layout::rows`)
+  apontavam para os índices antigos. Encolher ("Letra na tela" tira "Travar"; a
+  música some e leva o cabeçalho) dava índice fora, que com `panic = "abort"`
+  fechava o app (a 1.4.2 tem o defeito); crescer fazia o clique executar o item
+  vizinho.
+- `State::replace_entries` refaz layout, altura e posição (`place`, com o pé do
+  menu parado), segue `hot`/`pressed` e as bolinhas **pelo id** e recalcula o
+  que está embaixo do ponteiro. Dois dos cinco testes falham no código antigo.
+
+## 2.0 (branch `m2b`, etapa 2b, M2)
+
+**PR-29 (Windows):** ícones da bandeja em `AtomicPtr`; o recurso 1 do
+executável por `win::resource_id` (`without_provenance`: o `ptr::dangling` de
+`u16` seria o recurso 2); `[lints]` no `Cargo.toml`.
+
+**`fix(windows): abrir o navegador fora do empréstimo das configurações`**
+- `licenses::open` e `open_install_page` rodam por uma `Action::Open`, fora do
+  `with_ui`; `open` recua se a tela está na mão. Plausível, não demonstrado.
+
+**Soundness de baixa gravidade:** `TOKEN_USER` em buffer alinhado; `wide_at` no
+bloco de versão (sem alinhamento, com limite); `GdiFlush` no `webplayer`;
+`wait::Event` no `vsync`; parâmetros da captura por processo no heap; evento da
+captura fechado depois do cliente.
+
+**PR-30 a PR-32:** `SAFETY` em todos os blocos. O que eles revelaram, corrigido
+em commit próprio:
+- ícone de app da Store: pacote que sai entre as duas chamadas dava um ponteiro
+  nulo lido como texto (`appicon.rs`);
+- o PROPVARIANT da captura por processo continuava na pilha;
+- formato de mix com quadro menor que os canais: índice fora na leitura (panic);
+- fns seguras que dependiam de quem chama: `reg_dword`, `set_default`,
+  `take_str`, `Surface::new`, `with_dib`, `create_window`, `register_class`;
+- a letra desligada logo depois de ligada deixava a thread viva sem janela.
+
+**Pendente:** o shell ainda é usado em MTA em três lugares (`media` pelo
+`appicon::from_apps_folder`; overlay e web-player pelo `window_aumid`); o `Drop`
+do `TextRenderer` solta o DC antes do alvo do Direct2D (sem efeito documentado);
+`update::install::restart` com `tray_hwnd` 0 não fecha o app.

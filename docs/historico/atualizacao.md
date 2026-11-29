@@ -17,3 +17,17 @@
 - `update.toml` gravado de forma atômica (ver `config.md`).
 
 **Pendente:** o `enum UpdateError` (item 1.5.6 do plano) fica para o M2.
+
+## 2.0 (branch `m2b`, etapa 2b, M2)
+
+**`refactor(atualizacao): erros com tipo e mensagens traduzidas`** (1.5.6)
+- `HttpError` (`http.rs`): WinHTTP pelo código dentro do HRESULT; curl pelo
+  código de saída, que era ignorado. O corte por tamanho é nosso (`TooLarge`).
+- `UpdateError` (`update/error.rs`): o `Display` é o detalhe do `update.log`
+  (com os textos que o e2e procura); `message()` é o aviso, nas 4 línguas.
+  403 e 429 são limite do GitHub, não rede. `StorageFull` e `QuotaExceeded`
+  são disco cheio. Cada variante leva o detalhe junto, e não há `Version`
+  (nada a construiria); entrou `Unsigned` (release sem `.sig`).
+- `sig::check` separa "não confere" de "a CNG falhou". Nos dois casos nada é
+  gravado; as regras não mudaram.
+- `swap_exe` apaga o `Taskbeat.new` pela metade.

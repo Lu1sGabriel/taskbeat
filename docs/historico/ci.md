@@ -78,3 +78,14 @@ script apaga o arquivo.
 ## 2.0 (branch `m2a`, etapa 2a, M2)
 
 - `rust-toolchain.toml`: 1.100.1 (27/11/2026).
+
+## 2.0 (branch `m2b`, etapa 2b, M2)
+
+- Clippy falha com qualquer aviso nos três workflows: `CARGO_BUILD_WARNINGS:
+  deny` (o `build.warnings` do Cargo, estável desde a 1.97) **só** no passo, com
+  `--keep-going`. Um `RUSTFLAGS=-D warnings` recompilaria tudo.
+- `[lints]` no `Cargo.toml`: `unsafe_op_in_unsafe_fn = deny`,
+  `undocumented_unsafe_blocks`, `unnecessary_safety_comment`,
+  `unchecked_time_subtraction`. Blocos sem `SAFETY`: Windows 336, Mac 96 e
+  Linux 82 (com os `unsafe impl`) antes; 0 nos três depois.
+- Código morto: saiu o `allow` do crate inteiro.

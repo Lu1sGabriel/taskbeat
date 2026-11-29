@@ -116,7 +116,7 @@ auditoria e deve ser confirmado ao abrir o PR.
 | D8 | `text.rs:367,391`, `mac/text.rs:205`, `linux/text.rs:277` | Toda consulta ao cache de texto aloca uma `String`, mesmo quando acerta. | Chave por hash `u64`, ou `Rc<str>` com lookup via `Borrow`. |
 | D9 | `mac/notch.rs:734`, `linux/island.rs:538` | `format!("{:?}", self.it)` a cada quadro, só para fazer um hash. | Guardar o último `Interact` e comparar (o `derive(Hash)` não compila: tem `f32`). |
 | D10 | `notch.rs:451` | `vec!` a cada quadro para as barras. | Buffer de rascunho guardado na struct. |
-| D11 | `linux/x11.rs:213-225` | Um `Vec` novo por quadro e `put_image` pelo socket, sem MIT-SHM. Esse também é o caminho do GNOME. | Buffer reaproveitado; feature `shm` do x11rb. |
+| D11 | `linux/x11.rs:213-225` | Um `Vec` novo por quadro e `put_image` pelo socket, sem MIT-SHM. Esse também é o caminho do GNOME. | Buffer reaproveitado. O MIT-SHM entrou na 2a e **saiu na 2b** (um despertar a mais por quadro, CPU igual). |
 | D12 | `linux/wayland.rs:323`, `island.rs:634` | `set_input` faz um commit próprio: 2 commits por quadro durante as animações. | Definir a região dentro de `present`. |
 | D13 | `linux/media.rs:379-404` | Ignora `POLLHUP`: se o D-Bus cair, a thread gira a 100%. | Checar `revents` e reconectar. |
 | D14 | `linux/audio.rs:309-345` | Timer de 400 ms a vida toda, lendo até 8 arquivos de `/proc` por fluxo. | Cache pid→ancestral; pausar quando as barras não estão visíveis. |
@@ -169,11 +169,11 @@ auditoria e deve ser confirmado ao abrir o PR.
      (recomendado, porque o binário fica menor e o comportamento, previsível);
    - **(b)** passar a `panic = "unwind"` só no Mac. Os métodos do objc2 já são
      `C-unwind`.
-4. **Lints no `Cargo.toml`.** Adicionar `rust-version = "1.88"` (o código usa
-   let-chains) e uma seção `[lints]`:
+4. **Lints no `Cargo.toml`.** Adicionar `rust-version = "1.100"` (a do
+   `rust-toolchain.toml`; feito na 2b) e uma seção `[lints]`:
    ```toml
    [lints.rust]
-   unsafe_op_in_unsafe_fn = "warn"
+   unsafe_op_in_unsafe_fn = "deny"
    [lints.clippy]
    undocumented_unsafe_blocks = "warn"
    collapsible_if = "allow"   # o estilo do projeto prefere ifs separados
@@ -184,8 +184,8 @@ auditoria e deve ser confirmado ao abrir o PR.
    - 9 `Rc<Vec>`/`Arc<Vec>` que poderiam ser `Rc<[T]>`/`Arc<[T]>`;
    - `iter().any()` no lugar de `contains()`;
    - `unwrap` depois de `is_some` em `menu.rs:445`;
-   - um ponteiro pendente manual em `tray.rs:90` (trocar por
-     `ptr::dangling()`);
+   - um ponteiro pendente manual em `tray.rs:90` (**não** trocar por
+     `ptr::dangling()`, que daria o recurso 2: é `without_provenance(1)`);
    - um `if` com ramos idênticos em `demo_gif.rs:661`.
 5. **Código morto escondido.** `main.rs:15` tem um
    `#![cfg_attr(any(macos,linux), allow(dead_code))]` que vale para o crate
@@ -220,8 +220,8 @@ auditoria e deve ser confirmado ao abrir o PR.
 
 ### 1.6 CI, ferramentas e medição
 
-- **Lint nos três workflows:** `cargo clippy --all-targets -- -D warnings` (depois
-  de zerar os avisos da 1.5) e `cargo fmt --check` (depois da decisão da 1.5.9).
+- **Lint nos três workflows:** `cargo clippy --all-targets --locked` com
+  `CARGO_BUILD_WARNINGS=deny` (feito na 2b, com os avisos da 1.5 zerados) e `cargo fmt --check` (depois da decisão da 1.5.9).
 - **Testes em debug:** rodar `cargo test` também sem `--release`, para que
   `debug_assert`, as checagens de overflow e o código `cfg(debug_assertions)`
   rodem no CI.
@@ -526,7 +526,7 @@ Podem correr em paralelo:
 
 ## Critérios de pronto para a 2.0
 - [ ] Zero panic vindo de dados externos: os testes cobrem B1, B2, B3, B6 e B7.
-- [ ] O clippy passa com `-D warnings`, e todo `unsafe` tem `// SAFETY:`.
+- [x] O clippy passa sem nenhum aviso, e todo `unsafe` tem `// SAFETY:` (2b).
 - [ ] *Soak* de 5 h 30 no CI e de 8 h local sem crescimento contínuo de memória, handles ou threads nos
       três sistemas.
 - [ ] CPU parado ≤ ao da 1.4.2 (tabela do README), e cada efeito novo anota seu

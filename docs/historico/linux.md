@@ -77,3 +77,37 @@ solta os segmentos no servidor; um `ShmCompletion` sozinho não roda o laço.
 `SIGTERM` limpo. **Não verificado:** PipeWire, o portal e o XWayland do GNOME.
 
 **Pendente:** a ilha parada redesenha a 62 quadros/s sem player (já era assim).
+
+## 2.0 (branch `m2b`, etapa 2b, M2)
+
+**`perf(linux): tira o MIT-SHM do X11`** (decisão do dono): o `ShmCompletion`
+acordava o laço uma vez a mais por quadro e a CPU empatava. Fica o `put_image`
+em faixas com o buffer reaproveitado.
+
+**`fix(linux): ilha parada não redesenha a cada vblank`**
+- Causa medida (`WAYLAND_DEBUG=1` no Sway): depois do `commit`, o `release` do
+  outro buffer acorda o laço 0,2 ms depois, com o quadro ainda pendente; o
+  `render` com a janela ocupada marcava `dirty`, que pula a comparação com o
+  último quadro, e o `done` desenhava outro igual. 124 despertares e 62 quadros
+  por segundo parado; agora **0 e 0**.
+- `retry` (só tenta de novo) separado do `dirty` (desenhar sem comparar).
+- `last_moving`: o quadro logo depois de uma animação cobre a área inteira. Com
+  o card aberto, o fim da animação só aparecia por causa do redesenho a mais
+  (no X11 nem isso).
+- Testes com uma janela de mentira (`Fake`), que falham no código antigo.
+
+**`fix(linux): estado do PulseAudio só por ponteiro cru`**
+- Nada de `&mut Pulse` longo: `(*p).campo` pela raiz do `Box::into_raw`, que é
+  também o `ud`. `with_pulse` trava antes de olhar o estado (`Locked`, RAII).
+- `f32` lido por bytes; `pa_context_connect` que falha sem FAILED tenta de novo.
+- Testado com o PulseAudio 17 do WSLg atrás de um proxy derrubado 7 vezes:
+  reconecta e grava em todas, com a memória estável. **Não verificado:**
+  PipeWire.
+
+**PR-33:** `SAFETY` em todos os blocos. Corrigido pelo que eles revelaram: o
+retorno do `pipe2` (sem descritores, o pipe de acordar virava a entrada padrão);
+o `pitch` do FreeType conferido antes da cópia; o tamanho do quadro conferido no
+`present` do Wayland; o comentário do `Db` (o `FcCharSetCopy` soma referência).
+
+**Pendente:** o `fd` do inotify não é fechado se a thread sair; `before_poll` do
+X11 pode guardar eventos até o próximo despertar.

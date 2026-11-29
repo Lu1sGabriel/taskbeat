@@ -384,6 +384,7 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
 - `mac/text.rs:167`: orçamento do cache de 16 MB, medido em bytes.
 
 **PR-26 `perf(linux): X11 com SHM, menos commits e laços que não giram`** — G · D11-D14, V10-V12, A9, A10
+- **2b:** o MIT-SHM saiu (decisão do dono); o buffer reaproveitado ficou.
 - `x11.rs:213`: buffer guardado na struct; feature `shm` do x11rb, usando
   `shm_put_image` quando o servidor tem MIT-SHM e o `put_image` de hoje como
   reserva.
@@ -431,11 +432,12 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
 - **Soundness:**
   - `tray.rs:26`: `static mut ICON_*` vira `AtomicPtr<c_void>`;
   - `linux/audio.rs:120`: ponteiro cru até travar o mainloop;
-  - `tray.rs:90`: `ptr::dangling()`.
+  - `tray.rs:90`: `ptr::without_provenance(1)` (o `ptr::dangling()` de `u16`
+    seria o recurso 2).
 - **Panic (D-5):** remover o `catch_unwind` e o `MAX_PANICS` de
   `mac/notch.rs:155` e `mac/lyrics.rs:69`. Fica o gancho de panic que grava o
   `crash.log`.
-- **`Cargo.toml`:** `rust-version = "1.88"` e a seção `[lints]` (como na 1.5.4
+- **`Cargo.toml`:** `rust-version = "1.100"` e a seção `[lints]` (como na 1.5.4
   do plano).
 - **Código morto:** em `main.rs:15`, sai o `allow(dead_code)` do crate inteiro;
   os itens que são só do Windows ganham `#[cfg(windows)]`.
@@ -457,7 +459,8 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
 - Cada `// SAFETY:` diz **por que** a chamada é segura (dono do handle, tempo de
   vida do ponteiro, thread), não o que ela faz.
 - Onde o mesmo padrão aparece 3 vezes ou mais, uma função segura no lugar.
-- **Fim do PR-33:** o CI passa a usar `cargo clippy -- -D warnings`.
+- **Fim do PR-33:** o CI passa a usar `CARGO_BUILD_WARNINGS=deny` no passo do
+  clippy (um `-D warnings` no `RUSTFLAGS` recompilaria tudo).
 
 **PR-34 `style: rustfmt em todo o projeto`** — G mecânico · D-6
 - Só depois que os PRs 20 a 33 entrarem: sem PRs abertos, para não gerar
