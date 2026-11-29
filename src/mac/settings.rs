@@ -418,6 +418,9 @@ struct Settings {
 
 thread_local! {
     static SET: RefCell<Option<Settings>> = const { RefCell::new(None) };
+    /// A última janela trocada. Fica guardada até a próxima troca: soltar a janela
+    /// (e o controle do idioma) de dentro da ação dele não é seguro.
+    static CLOSED: RefCell<Option<Settings>> = const { RefCell::new(None) };
 }
 
 fn with<R>(f: impl FnOnce(&mut Settings) -> R) -> Option<R> {
@@ -802,6 +805,8 @@ pub fn control_changed(sender: Option<&AnyObject>) {
             let mtm = MainThreadMarker::new().unwrap();
             if let Some(old) = SET.with(|s| s.borrow_mut().take()) {
                 old.window.close();
+                let before = CLOSED.with(|c| c.borrow_mut().replace(old));
+                drop(before);
             }
             super::config_changed();
             open(mtm);

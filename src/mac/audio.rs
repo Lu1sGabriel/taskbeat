@@ -410,7 +410,8 @@ pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
                         continue;
                     }
                     mark_starting(true);
-                    cap = Capture::start(&shared);
+                    // Thread própria: os objetos do Cocoa são soltos a cada tentativa.
+                    cap = objc2::rc::autoreleasepool(|_| Capture::start(&shared));
                     cap_since = cap.as_ref().map(|_| std::time::Instant::now());
                     if cap.is_none() {
                         mark_starting(false);

@@ -307,9 +307,12 @@ impl Drop for Covers {
 }
 
 fn pipe() -> (i32, i32) {
-    let mut fds = [0; 2];
+    // Se falhar, -1: o 0 seria a entrada padrão.
+    let mut fds = [-1; 2];
     // SAFETY: o `pipe2` escreve dois `int`, que é o tamanho do `fds`.
-    unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) };
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
+        log::warn("mídia: pipe de acordar não criado");
+    }
     (fds[0], fds[1])
 }
 

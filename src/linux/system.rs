@@ -22,9 +22,13 @@ struct Wake {
 fn wake_pipe() -> &'static Wake {
     static W: OnceLock<Wake> = OnceLock::new();
     W.get_or_init(|| {
-        let mut fds = [0; 2];
+        // Sem descritores livres o `pipe2` falha e não escreve nada: -1 (que o
+        // `poll`, o `read` e o `write` ignoram) em vez de 0, a entrada padrão.
+        let mut fds = [-1; 2];
         // SAFETY: o `fds` tem os dois `int` que o `pipe2` escreve.
-        unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) };
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
+            log::warn("pipe de acordar não criado");
+        }
         Wake { read: fds[0], write: fds[1] }
     })
 }
@@ -70,7 +74,12 @@ pub fn drain_wake() -> bool {
 /// chamar funções seguras em sinal, e `write` é uma delas. O pipe é criado
 /// antes de o tratador existir.
 pub fn stop_on_signals() {
-    SIGNAL_FD.store(wake_pipe().write, Ordering::Relaxed);
+    let fd = wake_pipe().write;
+    if fd < 0 {
+        // Sem onde avisar, o tratador engoliria o sinal: fica o padrão (encerrar).
+        return;
+    }
+    SIGNAL_FD.store(fd, Ordering::Relaxed);
     extern "C" fn on_signal(_: libc::c_int) {
         let fd = SIGNAL_FD.load(Ordering::Relaxed);
         if fd >= 0 {

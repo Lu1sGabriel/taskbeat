@@ -479,8 +479,7 @@ impl TextRenderer {
             // SAFETY: a face é da lista e o `delta` é copiado na chamada. O `glyph`
             // vale até a próxima carga, e o bitmap é copiado já aqui: `rows` linhas
             // de `pitch` bytes, com `width` de tons de cinza (o modo é conferido).
-            // O `pitch` é positivo: o `FT_LOAD_RENDER` desenha o contorno
-            // (`FT_LOAD_NO_BITMAP`) de cima para baixo.
+            // O `pitch` é conferido antes da cópia: positivo e de pelo menos uma linha.
             unsafe {
                 FT_Set_Transform(ft, null_mut(), &mut delta);
                 let err = FT_Load_Glyph(ft, g.gid, flags);
@@ -494,6 +493,11 @@ impl TextRenderer {
                     continue;
                 }
                 let (bw, bh) = (bm.width as usize, bm.rows as usize);
+                // De baixo para cima (negativo) ou linhas mais curtas que a imagem:
+                // não é o que o `FT_LOAD_RENDER` faz, e a cópia sairia do buffer.
+                if !usize::try_from(bm.pitch).is_ok_and(|p| p >= bw) {
+                    continue;
+                }
                 let mut data = Vec::with_capacity(bw * bh);
                 for row in 0..bh {
                     let src = bm.buffer.offset(row as isize * bm.pitch as isize);
