@@ -29,6 +29,7 @@ mod anim;
 #[cfg(any(not(target_os = "linux"), test))]
 mod clock;
 mod config;
+mod crash;
 mod dsp;
 mod files;
 // O Linux ainda não usa a rede, e o `curl` do Mac usa só parte dos prazos.
@@ -168,12 +169,14 @@ fn main() {
     // Aberto pelo navegador (extensão do Taskbeat): só repassa mensagens ao
     // Taskbeat em execução e sai quando o navegador fecha a conexão.
     if webext::host_mode() {
+        crash::install("host da extensão");
         webext::run_host();
         return;
     }
     unsafe {
         // Instalador (Taskbeat-Setup.exe / --install) ou desinstalador (--uninstall).
         if let Some(mode) = setup::mode_from_args() {
+            crash::install("instalador");
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             setup::run(mode);
             return;
@@ -182,6 +185,7 @@ fn main() {
         // com o Taskbeat aberto): sem widget, bandeja, teclas nem captura de som.
         // Para não mexer na configuração de verdade, use com outro `APPDATA`.
         if std::env::var_os("TASKBEAT_SETTINGS_ONLY").is_some() {
+            crash::install("configurações");
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let _com = win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
             let cfg = config::Config::load();
@@ -191,6 +195,7 @@ fn main() {
             settings::run_alone(shared);
             return;
         }
+        crash::install("app");
         // Uma instância só.
         let mutex = CreateMutexW(None, true, &windows::core::HSTRING::from(instance_mutex()));
         let existed = GetLastError() == ERROR_ALREADY_EXISTS;

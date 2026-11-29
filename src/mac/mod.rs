@@ -51,7 +51,7 @@ pub(crate) fn target() -> Retained<Target> {
 }
 
 pub fn main() {
-    system::log::install_panic_hook();
+    crate::crash::install("app");
     let mtm = MainThreadMarker::new().expect("Taskbeat precisa rodar na thread principal");
     // Uma instância só (o Finder já reaproveita a aberta; isto cobre `open -n`).
     let others = NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(BUNDLE_ID));

@@ -281,7 +281,7 @@ fn tap_disabled() -> bool {
     if starting.exists() {
         let _ = std::fs::remove_file(&starting);
         let _ = std::fs::write(&off, env!("CARGO_PKG_VERSION"));
-        log::crash("o app fechou logo depois de ligar a captura de som: barras de áudio sem som nesta versão");
+        crate::crash::note("o app fechou logo depois de ligar a captura de som: barras de áudio sem som nesta versão");
         return true;
     }
     std::fs::read_to_string(&off).is_ok_and(|v| v.trim() == env!("CARGO_PKG_VERSION"))

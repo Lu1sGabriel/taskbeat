@@ -39,6 +39,7 @@ pub enum App {
 }
 
 pub fn main() {
+    crate::crash::install("app");
     let bus = match tray::claim() {
         tray::Instance::Other => {
             // Já está aberto: a instância aberta mostra as configurações.
