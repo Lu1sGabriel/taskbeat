@@ -10,11 +10,11 @@
 //! clicou fora (WM_ACTIVATE). Thread própria com timer de alta resolução.
 
 use crate::anim::{self, Ctx, Pose, Stage, Which};
-use crate::clock;
-use crate::i18n::tr;
 use crate::audio::log;
+use crate::clock;
 use crate::config::{Config, OsdAnim, OsdPosition};
 use crate::dsp::{Analyzer, FFT_SIZE};
+use crate::i18n::tr;
 use crate::render::{self, Canvas, Colors, Image, RectF};
 use crate::shared::{Launcher, MediaCmd, MediaInfo, MixCmd, Shared, WebCmd};
 use crate::system;
@@ -33,10 +33,10 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CAPITAL, VK_ESCAPE, VK_NUMLOCK,
 };
-use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
@@ -138,12 +138,7 @@ unsafe fn mouse(win: Win, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Optio
         WM_MOUSEMOVE => {
             let mut t = TRACKING.with(|t| t.get());
             if !t[idx] {
-                let mut tme = TRACKMOUSEEVENT {
-                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                    dwFlags: TME_LEAVE,
-                    hwndTrack: hwnd,
-                    dwHoverTime: 0,
-                };
+                let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                 // SAFETY: `tme` é local, com o `cbSize` do próprio tipo, e o Windows
                 // só mexe nele durante a chamada. `hwnd` vem da mensagem em curso.
                 let _ = unsafe { TrackMouseEvent(&mut tme) };
@@ -527,9 +522,7 @@ impl Surface {
         // SAFETY: os ponteiros são de locais, lidos só na chamada; o `dc` vive com o
         // `&self` e a origem fora dele é erro, não leitura além. Janela que já não
         // existe também é só erro (o teste `present_diz_se_apareceu` confere).
-        unsafe {
-            UpdateLayeredWindow(hwnd, None, Some(&pos), Some(&size), Some(self.dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA).is_ok()
-        }
+        unsafe { UpdateLayeredWindow(hwnd, None, Some(&pos), Some(&size), Some(self.dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA).is_ok() }
     }
 }
 
@@ -560,12 +553,7 @@ pub(crate) fn capture_backdrop((x, y, w, h): (i32, i32, i32, i32), blur: f32) ->
     let margin = (blur * 1.2).ceil() as i32 + 2;
     // SAFETY: índices constantes de GetSystemMetrics; só devolve números.
     let (vx, vy, vw, vh) = unsafe {
-        (
-            GetSystemMetrics(SM_XVIRTUALSCREEN),
-            GetSystemMetrics(SM_YVIRTUALSCREEN),
-            GetSystemMetrics(SM_CXVIRTUALSCREEN),
-            GetSystemMetrics(SM_CYVIRTUALSCREEN),
-        )
+        (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN))
     };
     let (x0, y0) = ((x - margin).max(vx), (y - margin).max(vy));
     let (x1, y1) = ((x + w + margin).min(vx + vw), (y + h + margin).min(vy + vh));
@@ -889,7 +877,6 @@ struct WidgetDrag {
     dx: i32,
     active: bool,
 }
-
 
 /// Tudo que muda a aparência do widget quando nada está animando.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1348,7 +1335,11 @@ impl Overlay {
         // SAFETY: `pid` é local e escrito só na chamada. `h` pode ser nulo ou já ter
         // fechado: aí `pid` continua 0, tratado abaixo.
         unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
-        let Some(stem) = (pid != 0).then(|| crate::appicon::exe_path(pid)).flatten().and_then(|p| std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().to_lowercase())) else {
+        let Some(stem) = (pid != 0)
+            .then(|| crate::appicon::exe_path(pid))
+            .flatten()
+            .and_then(|p| std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().to_lowercase()))
+        else {
             return false;
         };
         crate::audio::process::stems(&self.media.aumid).contains(&stem)
@@ -1364,7 +1355,8 @@ impl Overlay {
         let d = self.card_layout().mixer_dev;
         let at = RECT { left: x + d.x as i32, top: y + d.y as i32, right: x + d.right() as i32, bottom: y + d.bottom() as i32 };
         let th = ui::card_theme(&self.cfg, &self.colors, &self.media);
-        let entries: Vec<crate::menu::Entry> = devices.iter().enumerate().map(|(k, o)| crate::menu::Entry::radio(k as u32 + 1, &o.name, o.id == current)).collect();
+        let entries: Vec<crate::menu::Entry> =
+            devices.iter().enumerate().map(|(k, o)| crate::menu::Entry::radio(k as u32 + 1, &o.name, o.id == current)).collect();
         // Largo o bastante para os nomes inteiros ("Speakers (Logitech G635/G633s Gaming Headset)").
         let opts = crate::menu::Options { dark: th.dark, accent: th.accent, min_width: 380.0, style: th.style };
         let pick = crate::menu::popup(self.flyout.hwnd, entries, crate::menu::Anchor::Below(at), opts, &mut |_| None);
@@ -1599,7 +1591,8 @@ impl Overlay {
                 let n = self.samples.len() as f32;
                 for (i, v) in self.samples.iter_mut().enumerate() {
                     let x = i as f32 / n;
-                    *v = 0.35 * (x * (40.0 + 30.0 * (t * 1.3).sin()) * std::f32::consts::TAU).sin() + 0.25 * (x * (300.0 + 200.0 * (t * 0.7).cos()) * std::f32::consts::TAU).sin() * (t * 3.0).sin().abs();
+                    *v = 0.35 * (x * (40.0 + 30.0 * (t * 1.3).sin()) * std::f32::consts::TAU).sin()
+                        + 0.25 * (x * (300.0 + 200.0 * (t * 0.7).cos()) * std::f32::consts::TAU).sin() * (t * 3.0).sin().abs();
                 }
                 self.last_audio = now;
             }
@@ -1803,11 +1796,8 @@ impl Overlay {
     fn process_lock_keys(&mut self, now: Instant) {
         let keys: Vec<u16> = LOCK_KEYS.with(|q| std::mem::take(&mut *q.borrow_mut()));
         for vk in keys {
-            let (i, name, num, enabled) = if vk == VK_CAPITAL.0 {
-                (0, "Caps Lock", false, self.cfg.caps_lock_osd)
-            } else {
-                (1, tr("Num Lock"), true, self.cfg.num_lock_osd)
-            };
+            let (i, name, num, enabled) =
+                if vk == VK_CAPITAL.0 { (0, "Caps Lock", false, self.cfg.caps_lock_osd) } else { (1, tr("Num Lock"), true, self.cfg.num_lock_osd) };
             // A tecla alterna o estado; o hook vê a tecla antes do Windows aplicar.
             self.lock_state[i] = !self.lock_state[i];
             let show_state = self.lock_state[i] || self.cfg.osd_show_off;
@@ -2370,11 +2360,7 @@ impl Overlay {
         let wl = WLayout::build_for(s, p.h as f32, &self.cfg, self.panel, self.viz, self.bar_launchers(), self.bar_toggles());
         let anchor = p.x + wl.art.map(|a| a.x as i32).unwrap_or(0) - m as i32 - (6.0 * s) as i32;
         let x = anchor.clamp(p.mon_left - m as i32 + (8.0 * s) as i32, p.mon_right - l.w as i32 + m as i32 - (8.0 * s) as i32);
-        let y = if p.taskbar_bottom_edge {
-            p.taskbar_top - (l.h - m) as i32 - (10.0 * s) as i32
-        } else {
-            p.y + p.h + (10.0 * s) as i32 - m as i32
-        };
+        let y = if p.taskbar_bottom_edge { p.taskbar_top - (l.h - m) as i32 - (10.0 * s) as i32 } else { p.y + p.h + (10.0 * s) as i32 - m as i32 };
         self.flyout_box = Some((x, y, l.w.round() as i32, l.h.round() as i32));
         // Como ele está agora na animação de abrir/fechar (o estilo escolhido).
         let edge = bar_edge(&p);
@@ -2443,7 +2429,16 @@ impl Overlay {
                 colors: &self.colors,
                 media: &self.media,
                 theme,
-                it: Interact { hover: self.hover_f, pressed, drag: self.drag, drag_x: self.drag_x, fx: self.icons.fx(self.cfg.icon_anim), vol_fill: Some(self.vol_fill), tip: tip_a, ..Default::default() },
+                it: Interact {
+                    hover: self.hover_f,
+                    pressed,
+                    drag: self.drag,
+                    drag_x: self.drag_x,
+                    fx: self.icons.fx(self.cfg.icon_anim),
+                    vol_fill: Some(self.vol_fill),
+                    tip: tip_a,
+                    ..Default::default()
+                },
                 pb,
                 s,
                 backdrop: backdrop.as_deref(),
@@ -2637,7 +2632,23 @@ mod present_cost {
         let (w, h) = (848, 1164);
         // SAFETY: classe do sistema ("STATIC") e textos `w!` estáticos, sem dado de
         // criação; a janela é desta thread e destruída no fim do teste.
-        let hwnd = unsafe { CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!("teste"), WS_POPUP, -6000, -6000, w, h, None, None, None, None) }.unwrap();
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                w!("teste"),
+                WS_POPUP,
+                -6000,
+                -6000,
+                w,
+                h,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
         // SAFETY: `hwnd` foi criada na linha de cima, nesta thread.
         let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
         let mut surf = super::Surface::new(w, h).unwrap();
@@ -2652,7 +2663,9 @@ mod present_cost {
             let (mut a, mut b, mut k, mut u) = (c, c, c, c);
             // SAFETY: GetCurrentThread é um pseudo-handle que sempre vale na própria
             // thread; os quatro FILETIME são locais e distintos.
-            let _ = unsafe { windows::Win32::System::Threading::GetThreadTimes(windows::Win32::System::Threading::GetCurrentThread(), &mut a, &mut b, &mut k, &mut u) };
+            let _ = unsafe {
+                windows::Win32::System::Threading::GetThreadTimes(windows::Win32::System::Threading::GetCurrentThread(), &mut a, &mut b, &mut k, &mut u)
+            };
             c = k;
             ((c.dwHighDateTime as u64) << 32 | c.dwLowDateTime as u64) + ((u.dwHighDateTime as u64) << 32 | u.dwLowDateTime as u64)
         };

@@ -14,27 +14,27 @@
 use crate::appicon;
 use crate::audio::log;
 use crate::shared::{Launcher, Shared};
+use crate::win::wait;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
-use crate::win::wait;
 use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE};
+use windows::Win32::Foundation::{HWND, LPARAM, PROPERTYKEY};
 use windows::Win32::Storage::FileSystem::{
     FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME, FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification,
 };
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoTaskMemFree};
 use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_NAME, RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW};
 use windows::Win32::System::Threading::CreateEventW;
-use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_Programs, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoTaskMemFree};
-use windows::Win32::UI::Shell::{
-    BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
-    ShellExecuteW,
-};
-use windows::Win32::Foundation::{HWND, LPARAM, PROPERTYKEY};
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+use windows::Win32::UI::Shell::{
+    BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN, SIGDN_NORMALDISPLAY,
+    SIGDN_PARENTRELATIVEPARSING, ShellExecuteW,
+};
+use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_Programs, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL,
-    SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE,
+    SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, HSTRING, w};
 
@@ -496,11 +496,7 @@ fn find_player_window(aumid: &str, title: &str, exact: bool) -> Option<HWND> {
     let mine = app_pids(aumid);
     let title = title.to_lowercase();
     let candidates: Vec<&Win> = wins.iter().filter(|w| mine.contains(&w.pid)).collect();
-    candidates
-        .iter()
-        .find(|w| !title.is_empty() && w.title.to_lowercase().contains(&title))
-        .or(if exact { None } else { candidates.first() })
-        .map(|w| w.hwnd)
+    candidates.iter().find(|w| !title.is_empty() && w.title.to_lowercase().contains(&title)).or(if exact { None } else { candidates.first() }).map(|w| w.hwnd)
 }
 
 /// Processos do app `aumid` (o pacote, ou os do .exe: o navegador inteiro).
@@ -639,7 +635,11 @@ mod tests {
         // Escolha feita (como a do usuário: só o YouTube Music) continua valendo,
         // mesmo com o Spotify instalado depois.
         let found = [ytm.clone(), zune.clone(), vlc.clone()];
-        let mine = Config { launcher_order: vec![ytm.id.clone(), zune.id.clone(), vlc.id.clone()], launcher_hidden: vec![zune.id.clone(), vlc.id.clone()], ..Config::default() };
+        let mine = Config {
+            launcher_order: vec![ytm.id.clone(), zune.id.clone(), vlc.id.clone()],
+            launcher_hidden: vec![zune.id.clone(), vlc.id.clone()],
+            ..Config::default()
+        };
         assert_eq!(on(&found, &mine), ["YouTube Music"]);
         // Um player geral instalado depois entra escondido; um de música, à mostra.
         let found3 = [ytm.clone(), zune.clone(), vlc.clone(), spotify.clone()];

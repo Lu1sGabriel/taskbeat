@@ -1149,7 +1149,10 @@ mod tests {
     fn opcoes_de_design_vem_com_o_visual_de_antes() {
         use super::{BarShape, CardShadow};
         let c: Config = toml::from_str("card_style = \"glass\"\nversion = 5\n").unwrap();
-        assert_eq!((c.card_shadow, c.card_grain, c.glass_blur, c.glass_tint, c.artwork_dim, c.bar_shape), (CardShadow::Strong, true, 50, 70, 100, BarShape::Rounded));
+        assert_eq!(
+            (c.card_shadow, c.card_grain, c.glass_blur, c.glass_tint, c.artwork_dim, c.bar_shape),
+            (CardShadow::Strong, true, 50, 70, 100, BarShape::Rounded)
+        );
         assert_eq!(c.accent_rgb, "#5EB1FF");
         // 50% de desfoque = os 30 px de sempre.
         assert_eq!(crate::ui::glass_blur_px(&c, 1.0), 30.0);
@@ -1260,7 +1263,21 @@ version = 5
         let win = table(&Config::windows_defaults());
         let mut changed: Vec<&str> = old.iter().filter(|(k, v)| win.get(*k) != Some(*v)).map(|(k, _)| k.as_str()).collect();
         changed.sort();
-        assert_eq!(changed, ["accent_source", "bars", "corners", "playing_indicator", "show_source", "show_visualizer", "style", "taskbar_shuffle_repeat", "text_size", "widget_tint"]);
+        assert_eq!(
+            changed,
+            [
+                "accent_source",
+                "bars",
+                "corners",
+                "playing_indicator",
+                "show_source",
+                "show_visualizer",
+                "style",
+                "taskbar_shuffle_repeat",
+                "text_size",
+                "widget_tint"
+            ]
+        );
         let here = if cfg!(any(target_os = "macos", target_os = "linux")) { mac } else { win };
         assert_eq!(table(&Config::default()), here);
     }
@@ -1468,5 +1485,4 @@ version = 5
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&dir2);
     }
-
 }

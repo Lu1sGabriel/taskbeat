@@ -5,22 +5,17 @@
 //! 2) Plano B: procura o processo pelo nome do .exe e extrai o ícone do executável.
 
 use crate::render::Image;
+use windows::Win32::Foundation::SIZE;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
-use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+use windows::Win32::UI::Shell::{
+    FOLDERID_AppsFolder, IShellItem, IShellItemImageFactory, KF_FLAG_DEFAULT, SHCreateItemInKnownFolder, SHDefExtractIconW, SIGDN_NORMALDISPLAY,
+    SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
-use windows::Win32::Foundation::SIZE;
-use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::UI::Shell::{
-    SHDefExtractIconW,
-    FOLDERID_AppsFolder, IShellItem, IShellItemImageFactory, KF_FLAG_DEFAULT, SHCreateItemInKnownFolder,
-    SIGDN_NORMALDISPLAY, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
-};
 use windows::core::{HSTRING, Interface, PWSTR};
 
 /// (nome de exibição, ícone) a partir da pasta Aplicativos do shell.
@@ -373,7 +368,12 @@ mod logo_probe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         }
         let dir = std::path::PathBuf::from(std::env::var_os("TASKBEAT_SHOTS_DIR").expect("TASKBEAT_SHOTS_DIR"));
-        for aumid in ["Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"] {
+        for aumid in [
+            "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic",
+            "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+            "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
+            "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify",
+        ] {
             let img = super::unplated_logo(aumid);
             println!("{aumid}: {:?}", img.as_ref().map(|i| (i.w, i.h)));
             if let Some(i) = img {

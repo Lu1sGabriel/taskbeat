@@ -131,11 +131,7 @@ impl Image {
         }
         let avg = if a > 0.0 { [(r / a) as f32, (g / a) as f32, (b / a) as f32] } else { [0.5; 3] };
         let best = bins.iter().max_by(|x, y| x[3].total_cmp(&y[3])).unwrap();
-        let vibrant = if best[3] > (w * h) as f64 * 0.004 {
-            [(best[0] / best[3]) as f32, (best[1] / best[3]) as f32, (best[2] / best[3]) as f32]
-        } else {
-            avg
-        };
+        let vibrant = if best[3] > (w * h) as f64 * 0.004 { [(best[0] / best[3]) as f32, (best[1] / best[3]) as f32, (best[2] / best[3]) as f32] } else { avg };
         Self { w, h, px, avg, vibrant, mips: Default::default(), sized: Default::default(), id: next_image_id() }
     }
 
@@ -246,7 +242,8 @@ impl Image {
     pub fn blurred(&self, radius: usize) -> Image {
         let (w, h) = (self.w, self.h);
         let r = radius.max(1);
-        let done = |px: Vec<u32>| Image { w, h, px, avg: self.avg, vibrant: self.vibrant, mips: Default::default(), sized: Default::default(), id: next_image_id() };
+        let done =
+            |px: Vec<u32>| Image { w, h, px, avg: self.avg, vibrant: self.vibrant, mips: Default::default(), sized: Default::default(), id: next_image_id() };
         if w == 0 || h == 0 {
             return done(Vec::new());
         }
@@ -322,7 +319,13 @@ pub fn acrylic_backdrop(px: &[u32], w: usize, h: usize, rect: RectF, blur: f32) 
     if w == 0 || h == 0 || px.len() < w * h {
         return Image::plain(1, 1, vec![0xff00_0000]);
     }
-    let level = if blur >= 24.0 { 2 } else if blur >= 10.0 { 1 } else { 0 };
+    let level = if blur >= 24.0 {
+        2
+    } else if blur >= 10.0 {
+        1
+    } else {
+        0
+    };
     let k = 1usize << level;
     let margin = (blur * 1.2).ceil().max(2.0);
     let (rx, ry) = ((rect.x - margin).floor() as isize, (rect.y - margin).floor() as isize);
@@ -653,8 +656,8 @@ pub(crate) fn rrect_sd(qx: f32, qy: f32, r: f32) -> f32 {
 /// mesmo pontilhado do fundo da tela cheia da letra (`lyrics_bg`).
 const DITHER: [f32; 64] = {
     const M: [u8; 64] = [
-        0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55,
-        23, 61, 29, 53, 21,
+        0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41,
+        51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21,
     ];
     let mut out = [0f32; 64];
     let mut i = 0;
@@ -1012,10 +1015,8 @@ impl<'a> Canvas<'a> {
             return;
         }
         let (cx, cy) = (x + px, y + py);
-        let far = [(0.0, 0.0), (m.w as f32, 0.0), (0.0, m.h as f32), (m.w as f32, m.h as f32)]
-            .iter()
-            .map(|(qx, qy)| (qx - px).hypot(qy - py))
-            .fold(0.0f32, f32::max);
+        let far =
+            [(0.0, 0.0), (m.w as f32, 0.0), (0.0, m.h as f32), (m.w as f32, m.h as f32)].iter().map(|(qx, qy)| (qx - px).hypot(qy - py)).fold(0.0f32, f32::max);
         let ext = far * scale + 1.0;
         let (x0, y0, x1, y1) = self.bounds(cx - ext, cy - ext, cx + ext, cy + ext);
         let (sn, cs) = rot.sin_cos();
@@ -1378,7 +1379,9 @@ mod tests {
                 }
             }
         }
-        ch.iter().map(|c| ((c[3].min(255.0) as u32) << 24) | ((c[0].min(255.0) as u32) << 16) | ((c[1].min(255.0) as u32) << 8) | (c[2].min(255.0) as u32)).collect()
+        ch.iter()
+            .map(|c| ((c[3].min(255.0) as u32) << 24) | ((c[0].min(255.0) as u32) << 16) | ((c[1].min(255.0) as u32) << 8) | (c[2].min(255.0) as u32))
+            .collect()
     }
 
     fn noise_image(w: usize, h: usize) -> Image {
@@ -1490,7 +1493,9 @@ mod tests {
     }
 
     fn bench_image(w: usize, h: usize) -> Image {
-        let px = (0..w * h).map(|i| 0xff00_0000 | ((((i * 7919) & 0xff) as u32) << 16) | ((((i * 104_729) & 0xff) as u32) << 8) | ((i * 31) & 0xff) as u32).collect();
+        let px = (0..w * h)
+            .map(|i| 0xff00_0000 | ((((i * 7919) & 0xff) as u32) << 16) | ((((i * 104_729) & 0xff) as u32) << 8) | ((i * 31) & 0xff) as u32)
+            .collect();
         Image::plain(w, h, px)
     }
 

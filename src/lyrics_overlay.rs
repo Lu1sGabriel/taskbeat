@@ -1221,7 +1221,15 @@ impl St {
             // nesta thread, no laço, e só posta. Só se chega aqui escondida, com o gancho
             // anterior já solto no ramo abaixo.
             unsafe {
-                self.hook = Some(SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS));
+                self.hook = Some(SetWinEventHook(
+                    EVENT_SYSTEM_FOREGROUND,
+                    EVENT_SYSTEM_FOREGROUND,
+                    None,
+                    Some(on_foreground),
+                    0,
+                    0,
+                    WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                ));
             }
             if self.fetch_due {
                 self.set_timer(T_FETCH, 10);
@@ -1263,7 +1271,14 @@ impl St {
         let i = (self.lc().monitor.max(0) as usize).min(mons.len().saturating_sub(1));
         match mons.get(i) {
             Some(m) => (i, *m),
-            None => (0, Mon { handle: HMONITOR::default(), rc: RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, work: RECT { left: 0, top: 0, right: 1920, bottom: 1040 } }),
+            None => (
+                0,
+                Mon {
+                    handle: HMONITOR::default(),
+                    rc: RECT { left: 0, top: 0, right: 1920, bottom: 1080 },
+                    work: RECT { left: 0, top: 0, right: 1920, bottom: 1040 },
+                },
+            ),
         }
     }
 
@@ -1328,7 +1343,12 @@ impl St {
     fn grid_area(&self, m: &Mon) -> RectF {
         let work = m.work;
         let margin = 24.0 * self.dpi;
-        RectF::new(work.left as f32 + margin, work.top as f32 + margin, (work.right - work.left) as f32 - 2.0 * margin, (work.bottom - work.top) as f32 - 2.0 * margin)
+        RectF::new(
+            work.left as f32 + margin,
+            work.top as f32 + margin,
+            (work.right - work.left) as f32 - 2.0 * margin,
+            (work.bottom - work.top) as f32 - 2.0 * margin,
+        )
     }
 
     /// Onde a superfície fica na tela para o painel ir ao lugar escolhido.
@@ -1344,7 +1364,10 @@ impl St {
             Some(p) => p,
             None => {
                 let (mx, my) = (work.left as f32 + lc.free_x * ww, work.top as f32 + lc.free_y * wh);
-                ((mx - cw / 2.0).clamp(work.left as f32, (work.right as f32 - cw).max(work.left as f32)), (my - ch / 2.0).clamp(work.top as f32, (work.bottom as f32 - ch).max(work.top as f32)))
+                (
+                    (mx - cw / 2.0).clamp(work.left as f32, (work.right as f32 - cw).max(work.left as f32)),
+                    (my - ch / 2.0).clamp(work.top as f32, (work.bottom as f32 - ch).max(work.top as f32)),
+                )
             }
         };
         ((cx - g.card.x).round() as i32, (cy - g.card.y).round() as i32)
@@ -1378,7 +1401,10 @@ impl St {
         // nele. A janela é de outro processo e pode ter fechado: devolve 0.
         let n = unsafe { GetClassNameW(fg, &mut buf) } as usize;
         let cls = String::from_utf16_lossy(&buf[..n]);
-        if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow") {
+        if matches!(
+            cls.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow"
+        ) {
             return false;
         }
         let mut r = RECT::default();
@@ -1507,9 +1533,11 @@ impl St {
             return;
         }
         let d = l.mixer_dev;
-        let at = RECT { left: self.pos.0 + d.x as i32, top: self.pos.1 + d.y as i32, right: self.pos.0 + d.right() as i32, bottom: self.pos.1 + d.bottom() as i32 };
+        let at =
+            RECT { left: self.pos.0 + d.x as i32, top: self.pos.1 + d.y as i32, right: self.pos.0 + d.right() as i32, bottom: self.pos.1 + d.bottom() as i32 };
         let th = view::theme(&self.card_cfg, self.lc(), &self.colors, &self.media);
-        let entries: Vec<crate::menu::Entry> = mv.devices.iter().enumerate().map(|(k, o)| crate::menu::Entry::radio(k as u32 + 1, &o.name, o.id == mv.device_id)).collect();
+        let entries: Vec<crate::menu::Entry> =
+            mv.devices.iter().enumerate().map(|(k, o)| crate::menu::Entry::radio(k as u32 + 1, &o.name, o.id == mv.device_id)).collect();
         let opts = crate::menu::Options { dark: th.dark, accent: th.accent, min_width: 380.0, style: th.style };
         let pick = crate::menu::popup(self.hwnd, entries, crate::menu::Anchor::Below(at), opts, &mut |_| None);
         self.pressed = None;
@@ -1528,7 +1556,15 @@ impl St {
     fn playback(&self) -> Playback {
         let playing = self.play_override.map(|(p, _)| p).unwrap_or(self.media.playing);
         let (volume, muted) = self.volume.as_ref().map(|v| (v.level, v.muted)).unwrap_or((0.0, false));
-        Playback { playing, shuffle: self.media.shuffle, repeat: self.media.repeat, pos: self.position() - self.lc().offset_ms as f64 / 1000.0, seek_preview: self.seek, volume, muted }
+        Playback {
+            playing,
+            shuffle: self.media.shuffle,
+            repeat: self.media.repeat,
+            pos: self.position() - self.lc().offset_ms as f64 / 1000.0,
+            seek_preview: self.seek,
+            volume,
+            muted,
+        }
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<LHit> {
@@ -1592,7 +1628,11 @@ impl St {
                     }
                 }
                 // Bordas (destravada): fora dos botões da barrinha e da alça dela.
-                self.edge_hover = if self.lc().locked || self.fullscreen || matches!(h, Some(LHit::Lock | LHit::Compact | LHit::Full | LHit::Close)) || (self.tools > 0.0 && self.geo.toolbar.contains(x, y)) {
+                self.edge_hover = if self.lc().locked
+                    || self.fullscreen
+                    || matches!(h, Some(LHit::Lock | LHit::Compact | LHit::Full | LHit::Close))
+                    || (self.tools > 0.0 && self.geo.toolbar.contains(x, y))
+                {
                     0
                 } else {
                     view::resize_edge(&self.geo, self.lc(), x, y, self.scale)
@@ -1944,7 +1984,13 @@ impl St {
         let slots: Vec<(RectF, &'static str, bool)> = self
             .guide_slots(m)
             .into_iter()
-            .map(|(p, r)| (RectF::new((r.x - m.rc.left as f32).round(), (r.y - m.rc.top as f32).round(), r.w.round(), r.h.round()), crate::i18n::tr(position_name(p)), snap == Some(p)))
+            .map(|(p, r)| {
+                (
+                    RectF::new((r.x - m.rc.left as f32).round(), (r.y - m.rc.top as f32).round(), r.w.round(), r.h.round()),
+                    crate::i18n::tr(position_name(p)),
+                    snap == Some(p),
+                )
+            })
             .collect();
         let radius = self.geo.radius.max(10.0 * self.dpi);
         let dpi = self.dpi;

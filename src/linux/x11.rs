@@ -67,13 +67,16 @@ impl X11 {
         let cmap = conn.generate_id().map_err(|e| e.to_string())?;
         conn.create_colormap(ColormapAlloc::NONE, cmap, root, visual).map_err(|e| e.to_string())?;
         let win = conn.generate_id().map_err(|e| e.to_string())?;
-        let aux = CreateWindowAux::new()
-            .background_pixel(0)
-            .border_pixel(0)
-            .colormap(cmap)
-            .override_redirect(1)
-            .event_mask(EventMask::EXPOSURE | EventMask::POINTER_MOTION | EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::ENTER_WINDOW | EventMask::LEAVE_WINDOW);
-        conn.create_window(depth, win, root, (mon.0 + mon.2 / 2) as i16, top as i16, 1, 1, 0, WindowClass::INPUT_OUTPUT, visual, &aux).map_err(|e| e.to_string())?;
+        let aux = CreateWindowAux::new().background_pixel(0).border_pixel(0).colormap(cmap).override_redirect(1).event_mask(
+            EventMask::EXPOSURE
+                | EventMask::POINTER_MOTION
+                | EventMask::BUTTON_PRESS
+                | EventMask::BUTTON_RELEASE
+                | EventMask::ENTER_WINDOW
+                | EventMask::LEAVE_WINDOW,
+        );
+        conn.create_window(depth, win, root, (mon.0 + mon.2 / 2) as i16, top as i16, 1, 1, 0, WindowClass::INPUT_OUTPUT, visual, &aux)
+            .map_err(|e| e.to_string())?;
         let utf8 = atom(&conn, "UTF8_STRING");
         let _ = conn.change_property8(PropMode::REPLACE, win, AtomEnum::WM_NAME, AtomEnum::STRING, b"Taskbeat");
         let _ = conn.change_property8(PropMode::REPLACE, win, atom(&conn, "_NET_WM_NAME"), utf8, b"Taskbeat");
@@ -112,12 +115,8 @@ fn x_scale(conn: &RustConnection, root: u32) -> f32 {
         return s;
     }
     let res = conn.get_property(false, root, AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING, 0, 1 << 16).ok().and_then(|c| c.reply().ok());
-    let dpi = res.and_then(|r| {
-        String::from_utf8_lossy(&r.value)
-            .lines()
-            .find_map(|l| l.strip_prefix("Xft.dpi:").map(|v| v.trim().parse::<f32>().ok()))
-            .flatten()
-    });
+    let dpi =
+        res.and_then(|r| String::from_utf8_lossy(&r.value).lines().find_map(|l| l.strip_prefix("Xft.dpi:").map(|v| v.trim().parse::<f32>().ok())).flatten());
     dpi.map(|d| ((d / 96.0) * 4.0).round() / 4.0).filter(|s| *s >= 1.0).unwrap_or(1.0)
 }
 
@@ -133,7 +132,11 @@ fn workarea_top(conn: &RustConnection, root: u32, mon: (i32, i32, i32, i32)) -> 
         return mon.1 + t;
     }
     let a = atom(conn, "_NET_WORKAREA");
-    let wa = conn.get_property(false, root, a, AtomEnum::CARDINAL, 0, 4).ok().and_then(|c| c.reply().ok()).and_then(|r| r.value32().map(|v| v.collect::<Vec<u32>>()));
+    let wa = conn
+        .get_property(false, root, a, AtomEnum::CARDINAL, 0, 4)
+        .ok()
+        .and_then(|c| c.reply().ok())
+        .and_then(|r| r.value32().map(|v| v.collect::<Vec<u32>>()));
     match wa.as_deref() {
         Some([_, y, _, _, ..]) if (*y as i32) >= mon.1 && (*y as i32) < mon.1 + mon.3 / 4 => *y as i32,
         _ => mon.1,

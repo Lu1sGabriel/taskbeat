@@ -73,11 +73,13 @@ impl Look {
     /// Raio de um painel ou cartão grande (nunca vira pílula).
     fn rp(&self, base: f32, s: f32) -> f32 {
         let k = if self.dir == Dir::Estudio { 0.5 } else { 1.0 };
-        base * k * s * match self.round {
-            Round::Menos => 1.0,
-            Round::Normal => 1.6,
-            Round::Mais => 2.3,
-        }
+        base * k
+            * s
+            * match self.round {
+                Round::Menos => 1.0,
+                Round::Normal => 1.6,
+                Round::Mais => 2.3,
+            }
     }
 
     /// Cantos do card, do "A seguir" e do aviso na prévia (o mesmo nível).
@@ -129,7 +131,14 @@ const fn row(title: &'static str, desc: &'static str, ctl: Ctl) -> RowM {
 const FUNDO: &[RowM] = &[
     row("Fundo atrás da música", "Fundo sutil sempre visível, com a música e os botões dentro", Ctl::Toggle(true)),
     row("Formato", "Cantos do fundo do widget", Ctl::Seg(&["Arredondado", "Pílula", "Reto"], 0)),
-    RowM { hover: true, ..row("Cor do fundo", "Neutro, cor da capa ou de destaque; ou fundos fortes: o degradê vivo da capa ou a própria capa desfocada", Ctl::List("Capa desfocada")) },
+    RowM {
+        hover: true,
+        ..row(
+            "Cor do fundo",
+            "Neutro, cor da capa ou de destaque; ou fundos fortes: o degradê vivo da capa ou a própria capa desfocada",
+            Ctl::List("Capa desfocada"),
+        )
+    },
     row("Intensidade da cor", "Quanto o degradê ou a capa desfocada cobrem a barra", Ctl::Slider(0.78, "80%")),
     RowM { enabled: false, ..row("Opacidade do fundo", "Com o degradê ou a capa desfocada, quem manda é a intensidade", Ctl::Slider(0.06, "6%")) },
     row("Brilho da capa", "Luz suave na cor da capa atrás dela", Ctl::Toggle(true)),
@@ -183,7 +192,13 @@ fn save(name: &str, img: &(usize, usize, Vec<u32>)) {
 }
 
 fn colors(cfg: &Config, media: &MediaInfo) -> Colors {
-    Colors { palette: cfg.palette, accent: [0.93, 0.32, 0.62], accent_light: [0.98, 0.62, 0.80], light_taskbar: false, album: media.art.as_ref().map(|a| a.vibrant) }
+    Colors {
+        palette: cfg.palette,
+        accent: [0.93, 0.32, 0.62],
+        accent_light: [0.98, 0.62, 0.80],
+        light_taskbar: false,
+        album: media.art.as_ref().map(|a| a.vibrant),
+    }
 }
 
 fn playback(media: &MediaInfo) -> Playback {
@@ -330,7 +345,9 @@ fn nav(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, h: f32, s: f32, sele
                 if sel {
                     cv.fill_round(r, look.r(6.0, r.h, s), WHITE, 0.045);
                     let bar = RectF::new(r.x, r.y + 9.0 * s, 3.0 * s, r.h - 18.0 * s);
-                    cv.fill_rrect_ca(bar.x, bar.y, bar.right(), bar.bottom(), 1.5 * s, |_, yy| (lerp3(BRAND_A, BRAND_B, ((yy - bar.y) / bar.h).clamp(0.0, 1.0)), 1.0));
+                    cv.fill_rrect_ca(bar.x, bar.y, bar.right(), bar.bottom(), 1.5 * s, |_, yy| {
+                        (lerp3(BRAND_A, BRAND_B, ((yy - bar.y) / bar.h).clamp(0.0, 1.0)), 1.0)
+                    });
                 }
                 ui::glyph(cv, tr, chip, icon, Font::IconSmall, if sel { look.accent } else { WHITE }, if sel { 1.0 } else { 0.6 });
                 ui::text(cv, tr, name, Font::Body, chip.right() + 10.0 * s, r.y, 150.0 * s, r.h, WHITE, if sel { 1.0 } else { 0.62 });
@@ -344,7 +361,18 @@ fn nav(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, h: f32, s: f32, sele
                 let (cy0, ch) = (c.y, c.h);
                 cv.fill_rrect_ca(c.x, c.y, c.right(), c.bottom(), look.r(5.0, c.h, s), |_, yy| (lerp3(top, *col, ((yy - cy0) / ch).clamp(0.0, 1.0)), 1.0));
                 ui::glyph(cv, tr, c, icon, Font::IconSmall, WHITE, 1.0);
-                ui::text(cv, tr, name, if sel { Font::BodyStrong } else { Font::Body }, chip.right() + 12.0 * s, r.y, 150.0 * s, r.h, WHITE, if sel { 1.0 } else { 0.85 });
+                ui::text(
+                    cv,
+                    tr,
+                    name,
+                    if sel { Font::BodyStrong } else { Font::Body },
+                    chip.right() + 12.0 * s,
+                    r.y,
+                    150.0 * s,
+                    r.h,
+                    WHITE,
+                    if sel { 1.0 } else { 0.85 },
+                );
             }
         }
         y += 44.0 * s;
@@ -397,12 +425,29 @@ fn toggle(cv: &mut Canvas, look: &Look, cx_right: f32, cy: f32, on: bool, hot: b
     if look.dir != Dir::Estudio {
         cv.drop_shadow(k, krad, 4.0 * s, 1.0 * s, 0.35 * en);
     }
-    let ka = if on { 1.0 } else if look.dir == Dir::Estudio { 0.45 } else { 0.88 };
+    let ka = if on {
+        1.0
+    } else if look.dir == Dir::Estudio {
+        0.45
+    } else {
+        0.88
+    };
     cv.fill_round(k, krad, WHITE, ka * ea);
     r
 }
 
-fn segmented(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f32, opts: &[&str], sel: usize, hover: Option<usize>, en: f32, s: f32) -> RectF {
+fn segmented(
+    cv: &mut Canvas,
+    tr: &mut TextRenderer,
+    look: &Look,
+    right: f32,
+    cy: f32,
+    opts: &[&str],
+    sel: usize,
+    hover: Option<usize>,
+    en: f32,
+    s: f32,
+) -> RectF {
     let pad = match look.dir {
         Dir::Estudio => 16.0,
         _ => 18.0,
@@ -429,7 +474,15 @@ fn segmented(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy
             cv.fill_round(p, look.r(5.0, p.h, s), WHITE, 0.96 * en.max(0.5));
             for (k, c) in cells.iter().enumerate() {
                 let on = k == sel;
-                ui::text_center(cv, tr, opts[k], if on { Font::BodyStrong } else { Font::Body }, c.offset(0.0, -0.5 * s), if on { INK } else { WHITE }, if on { 1.0 } else { 0.78 } * en);
+                ui::text_center(
+                    cv,
+                    tr,
+                    opts[k],
+                    if on { Font::BodyStrong } else { Font::Body },
+                    c.offset(0.0, -0.5 * s),
+                    if on { INK } else { WHITE },
+                    if on { 1.0 } else { 0.78 } * en,
+                );
             }
         }
         Dir::Estudio => {
@@ -446,7 +499,15 @@ fn segmented(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy
             }
             for (k, c) in cells.iter().enumerate() {
                 let on = k == sel;
-                ui::text_center(cv, tr, opts[k], if on { Font::BodyStrong } else { Font::Body }, c.offset(0.0, -0.5 * s), WHITE, if on { 1.0 } else { 0.66 } * en);
+                ui::text_center(
+                    cv,
+                    tr,
+                    opts[k],
+                    if on { Font::BodyStrong } else { Font::Body },
+                    c.offset(0.0, -0.5 * s),
+                    WHITE,
+                    if on { 1.0 } else { 0.66 } * en,
+                );
             }
         }
         Dir::Ilha => {
@@ -457,7 +518,15 @@ fn segmented(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy
             cv.stroke_round(p, look.r(5.0, p.h, s), s, WHITE, 0.18 * en);
             for (k, c) in cells.iter().enumerate() {
                 let on = k == sel;
-                ui::text_center(cv, tr, opts[k], if on { Font::BodyStrong } else { Font::Body }, c.offset(0.0, -0.5 * s), WHITE, if on { 1.0 } else { 0.75 } * en);
+                ui::text_center(
+                    cv,
+                    tr,
+                    opts[k],
+                    if on { Font::BodyStrong } else { Font::Body },
+                    c.offset(0.0, -0.5 * s),
+                    WHITE,
+                    if on { 1.0 } else { 0.75 } * en,
+                );
             }
         }
     }
@@ -516,7 +585,11 @@ fn slider(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
                 cv.glow(bar, tr_r, 7.0 * s, 0.0, look.accent, 0.35);
             }
             look.fill_accent(cv, bar, tr_r, ea);
-            let k = if look.round == Round::Mais { RectF::new(xv - 8.5 * s, cy - 8.5 * s, 17.0 * s, 17.0 * s) } else { RectF::new(xv - 6.0 * s, cy - 10.0 * s, 12.0 * s, 20.0 * s) };
+            let k = if look.round == Round::Mais {
+                RectF::new(xv - 8.5 * s, cy - 8.5 * s, 17.0 * s, 17.0 * s)
+            } else {
+                RectF::new(xv - 6.0 * s, cy - 10.0 * s, 12.0 * s, 20.0 * s)
+            };
             let kr = look.r(3.5, k.w, s);
             cv.drop_shadow(k, kr, 5.0 * s, 1.0 * s, 0.4 * en);
             cv.fill_round(k, kr, WHITE, ea);
@@ -549,7 +622,11 @@ fn slider(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
             let tr_r = look.r(2.0, th, s);
             cv.fill_rrect(x0, cy - th / 2.0, x1, cy + th / 2.0, tr_r, 0.20 * ea, WHITE);
             cv.fill_rrect(x0, cy - th / 2.0, xv.max(x0 + th), cy + th / 2.0, tr_r, ea, look.accent);
-            let k = if look.round == Round::Mais { RectF::new(xv - 10.5 * s, cy - 10.5 * s, 21.0 * s, 21.0 * s) } else { RectF::new(xv - 8.0 * s, cy - 11.0 * s, 16.0 * s, 22.0 * s) };
+            let k = if look.round == Round::Mais {
+                RectF::new(xv - 10.5 * s, cy - 10.5 * s, 21.0 * s, 21.0 * s)
+            } else {
+                RectF::new(xv - 8.0 * s, cy - 11.0 * s, 16.0 * s, 22.0 * s)
+            };
             let kr = look.r(4.5, k.w, s);
             cv.drop_shadow(k, kr, 6.0 * s, 1.5 * s, 0.45 * en);
             cv.fill_round(k, kr, WHITE, ea);
@@ -625,7 +702,19 @@ fn control(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: 
 // ---------------------------------------------------------------- coluna de opções
 
 /// Título da página e as abas internas.
-fn page_head(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, x: f32, y: f32, w: f32, s: f32, title: &str, subtitle: &str, tabs: &[&str], sel: usize) -> f32 {
+fn page_head(
+    cv: &mut Canvas,
+    tr: &mut TextRenderer,
+    look: &Look,
+    x: f32,
+    y: f32,
+    w: f32,
+    s: f32,
+    title: &str,
+    subtitle: &str,
+    tabs: &[&str],
+    sel: usize,
+) -> f32 {
     let tfont = if look.dir == Dir::Ilha { Font::Hero } else { Font::Heading };
     ui::text(cv, tr, title, tfont, x, y, w, 40.0 * s, WHITE, 1.0);
     ui::text(cv, tr, subtitle, Font::Body, x + s, y + 38.0 * s, w, 22.0 * s, WHITE, 0.55);
@@ -812,7 +901,18 @@ fn wallpaper(cv: &mut Canvas, r: RectF, radius: f32, look: &Look, _s: f32) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn stage(cv: &mut Canvas, tr: &mut TextRenderer, ptr: &mut TextRenderer, look: &Look, r: RectF, s: f32, scene: Scene, caption: Option<(&str, &str)>, cfg: &Config, media: &MediaInfo) {
+fn stage(
+    cv: &mut Canvas,
+    tr: &mut TextRenderer,
+    ptr: &mut TextRenderer,
+    look: &Look,
+    r: RectF,
+    s: f32,
+    scene: Scene,
+    caption: Option<(&str, &str)>,
+    cfg: &Config,
+    media: &MediaInfo,
+) {
     let (radius, inner) = match look.dir {
         Dir::Palco => (look.rp(9.0, s), r),
         Dir::Estudio => (look.rp(6.0, s), r),
@@ -846,7 +946,20 @@ fn stage(cv: &mut Canvas, tr: &mut TextRenderer, ptr: &mut TextRenderer, look: &
     let pb = playback(media);
     let wl = WLayout::build_for(ps, 40.0 * ps, cfg, true, false, 0, ui::bar_toggles(cfg, media));
     let widget = render(wl.width, 40.0 * ps, |wcv| {
-        let f = WidgetFrame { cfg, media, theme: ui::widget_theme(cfg, &c, media), colors: &c, it: Interact::default(), pb, time: 1.0, viz: None, flyout_open: scene == Scene::Overview, s: ps, change: None, launchers: &[] };
+        let f = WidgetFrame {
+            cfg,
+            media,
+            theme: ui::widget_theme(cfg, &c, media),
+            colors: &c,
+            it: Interact::default(),
+            pb,
+            time: 1.0,
+            viz: None,
+            flyout_open: scene == Scene::Overview,
+            s: ps,
+            change: None,
+            launchers: &[],
+        };
         ui::draw_widget(wcv, ptr, &wl, &f);
     });
     let wx = (clock - 16.0 * ps - wl.width).round();
@@ -855,7 +968,20 @@ fn stage(cv: &mut Canvas, tr: &mut TextRenderer, ptr: &mut TextRenderer, look: &
         let cl = CLayout::build(ps, cfg, true);
         let card = render(cl.w, cl.h, |ccv| {
             const VIZ: &[f32] = &[0.55, 0.9, 0.62, 0.38, 0.74, 0.5];
-            let f = CardFrame { cfg, colors: &c, media, theme: ui::card_theme(cfg, &c, media), it: Interact::default(), pb, s: ps, backdrop: None, hint: None, launchers: &[], viz: Some(VIZ), mixer: None };
+            let f = CardFrame {
+                cfg,
+                colors: &c,
+                media,
+                theme: ui::card_theme(cfg, &c, media),
+                it: Interact::default(),
+                pb,
+                s: ps,
+                backdrop: None,
+                hint: None,
+                launchers: &[],
+                viz: Some(VIZ),
+                mixer: None,
+            };
             ui::draw_card(ccv, ptr, &cl, &f);
         });
         let m = ui::SHADOW_MARGIN * ps;
@@ -962,7 +1088,9 @@ fn controls_sheet(look: &Look, tr: &mut TextRenderer, s: f32, media: &MediaInfo)
         };
         ui::text(cv, tr, &format!("Controles — {name}"), Font::Display, lx, y - 12.0 * s, 600.0 * s, 28.0 * s, WHITE, 1.0);
         y += 44.0 * s;
-        let label = |cv: &mut Canvas, tr: &mut TextRenderer, t: &str, y: f32| ui::text(cv, tr, t, Font::CaptionStrong, lx, y - 12.0 * s, 190.0 * s, 24.0 * s, WHITE, 0.55);
+        let label = |cv: &mut Canvas, tr: &mut TextRenderer, t: &str, y: f32| {
+            ui::text(cv, tr, t, Font::CaptionStrong, lx, y - 12.0 * s, 190.0 * s, 24.0 * s, WHITE, 0.55)
+        };
         // Interruptor: desligado, ligado, mouse em cima, desativado.
         label(cv, tr, "Interruptor", y);
         let mut x = cx + 50.0 * s;
@@ -993,7 +1121,13 @@ fn controls_sheet(look: &Look, tr: &mut TextRenderer, s: f32, media: &MediaInfo)
         let tfont = if look.dir == Dir::Ilha { Font::Hero } else { Font::Heading };
         ui::text(cv, tr, "Título da página", tfont, cx, y - 20.0 * s, 400.0 * s, 40.0 * s, WHITE, 1.0);
         y += 40.0 * s;
-        let (sec, sfont) = if look.dir == Dir::Estudio { ("GRUPO DE OPÇÕES", Font::Label) } else if look.dir == Dir::Palco { ("GRUPO DE OPÇÕES", Font::Label) } else { ("Grupo de opções", Font::BodyStrong) };
+        let (sec, sfont) = if look.dir == Dir::Estudio {
+            ("GRUPO DE OPÇÕES", Font::Label)
+        } else if look.dir == Dir::Palco {
+            ("GRUPO DE OPÇÕES", Font::Label)
+        } else {
+            ("Grupo de opções", Font::BodyStrong)
+        };
         ui::text(cv, tr, sec, sfont, cx, y - 10.0 * s, 400.0 * s, 20.0 * s, WHITE, 0.5);
         y += 30.0 * s;
         ui::text(cv, tr, "Nome da opção", Font::Body, cx, y - 11.0 * s, 300.0 * s, 22.0 * s, WHITE, 0.94);
@@ -1070,7 +1204,20 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
             let cl = CLayout::build(ms, &mcfg, true);
             let c = colors(&mcfg, media);
             let card = render(cl.w, cl.h, |ccv| {
-                let f = CardFrame { cfg: &mcfg, colors: &c, media, theme: ui::card_theme(&mcfg, &c, media), it: Interact::default(), pb: playback(media), s: ms, backdrop: None, hint: None, launchers: &[], viz: None, mixer: None };
+                let f = CardFrame {
+                    cfg: &mcfg,
+                    colors: &c,
+                    media,
+                    theme: ui::card_theme(&mcfg, &c, media),
+                    it: Interact::default(),
+                    pb: playback(media),
+                    s: ms,
+                    backdrop: None,
+                    hint: None,
+                    launchers: &[],
+                    viz: None,
+                    mixer: None,
+                };
                 ui::draw_card(ccv, ptr, &cl, &f);
             });
             let saved = cv.clip_rect();
@@ -1079,8 +1226,22 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
             blit(cv, r.cx() - cl.w / 2.0, r.y + 6.0 * s - ui::SHADOW_MARGIN * ms, &card);
             cv.set_clip(saved);
             let sel = k == 0;
-            cv.stroke_round(r.inset(-3.0 * s), look.rp(5.0, s) + 3.0 * s, if sel { 2.0 * s } else { s }, if sel { look.accent } else { WHITE }, if sel { 1.0 } else { 0.10 });
-            ui::text_center(cv, tr, names[k], if sel { Font::CaptionStrong } else { Font::Caption }, RectF::new(r.x, r.bottom() + 4.0 * s, r.w, 20.0 * s), WHITE, if sel { 1.0 } else { 0.7 });
+            cv.stroke_round(
+                r.inset(-3.0 * s),
+                look.rp(5.0, s) + 3.0 * s,
+                if sel { 2.0 * s } else { s },
+                if sel { look.accent } else { WHITE },
+                if sel { 1.0 } else { 0.10 },
+            );
+            ui::text_center(
+                cv,
+                tr,
+                names[k],
+                if sel { Font::CaptionStrong } else { Font::Caption },
+                RectF::new(r.x, r.bottom() + 4.0 * s, r.w, 20.0 * s),
+                WHITE,
+                if sel { 1.0 } else { 0.7 },
+            );
         }
         let ry = y + 44.0 * s + mh + 30.0 * s;
         cv.fill_rrect(x + 20.0 * s, ry, x + cw - 20.0 * s, ry + s, 0.0, 0.06, WHITE);
@@ -1090,7 +1251,12 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
         // Atalhos para as páginas.
         ui::text(cv, tr, "TODAS AS OPÇÕES", Font::Label, x + 2.0 * s, y, 300.0 * s, 16.0 * s, WHITE, 0.5);
         y += 24.0 * s;
-        let links: [(&str, &str, &str); 4] = [("\u{E7F4}", "Barra de tarefas", "Conteúdo, botões, fundo, posição, barras"), ("\u{E7C4}", "Card", "Estilo, controles, animação, \"A seguir\""), ("\u{E7F0}", "Letras", "Janela, aparência, de onde vem a letra"), ("\u{E765}", "Caps Lock", "Avisos, aparência, onde aparece")];
+        let links: [(&str, &str, &str); 4] = [
+            ("\u{E7F4}", "Barra de tarefas", "Conteúdo, botões, fundo, posição, barras"),
+            ("\u{E7C4}", "Card", "Estilo, controles, animação, \"A seguir\""),
+            ("\u{E7F0}", "Letras", "Janela, aparência, de onde vem a letra"),
+            ("\u{E765}", "Caps Lock", "Avisos, aparência, onde aparece"),
+        ];
         let lw = ((cw - gap) / 2.0).floor();
         for (k, (icon, name, sub)) in links.iter().enumerate() {
             let r = RectF::new(x + (k % 2) as f32 * (lw + gap), y + (k / 2) as f32 * (60.0 * s + gap), lw, 60.0 * s);
@@ -1120,9 +1286,21 @@ fn search_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f3
         let cw = split - x - 28.0 * s;
         let mut y = page_head(cv, tr, look, x, 52.0 * s, cw, s, "Resultados para “cor”", "6 opções em 3 páginas · Esc volta", &[], 0);
         let groups: [(&str, &[RowM]); 3] = [
-            ("BARRA DE TAREFAS › BOTÕES", &[row("Cor dos controles", "", Ctl::List("Branco")), row("Botões laterais", "", Ctl::List("Igual ao botão do meio"))]),
-            ("BARRA DE TAREFAS › FUNDO", &[RowM { hover: true, ..row("Cor do fundo", "", Ctl::List("Capa desfocada")) }, row("Intensidade da cor", "", Ctl::Slider(0.78, "80%"))]),
-            ("CORES E ÍCONES", &[row("Cor de destaque", "", Ctl::Seg(&["Cor da capa", "Do Windows", "Personalizada"], 0)), row("Barras de áudio: cores", "", Ctl::List("Cor da capa"))]),
+            (
+                "BARRA DE TAREFAS › BOTÕES",
+                &[row("Cor dos controles", "", Ctl::List("Branco")), row("Botões laterais", "", Ctl::List("Igual ao botão do meio"))],
+            ),
+            (
+                "BARRA DE TAREFAS › FUNDO",
+                &[RowM { hover: true, ..row("Cor do fundo", "", Ctl::List("Capa desfocada")) }, row("Intensidade da cor", "", Ctl::Slider(0.78, "80%"))],
+            ),
+            (
+                "CORES E ÍCONES",
+                &[
+                    row("Cor de destaque", "", Ctl::Seg(&["Cor da capa", "Do Windows", "Personalizada"], 0)),
+                    row("Barras de áudio: cores", "", Ctl::List("Cor da capa")),
+                ],
+            ),
         ];
         for (head, rows) in groups {
             ui::text(cv, tr, head, Font::Label, x + 2.0 * s, y, cw, 16.0 * s, WHITE, 0.5);
@@ -1130,7 +1308,18 @@ fn search_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f3
             y = rows_block(cv, tr, look, x, y, cw, s, rows, Some("cor")) + 18.0 * s;
         }
         let sr = RectF::new(split, 52.0 * s, w - split - 24.0 * s, h - 52.0 * s - 24.0 * s);
-        stage(cv, tr, ptr, look, sr, s, Scene::Widget, Some(("Cor do fundo", "Neutro, cor da capa ou de destaque; ou o degradê vivo da capa ou a capa desfocada")), cfg, media);
+        stage(
+            cv,
+            tr,
+            ptr,
+            look,
+            sr,
+            s,
+            Scene::Widget,
+            Some(("Cor do fundo", "Neutro, cor da capa ou de destaque; ou o degradê vivo da capa ou a capa desfocada")),
+            cfg,
+            media,
+        );
     })
 }
 

@@ -216,7 +216,9 @@ pub(crate) fn reg_get_sz(key: &str, name: &str) -> Option<String> {
     let mut size = (buf.len() * 2) as u32;
     // SAFETY: `size` diz os bytes de `buf` (2 por letra), e um valor maior falha com
     // `ERROR_MORE_DATA` sem escrever além deles; os dois são locais.
-    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size)) };
+    let r = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size))
+    };
     if r != ERROR_SUCCESS {
         return None;
     }
@@ -608,10 +610,12 @@ impl St {
             (Mode::Install, true) => (326.0, vec![2]),
             (Mode::Uninstall, _) => (268.0, (0..self.opts.len()).collect()),
         };
-        let opts = visible.into_iter().enumerate().map(|(row, i)| (i, RectF::new(16.0 * s, (first + row as f32 * 40.0) * s, (W - 32.0) * s, 36.0 * s))).collect();
+        let opts =
+            visible.into_iter().enumerate().map(|(row, i)| (i, RectF::new(16.0 * s, (first + row as f32 * 40.0) * s, (W - 32.0) * s, 36.0 * s))).collect();
         let by = (H - 58.0) * s;
         let primary_label = self.primary_label();
-        let pw = (self.text.mask(tr(primary_label), Font::BodyStrong, (300.0 * s) as i32, (20.0 * s) as i32, Align::Left).used_width() + 48.0 * s).max(120.0 * s);
+        let pw =
+            (self.text.mask(tr(primary_label), Font::BodyStrong, (300.0 * s) as i32, (20.0 * s) as i32, Align::Left).used_width() + 48.0 * s).max(120.0 * s);
         let primary = RectF::new((W - 24.0) * s - pw, by, pw, 38.0 * s);
         let cancel = matches!(self.phase, Phase::Ready).then(|| RectF::new(primary.x - 118.0 * s, by, 110.0 * s, 38.0 * s));
         let lw = self.text.mask(tr("Licença MIT e avisos de terceiros"), Font::Caption, (400.0 * s) as i32, (18.0 * s) as i32, Align::Left).used_width();
@@ -709,7 +713,11 @@ impl St {
         cv.fill_rrect_ca(b.x, b.y, b.right(), b.bottom(), 12.0 * s, |x, y| {
             let u = ((x - bx) / b.w).clamp(0.0, 1.0);
             let v = ((y - by) / b.h).clamp(0.0, 1.0);
-            let c = if u < 0.55 { lerp3([0.26, 0.14, 0.62], [0.62, 0.17, 0.48], u / 0.55) } else { lerp3([0.62, 0.17, 0.48], [0.86, 0.42, 0.24], (u - 0.55) / 0.45) };
+            let c = if u < 0.55 {
+                lerp3([0.26, 0.14, 0.62], [0.62, 0.17, 0.48], u / 0.55)
+            } else {
+                lerp3([0.62, 0.17, 0.48], [0.86, 0.42, 0.24], (u - 0.55) / 0.45)
+            };
             let glow = (-(((u - 0.18) * 2.4).powi(2) + ((v - 0.2) * 2.2).powi(2))).exp();
             (lerp3(lerp3(c, [0.05, 0.03, 0.10], 0.25 * v), [1.0; 3], glow * 0.12), 1.0)
         });
@@ -723,7 +731,18 @@ impl St {
         }
         crate::settings::draw_logo(cv, RectF::new(b.x + 28.0 * s, b.cy() - 34.0 * s, 68.0 * s, 68.0 * s));
         ui::text(cv, &mut self.text, "Taskbeat", Font::Heading, b.x + 114.0 * s, b.cy() - 34.0 * s, 300.0 * s, 40.0 * s, [1.0; 3], 1.0);
-        ui::text(cv, &mut self.text, tr("Widget de música para a barra de tarefas"), Font::Body, b.x + 115.0 * s, b.cy() + 6.0 * s, 330.0 * s, 22.0 * s, [1.0; 3], 0.85);
+        ui::text(
+            cv,
+            &mut self.text,
+            tr("Widget de música para a barra de tarefas"),
+            Font::Body,
+            b.x + 115.0 * s,
+            b.cy() + 6.0 * s,
+            330.0 * s,
+            22.0 * s,
+            [1.0; 3],
+            0.85,
+        );
         let chip = RectF::new(b.x + 115.0 * s, b.cy() + 34.0 * s, 58.0 * s, 20.0 * s);
         cv.fill_round(chip, 10.0 * s, [1.0; 3], 0.18);
         ui::text_center(cv, &mut self.text, &format!("v{VERSION}"), Font::Caption, chip, [1.0; 3], 0.95);
@@ -745,18 +764,50 @@ impl St {
                 ui::text_center(cv, &mut self.text, tr("Alterar…"), Font::Body, l.change, fg, 1.0);
                 self.draw_options(cv, &l);
                 let note_w = (l.cancel.map(|c| c.x).unwrap_or(l.primary.x) - x0 - 12.0 * s).max(10.0);
-                ui::text(cv, &mut self.text, tr("Instala só para você; não precisa de administrador."), Font::Caption, x0, l.primary.y + 1.0 * s, note_w, 18.0 * s, fg, 0.55);
+                ui::text(
+                    cv,
+                    &mut self.text,
+                    tr("Instala só para você; não precisa de administrador."),
+                    Font::Caption,
+                    x0,
+                    l.primary.y + 1.0 * s,
+                    note_w,
+                    18.0 * s,
+                    fg,
+                    0.55,
+                );
                 // Link para a licença e os avisos de terceiros.
                 let hot = self.hover == Some(Hit::Licenses);
                 let lr = l.licenses;
-                ui::text(cv, &mut self.text, tr("Licença MIT e avisos de terceiros"), Font::Caption, lr.x, lr.y, note_w, lr.h, self.accent, if hot { 1.0 } else { 0.9 });
+                ui::text(
+                    cv,
+                    &mut self.text,
+                    tr("Licença MIT e avisos de terceiros"),
+                    Font::Caption,
+                    lr.x,
+                    lr.y,
+                    note_w,
+                    lr.h,
+                    self.accent,
+                    if hot { 1.0 } else { 0.9 },
+                );
                 if hot {
                     cv.fill_round(RectF::new(lr.x, lr.bottom() - 2.0 * s, lr.w - 2.0 * s, 1.0 * s), 0.0, self.accent, 0.9);
                 }
             }
             (Phase::Ready, Mode::Uninstall) => {
                 ui::text(cv, &mut self.text, tr("Remover o Taskbeat?"), Font::Display, x0, 184.0 * s, body_w, 28.0 * s, fg, 1.0);
-                self.paragraph(cv, tr("O app, os atalhos e a inicialização com o Windows serão removidos."), Font::Body, x0, 216.0 * s, body_w, 22.0 * s, fg, 0.75);
+                self.paragraph(
+                    cv,
+                    tr("O app, os atalhos e a inicialização com o Windows serão removidos."),
+                    Font::Body,
+                    x0,
+                    216.0 * s,
+                    body_w,
+                    22.0 * s,
+                    fg,
+                    0.75,
+                );
                 self.draw_options(cv, &l);
             }
             (Phase::Working(start), _) => {
@@ -780,8 +831,28 @@ impl St {
                     self.paragraph(cv, &line, Font::Body, tx, 226.0 * s, tw, 22.0 * s, fg, 0.78);
                 } else if mode == Mode::Install {
                     ui::text(cv, &mut self.text, tr("Pronto! O Taskbeat foi instalado."), Font::Display, tx, 192.0 * s, tw, 28.0 * s, fg, 1.0);
-                    let y = self.paragraph(cv, tr("A música aparece na barra de tarefas, ao lado do relógio, sempre que algo estiver tocando."), Font::Body, tx, 226.0 * s, tw, 22.0 * s, fg, 0.78);
-                    self.paragraph(cv, tr("As configurações ficam no ícone do Taskbeat perto do relógio e no Menu Iniciar."), Font::Body, tx, y + 8.0 * s, tw, 22.0 * s, fg, 0.78);
+                    let y = self.paragraph(
+                        cv,
+                        tr("A música aparece na barra de tarefas, ao lado do relógio, sempre que algo estiver tocando."),
+                        Font::Body,
+                        tx,
+                        226.0 * s,
+                        tw,
+                        22.0 * s,
+                        fg,
+                        0.78,
+                    );
+                    self.paragraph(
+                        cv,
+                        tr("As configurações ficam no ícone do Taskbeat perto do relógio e no Menu Iniciar."),
+                        Font::Body,
+                        tx,
+                        y + 8.0 * s,
+                        tw,
+                        22.0 * s,
+                        fg,
+                        0.78,
+                    );
                 } else {
                     ui::text(cv, &mut self.text, tr("O Taskbeat foi removido."), Font::Display, tx, 192.0 * s, tw, 28.0 * s, fg, 1.0);
                     ui::text(cv, &mut self.text, tr("Obrigado por usar!"), Font::Body, tx, 226.0 * s, tw, 22.0 * s, fg, 0.78);
@@ -810,7 +881,13 @@ impl St {
         let pressed = self.pressed == Some(Hit::Primary) && hot;
         let danger = self.mode == Mode::Uninstall && matches!(self.phase, Phase::Ready);
         let base = if danger { [0.80, 0.20, 0.25] } else { self.accent };
-        let col = if pressed { lerp3(base, [0.0; 3], 0.12) } else if hot { lerp3(base, [1.0; 3], 0.10) } else { base };
+        let col = if pressed {
+            lerp3(base, [0.0; 3], 0.12)
+        } else if hot {
+            lerp3(base, [1.0; 3], 0.10)
+        } else {
+            base
+        };
         if !busy {
             cv.drop_shadow(l.primary, 6.0 * s, 8.0 * s, 2.0 * s, if self.dark { 0.35 } else { 0.15 });
         }
@@ -832,8 +909,14 @@ impl St {
                 Some(v),
                 "O Taskbeat instalado será atualizado no mesmo lugar. Configurações, atalhos e inicialização com o Windows continuam como estão; não precisa desinstalar.",
             ),
-            Found::Same => ("Esta versão já está instalada", None, "Dá para reinstalar por cima, se algo não estiver funcionando. Suas configurações são mantidas."),
-            Found::Newer(v) => ("Uma versão mais nova já está instalada", Some(v), "Este instalador é mais antigo que o Taskbeat instalado. Instalar volta para a versão dele."),
+            Found::Same => {
+                ("Esta versão já está instalada", None, "Dá para reinstalar por cima, se algo não estiver funcionando. Suas configurações são mantidas.")
+            }
+            Found::Newer(v) => (
+                "Uma versão mais nova já está instalada",
+                Some(v),
+                "Este instalador é mais antigo que o Taskbeat instalado. Instalar volta para a versão dele.",
+            ),
             Found::Fresh => ("", None, ""),
         };
         ui::text(cv, &mut self.text, tr(title), Font::Display, x0, 182.0 * s, body_w, 28.0 * s, fg, 1.0);
@@ -875,12 +958,29 @@ impl St {
         ui::text(cv, &mut self.text, &place, Font::Caption, x0, l.primary.y + 1.0 * s, note_w, 18.0 * s, fg, 0.55);
         let hot = self.hover == Some(Hit::Licenses);
         let lr = l.licenses;
-        ui::text(cv, &mut self.text, tr("Licença MIT e avisos de terceiros"), Font::Caption, lr.x, lr.y, note_w, lr.h, self.accent, if hot { 1.0 } else { 0.9 });
+        ui::text(
+            cv,
+            &mut self.text,
+            tr("Licença MIT e avisos de terceiros"),
+            Font::Caption,
+            lr.x,
+            lr.y,
+            note_w,
+            lr.h,
+            self.accent,
+            if hot { 1.0 } else { 0.9 },
+        );
     }
 
     fn draw_box(&self, cv: &mut Canvas, r: RectF, hot: bool) {
         let s = self.scale;
-        let a = if self.dark { if hot { 0.09 } else { 0.06 } } else if hot { 0.5 } else { 0.75 };
+        let a = if self.dark {
+            if hot { 0.09 } else { 0.06 }
+        } else if hot {
+            0.5
+        } else {
+            0.75
+        };
         cv.fill_round(r, 6.0 * s, [1.0; 3], a);
         cv.stroke_round(r, 6.0 * s, s, if self.dark { [1.0; 3] } else { [0.0; 3] }, if self.dark { 0.08 } else { 0.10 });
     }
@@ -1039,7 +1139,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let y = ((lp.0 >> 16) & 0xffff) as i16 as f32;
                 let changed = with(|st| {
                     if !st.tracking {
-                        let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                        let mut tme =
+                            TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                         let _ = TrackMouseEvent(&mut tme);
                         st.tracking = true;
                     }

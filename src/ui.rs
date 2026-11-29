@@ -7,7 +7,10 @@
 //! Segoe UI Variable) e cards de "now playing" populares no Dribbble (capa
 //! desfocada como fundo, cor extraída da capa, vidro, play circular).
 
-use crate::config::{CardLayout, CardShadow, CardStyle, Config, OsdIcon, OsdMaterial, OsdShape, OsdSize, SecondLine, Shape, ShuffleRepeat, Size3, TaskbarPlay, ThemeMode, WidgetShape, WidgetTint};
+use crate::config::{
+    CardLayout, CardShadow, CardStyle, Config, OsdIcon, OsdMaterial, OsdShape, OsdSize, SecondLine, Shape, ShuffleRepeat, Size3, TaskbarPlay, ThemeMode,
+    WidgetShape, WidgetTint,
+};
 use crate::look::{self, Style};
 use crate::render::*;
 use crate::shared::MediaInfo;
@@ -1050,7 +1053,13 @@ pub(crate) fn marquee(cv: &mut Canvas, tr: &mut TextRenderer, t: &str, font: Fon
 }
 
 pub(crate) fn hover_bg(cv: &mut Canvas, r: RectF, radius: f32, th: &Theme, pressed: bool) {
-    let a = if pressed { 0.06 } else if th.dark { 0.10 } else { 0.07 };
+    let a = if pressed {
+        0.06
+    } else if th.dark {
+        0.10
+    } else {
+        0.07
+    };
     // Pedido redondo (raio = metade do lado): segue o nível de cantos.
     let side = r.w.min(r.h);
     let radius = if radius >= side * 0.5 - 0.5 { th.style.round_btn(side) } else { th.style.scale(radius) };
@@ -1137,10 +1146,28 @@ pub(crate) fn eq_indicator(cv: &mut Canvas, r: RectF, color: Rgb, playing: bool,
     }
 }
 
-pub(crate) fn play_button(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, size: f32, shape: Shape, th: &Theme, it: &Interact, playing: bool, enabled: bool, s: f32) {
+pub(crate) fn play_button(
+    cv: &mut Canvas,
+    tr: &mut TextRenderer,
+    r: RectF,
+    size: f32,
+    shape: Shape,
+    th: &Theme,
+    it: &Interact,
+    playing: bool,
+    enabled: bool,
+    s: f32,
+) {
     let hot = it.hover == Some(Hit::Play);
     let pressed = it.pressed == Some(Hit::Play);
-    let mut k = size * if pressed { 0.94 } else if hot { 1.05 } else { 1.0 };
+    let mut k = size
+        * if pressed {
+            0.94
+        } else if hot {
+            1.05
+        } else {
+            1.0
+        };
     // Na troca play↔pausa o botão dá um pulsinho junto com o ícone.
     if let Some(u) = it.fx.progress(Hit::Play) {
         k *= 1.0 + 0.07 * (std::f32::consts::PI * u).sin();
@@ -1192,7 +1219,13 @@ pub(crate) fn play_button(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, size
 
 pub(crate) fn toggle_glyph(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, g: &str, on: bool, enabled: bool, th: &Theme, s: f32, it: &Interact, h: Hit) {
     let c = if on && enabled { th.accent } else { th.fg };
-    let a = if !enabled { 0.3 } else if on { 1.0 } else { 0.8 };
+    let a = if !enabled {
+        0.3
+    } else if on {
+        1.0
+    } else {
+        0.8
+    };
     ctrl_glyph(cv, tr, r, g, Font::IconSmall, c, a, it, h, s);
     if on && enabled {
         on_mark(cv, r.cx(), r.bottom() - 5.0 * s, th.accent, 1.0, th.style, s);
@@ -1237,7 +1270,11 @@ pub(crate) fn slider(cv: &mut Canvas, x0: f32, x1: f32, cy: f32, t: f32, th: &Th
                 cv.fill_rrect(x0, cy - h / 2.0, xv.max(x0 + h), cy + h / 2.0, tr_r, 1.0, th.accent);
             }
             if thumb {
-                let k = if st.round == Corners::Large { RectF::new(xv - 9.0 * s, cy - 9.0 * s, 18.0 * s, 18.0 * s) } else { RectF::new(xv - 7.0 * s, cy - 9.5 * s, 14.0 * s, 19.0 * s) };
+                let k = if st.round == Corners::Large {
+                    RectF::new(xv - 9.0 * s, cy - 9.0 * s, 18.0 * s, 18.0 * s)
+                } else {
+                    RectF::new(xv - 7.0 * s, cy - 9.5 * s, 14.0 * s, 19.0 * s)
+                };
                 let kr = st.r(4.0, k.w, s);
                 cv.drop_shadow(k, kr, 6.0 * s, 1.5 * s, if th.dark { 0.42 } else { 0.22 });
                 cv.fill_round(k, kr, [1.0; 3], 1.0);
@@ -1556,11 +1593,7 @@ pub fn widget_second_line(m: &MediaInfo, cfg: &Config, pos: f64) -> String {
     if !cfg.show_artist || m.title.is_empty() {
         return String::new();
     }
-    let artist = if m.artist.is_empty() {
-        if cfg.show_source { m.app.clone() } else { String::new() }
-    } else {
-        m.artist.clone()
-    };
+    let artist = if m.artist.is_empty() { if cfg.show_source { m.app.clone() } else { String::new() } } else { m.artist.clone() };
     match cfg.second_line {
         SecondLine::Artist => artist,
         SecondLine::ArtistAlbum => {
@@ -1862,7 +1895,19 @@ pub fn draw_widget(cv: &mut Canvas, tr: &mut TextRenderer, l: &WLayout, f: &Widg
         launcher_icon(cv, tr, RectF::new(r.cx() - k / 2.0, r.cy() - k / 2.0, k, k), app, th, 1.0);
     }
     if let (Some(r), Some((values, peaks))) = (l.viz, f.viz) {
-        draw(cv, r, &Frame { style: cfg.style, values, peaks, show_peaks: cfg.show_peaks, colors: f.colors, scale: s, square: cfg.bar_shape == crate::config::BarShape::Square });
+        draw(
+            cv,
+            r,
+            &Frame {
+                style: cfg.style,
+                values,
+                peaks,
+                show_peaks: cfg.show_peaks,
+                colors: f.colors,
+                scale: s,
+                square: cfg.bar_shape == crate::config::BarShape::Square,
+            },
+        );
     }
 }
 
@@ -2120,7 +2165,17 @@ impl CLayout {
 
 /// Sombra + fundo do card no estilo escolhido. `backdrop`: o que está atrás,
 /// já desfocado (estilo acrílico); sem ele o acrílico vira um vidro sólido.
-pub fn card_background(cv: &mut Canvas, card: RectF, radius: f32, cfg: &Config, colors: &Colors, media: &MediaInfo, th: &Theme, s: f32, backdrop: Option<&Image>) {
+pub fn card_background(
+    cv: &mut Canvas,
+    card: RectF,
+    radius: f32,
+    cfg: &Config,
+    colors: &Colors,
+    media: &MediaInfo,
+    th: &Theme,
+    s: f32,
+    backdrop: Option<&Image>,
+) {
     card_bg(cv, &BgSpec { card, radius, cfg, colors, media, th, s, backdrop }, None);
 }
 
@@ -2624,7 +2679,9 @@ fn mixer_section(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
             chevron(cv, arrow, 0.0, th.fg, (if hot { 0.85 } else { 0.55 }) * a, s * 0.75);
         }
         if mx.apps.is_empty() {
-            if let Some((row, _, _)) = l.mixer_rows.first().copied().or(Some((RectF::new(hd.x, hd.bottom() + 4.0 * s, hd.w, 34.0 * s), RectF::default(), RectF::default()))) {
+            if let Some((row, _, _)) =
+                l.mixer_rows.first().copied().or(Some((RectF::new(hd.x, hd.bottom() + 4.0 * s, hd.w, 34.0 * s), RectF::default(), RectF::default())))
+            {
                 text(cv, tr, crate::i18n::tr("Nenhum app com som agora"), Font::Caption, row.x, row.y, row.w, row.h, th.fg, 0.55 * a);
             }
         }
@@ -2642,7 +2699,18 @@ fn mixer_section(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
                 _ => glyph_pose(cv, tr, ir.inset(-2.0 * s), G_VOL3, Font::IconSmall, th.fg, 0.8 * a, Pose::REST, vec_em(&it, Font::IconSmall, s)),
             }
             let name = if app.system { crate::i18n::tr("Sons do sistema") } else { app.name.as_str() };
-            text(cv, tr, name, Font::Caption, ir.right() + 10.0 * s, row.y, slider_r.x - ir.right() - 18.0 * s, row.h, th.fg, (if app.active { 0.95 } else { 0.62 }) * a);
+            text(
+                cv,
+                tr,
+                name,
+                Font::Caption,
+                ir.right() + 10.0 * s,
+                row.y,
+                slider_r.x - ir.right() - 18.0 * s,
+                row.h,
+                th.fg,
+                (if app.active { 0.95 } else { 0.62 }) * a,
+            );
             let hot = matches!(f.it.hover, Some(Hit::MixVol(h)) if h as usize == i) || matches!(f.it.drag, Some(Hit::MixVol(h)) if h as usize == i);
             if let Some((x0, x1)) = l.mix_track(i, s) {
                 // Mesma cor do slider de volume principal, logo acima.
@@ -2784,7 +2852,18 @@ pub fn upnext_card(s: f32) -> RectF {
 /// Grade: capa de 64 px à esquerda; à direita, quatro linhas cujo topo e base
 /// coincidem com os da capa: selo "A SEGUIR", título, "artista · álbum" e a
 /// barrinha do tempo restante do cartão.
-pub fn draw_upnext(cv: &mut Canvas, tr: &mut TextRenderer, cfg: &Config, colors: &Colors, media: &MediaInfo, th: &Theme, s: f32, t: f32, total: f32, backdrop: Option<&Image>) {
+pub fn draw_upnext(
+    cv: &mut Canvas,
+    tr: &mut TextRenderer,
+    cfg: &Config,
+    colors: &Colors,
+    media: &MediaInfo,
+    th: &Theme,
+    s: f32,
+    t: f32,
+    total: f32,
+    backdrop: Option<&Image>,
+) {
     let card = upnext_card(s);
     let radius = Style::of(cfg).card_radius() * s;
     let key = layer_key((
@@ -2907,7 +2986,19 @@ pub fn osd_theme(cfg: &Config, colors: &Colors) -> Theme {
 /// Aviso de tecla de bloqueio: cartão (sólido, acrílico ou colorido) com ícone
 /// que "acende" quando liga. `num`: Num Lock (senão Caps Lock). `backdrop`: o
 /// que está atrás, já desfocado, para o material acrílico.
-pub fn draw_osd(cv: &mut Canvas, tr: &mut TextRenderer, cfg: &Config, colors: &Colors, th: &Theme, s: f32, key: &str, num: bool, on: bool, t: f32, backdrop: Option<&Image>) {
+pub fn draw_osd(
+    cv: &mut Canvas,
+    tr: &mut TextRenderer,
+    cfg: &Config,
+    colors: &Colors,
+    th: &Theme,
+    s: f32,
+    key: &str,
+    num: bool,
+    on: bool,
+    t: f32,
+    backdrop: Option<&Image>,
+) {
     let m = SHADOW_MARGIN * s;
     let k = s * cfg.osd_size.factor();
     let (cw, ch) = osd_card(s, cfg);
@@ -3155,7 +3246,20 @@ mod tests {
         let (w, h) = (l.w.ceil() as usize, l.h.ceil() as usize);
         let th = card_theme(&cfg, &colors, &media);
         let draw = |tr: &mut TextRenderer, px: &mut Vec<u32>, viz: &[f32]| {
-            let f = CardFrame { cfg: &cfg, colors: &colors, media: &media, theme: th, it: Interact::default(), pb: Playback::default(), s: 1.0, backdrop: None, hint: None, launchers: &[], viz: Some(viz), mixer: None };
+            let f = CardFrame {
+                cfg: &cfg,
+                colors: &colors,
+                media: &media,
+                theme: th,
+                it: Interact::default(),
+                pb: Playback::default(),
+                s: 1.0,
+                backdrop: None,
+                hint: None,
+                launchers: &[],
+                viz: Some(viz),
+                mixer: None,
+            };
             let mut cv = Canvas::new(w, h, px);
             cv.clear();
             draw_card(&mut cv, tr, &l, &f);
@@ -3189,7 +3293,20 @@ mod tests {
         let mut px = vec![0u32; w * h];
         for n in [6usize, 8, 10, 12, 16, 24, 32] {
             let viz = vec![0.7; n];
-            let f = CardFrame { cfg: &cfg, colors: &colors, media: &media, theme: card_theme(&cfg, &colors, &media), it: Interact::default(), pb: Playback::default(), s: 1.0, backdrop: None, hint: None, launchers: &[], viz: Some(&viz), mixer: None };
+            let f = CardFrame {
+                cfg: &cfg,
+                colors: &colors,
+                media: &media,
+                theme: card_theme(&cfg, &colors, &media),
+                it: Interact::default(),
+                pb: Playback::default(),
+                s: 1.0,
+                backdrop: None,
+                hint: None,
+                launchers: &[],
+                viz: Some(&viz),
+                mixer: None,
+            };
             draw_card(&mut Canvas::new(w, h, &mut px), &mut tr, &l, &f);
         }
     }
@@ -3272,7 +3389,20 @@ mod tests {
         let mut px = vec![0u32; w * h];
         {
             let mut cv = Canvas::new(w, h, &mut px);
-            let f = CardFrame { cfg: &cfg, colors: &colors, media: &media, theme: card_theme(&cfg, &colors, &media), it: Interact::default(), pb: Playback { volume: 0.5, ..Default::default() }, s: 1.0, backdrop: None, hint: None, launchers: &[], viz: None, mixer: None };
+            let f = CardFrame {
+                cfg: &cfg,
+                colors: &colors,
+                media: &media,
+                theme: card_theme(&cfg, &colors, &media),
+                it: Interact::default(),
+                pb: Playback { volume: 0.5, ..Default::default() },
+                s: 1.0,
+                backdrop: None,
+                hint: None,
+                launchers: &[],
+                viz: None,
+                mixer: None,
+            };
             draw_card(&mut cv, &mut tr, &l, &f);
         }
         let mut s = stray(&px, w, h);
@@ -3297,7 +3427,20 @@ mod tests {
             let mut px = vec![0u32; w * h];
             {
                 let mut cv = Canvas::new(w, h, &mut px);
-                let f = CardFrame { cfg: &ucfg, colors: &colors, media: &m2, theme: card_theme(&ucfg, &colors, &m2), it: Interact::default(), pb: Playback { volume: 0.6, pos, ..Default::default() }, s: 1.0, backdrop: None, hint: None, launchers: &[], viz: None, mixer: None };
+                let f = CardFrame {
+                    cfg: &ucfg,
+                    colors: &colors,
+                    media: &m2,
+                    theme: card_theme(&ucfg, &colors, &m2),
+                    it: Interact::default(),
+                    pb: Playback { volume: 0.6, pos, ..Default::default() },
+                    s: 1.0,
+                    backdrop: None,
+                    hint: None,
+                    launchers: &[],
+                    viz: None,
+                    mixer: None,
+                };
                 draw_card(&mut cv, &mut tr, &l, &f);
             }
             let st = stray(&px, w, h);

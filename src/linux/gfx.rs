@@ -276,5 +276,4 @@ mod tests {
         assert!(t.elapsed() < Duration::from_secs(2));
         let _ = std::fs::remove_dir_all(&dir);
     }
-
 }

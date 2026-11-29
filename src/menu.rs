@@ -21,10 +21,10 @@ use std::time::Instant;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::INFINITE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture, SetFocus, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SPACE, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::Win32::System::Threading::INFINITE;
 use windows::core::w;
 
 /// Botões de mídia do cabeçalho (não fecham o menu).
@@ -375,7 +375,13 @@ impl State {
                     let hot = self.hot == Some(Hot::Row(ri));
                     let selected = matches!(it.kind, Kind::Radio(true));
                     if hot && it.enabled {
-                        let a = if self.pressed == Some(Hot::Row(ri)) { 0.035 } else if dark { 0.075 } else { 0.055 };
+                        let a = if self.pressed == Some(Hot::Row(ri)) {
+                            0.035
+                        } else if dark {
+                            0.075
+                        } else {
+                            0.055
+                        };
                         cv.fill_round(hl, hl_r, fg, a);
                     } else if selected {
                         cv.fill_round(hl, hl_r, fg, if dark { 0.05 } else { 0.04 });
@@ -426,7 +432,13 @@ impl State {
             };
             let a = if enabled { 1.0 } else { 0.35 };
             if *id == ID_PLAY {
-                let k = if self.pressed == Some(Hot::Media(*id)) { 0.92 } else if hot { 1.06 } else { 1.0 };
+                let k = if self.pressed == Some(Hot::Media(*id)) {
+                    0.92
+                } else if hot {
+                    1.06
+                } else {
+                    1.0
+                };
                 let d = 30.0 * s * k;
                 let c = RectF::new(b.cx() - d / 2.0, b.cy() - d / 2.0, d, d);
                 cv.fill_circle(c.cx(), c.cy(), d / 2.0, accent, a);
@@ -463,7 +475,13 @@ impl State {
         let n = self.l.rows.len() as i32;
         let mut i = match self.hot {
             Some(Hot::Row(r)) => r as i32,
-            _ => if step > 0 { -1 } else { n },
+            _ => {
+                if step > 0 {
+                    -1
+                } else {
+                    n
+                }
+            }
         };
         for _ in 0..n {
             i = (i + step).rem_euclid(n);
@@ -621,7 +639,20 @@ pub fn popup(owner: HWND, entries: Vec<Entry>, anchor: Anchor, opts: Options, on
     // `wndproc` ler. Um `owner` que já não exista faz a criação falhar.
     let hwnd = unsafe {
         let hinst: HINSTANCE = GetModuleHandleW(None).map(Into::into).unwrap_or_default();
-        match CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, class(), w!("Taskbeat"), WS_POPUP, 0, 0, 1, 1, Some(owner), None, Some(hinst), None) {
+        match CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            class(),
+            w!("Taskbeat"),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            Some(owner),
+            None,
+            Some(hinst),
+            None,
+        ) {
             Ok(h) => h,
             Err(_) => return None,
         }

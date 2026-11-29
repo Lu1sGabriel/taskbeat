@@ -3,9 +3,9 @@
 use crate::config::Config;
 use crate::render::Image;
 use std::sync::Arc;
-use std::sync::mpsc::Sender;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
 
 /// Buffer circular com as amostras mono mais recentes capturadas por loopback.
 pub struct AudioRing {
@@ -191,9 +191,18 @@ pub enum MixCmd {
 #[derive(Clone, Debug)]
 pub enum WebCmd {
     /// Procura os botões e lê o repetir.
-    Probe { aumid: String, title: String },
-    Shuffle { aumid: String, title: String },
-    Repeat { aumid: String, title: String },
+    Probe {
+        aumid: String,
+        title: String,
+    },
+    Shuffle {
+        aumid: String,
+        title: String,
+    },
+    Repeat {
+        aumid: String,
+        title: String,
+    },
     /// A extensão do navegador mandou um estado novo (`webext.rs`).
     Ext,
 }

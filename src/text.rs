@@ -9,8 +9,8 @@
 //! supersampling 4x).
 
 use crate::render::Mask;
-use std::collections::HashMap;
 use crate::text_cache::TextCache;
+use std::collections::HashMap;
 use std::rc::Rc;
 use windows::Win32::Foundation::{COLORREF, RECT};
 use windows::Win32::Globalization::GetUserDefaultLocaleName;
@@ -179,7 +179,6 @@ const ALL_FONTS: [Font; 33] = [
     Font::SubtitleXl,
 ];
 
-
 /// Direct2D (software) + DirectWrite.
 struct Dw {
     factory: IDWriteFactory,
@@ -222,7 +221,9 @@ impl Dw {
                 // Contraste um pouco maior: texto claro sobre fundo escuro com
                 // alfa linear tende a parecer fino.
                 let contrast = (def.GetEnhancedContrast() + 0.25).min(1.5);
-                if let Ok(p) = factory.CreateCustomRenderingParams(def.GetGamma(), contrast, 0.0, DWRITE_PIXEL_GEOMETRY_FLAT, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC) {
+                if let Ok(p) =
+                    factory.CreateCustomRenderingParams(def.GetGamma(), contrast, 0.0, DWRITE_PIXEL_GEOMETRY_FLAT, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC)
+                {
                     rt.SetTextRenderingParams(&p);
                 }
             }
@@ -323,7 +324,8 @@ impl TextRenderer {
         // `DeleteObject`; o DC é deste `TextRenderer`, na thread dele, e o
         // `GetTextFaceW` escreve no máximo as 64 letras de `buf`.
         unsafe {
-            let f = CreateFontW(-12, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, &HSTRING::from(face));
+            let f =
+                CreateFontW(-12, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, &HSTRING::from(face));
             let old = SelectObject(self.dc, f.into());
             let mut buf = [0u16; 64];
             let n = GetTextFaceW(self.dc, Some(&mut buf));

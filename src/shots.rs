@@ -25,15 +25,19 @@ const VIZ: &[f32] = &[0.55, 0.9, 0.62, 0.38, 0.74, 0.5];
 
 /// `docs/screenshots` (ou a pasta em `TASKBEAT_SHOTS_DIR`, para conferir sem mexer no README).
 fn out_dir() -> PathBuf {
-    let d = std::env::var_os("TASKBEAT_SHOTS_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join("screenshots"));
+    let d = std::env::var_os("TASKBEAT_SHOTS_DIR").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join("screenshots"));
     std::fs::create_dir_all(&d).unwrap();
     d
 }
 
 fn colors(cfg: &Config, media: &MediaInfo) -> Colors {
-    Colors { palette: cfg.palette, accent: [0.93, 0.32, 0.62], accent_light: [0.98, 0.62, 0.80], light_taskbar: false, album: media.art.as_ref().map(|a| a.vibrant) }
+    Colors {
+        palette: cfg.palette,
+        accent: [0.93, 0.32, 0.62],
+        accent_light: [0.98, 0.62, 0.80],
+        light_taskbar: false,
+        album: media.art.as_ref().map(|a| a.vibrant),
+    }
 }
 
 fn playback(media: &MediaInfo) -> Playback {
@@ -126,7 +130,20 @@ fn quadro_parado_do_widget_aloca_pouco() {
     let (w, h) = (wl.width.ceil() as usize, (40.0 * S) as usize);
     let mut px = vec![0u32; w * h];
     let theme = ui::widget_theme(&cfg, &c, &media);
-    let f = WidgetFrame { cfg: &cfg, media: &media, theme, colors: &c, it: Interact::default(), pb, time: 1.0, viz: None, flyout_open: false, s: S, change: None, launchers: &[] };
+    let f = WidgetFrame {
+        cfg: &cfg,
+        media: &media,
+        theme,
+        colors: &c,
+        it: Interact::default(),
+        pb,
+        time: 1.0,
+        viz: None,
+        flyout_open: false,
+        s: S,
+        change: None,
+        launchers: &[],
+    };
     for _ in 0..3 {
         ui::draw_widget(&mut Canvas::new(w, h, &mut px), &mut tr, &wl, &f);
     }
@@ -154,11 +171,37 @@ fn shots() {
         let cl = CLayout::build(S, &cfg, true);
         let wl = WLayout::build(S, 40.0 * S, &cfg, true, false);
         let card = render(cl.w, cl.h, |cv| {
-            let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it: Interact::default(), pb, s: S, backdrop: None, hint: None, launchers: &[], viz: Some(VIZ), mixer: None };
+            let f = CardFrame {
+                cfg: &cfg,
+                colors: &c,
+                media: &media,
+                theme: ui::card_theme(&cfg, &c, &media),
+                it: Interact::default(),
+                pb,
+                s: S,
+                backdrop: None,
+                hint: None,
+                launchers: &[],
+                viz: Some(VIZ),
+                mixer: None,
+            };
             ui::draw_card(cv, &mut tr, &cl, &f);
         });
         let widget = render(wl.width, 40.0 * S, |cv| {
-            let f = WidgetFrame { cfg: &cfg, media: &media, theme: ui::widget_theme(&cfg, &c, &media), colors: &c, it: Interact::default(), pb, time: 1.0, viz: None, flyout_open: true, s: S, change: None, launchers: &[] };
+            let f = WidgetFrame {
+                cfg: &cfg,
+                media: &media,
+                theme: ui::widget_theme(&cfg, &c, &media),
+                colors: &c,
+                it: Interact::default(),
+                pb,
+                time: 1.0,
+                viz: None,
+                flyout_open: true,
+                s: S,
+                change: None,
+                launchers: &[],
+            };
             ui::draw_widget(cv, &mut tr, &wl, &f);
         });
         let img = render(iw, ih, |cv| {
@@ -201,7 +244,20 @@ fn shots() {
         let c = colors(&cfg, &media);
         let l = CLayout::build(S, &cfg, true);
         let img = render(l.w, l.h, |cv| {
-            let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it: Interact::default(), pb, s: S, backdrop: None, hint: None, launchers: &[], viz: Some(VIZ), mixer: None };
+            let f = CardFrame {
+                cfg: &cfg,
+                colors: &c,
+                media: &media,
+                theme: ui::card_theme(&cfg, &c, &media),
+                it: Interact::default(),
+                pb,
+                s: S,
+                backdrop: None,
+                hint: None,
+                launchers: &[],
+                viz: Some(VIZ),
+                mixer: None,
+            };
             ui::draw_card(cv, &mut tr, &l, &f);
         });
         save_png(name, img.0, img.1, &img.2);
@@ -215,7 +271,20 @@ fn shots() {
         let bg = render(w, h, |cv| busy_wallpaper(cv, RectF::new(0.0, 0.0, w, h), 14.0 * S));
         let backdrop = acrylic_backdrop(&bg.2, bg.0, bg.1, l.card, ui::glass_blur_px(&cfg, S));
         let card = render(w, h, |cv| {
-            let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it: Interact::default(), pb, s: S, backdrop: Some(&backdrop), hint: None, launchers: &[], viz: Some(VIZ), mixer: None };
+            let f = CardFrame {
+                cfg: &cfg,
+                colors: &c,
+                media: &media,
+                theme: ui::card_theme(&cfg, &c, &media),
+                it: Interact::default(),
+                pb,
+                s: S,
+                backdrop: Some(&backdrop),
+                hint: None,
+                launchers: &[],
+                viz: Some(VIZ),
+                mixer: None,
+            };
             ui::draw_card(cv, &mut tr, &l, &f);
         });
         let img = render(w, h, |cv| {
@@ -233,7 +302,13 @@ fn shots() {
             Config { taskbar_controls: false, playing_indicator: false, ..Config::default() },
             Config::default(),
             Config { taskbar_shuffle_repeat: true, widget_divider: true, widget_shape: WidgetShape::Pill, ..Config::default() },
-            Config { taskbar_play: TaskbarPlay::Icon, widget_shape: WidgetShape::Square, widget_tint: WidgetTint::Neutral, icon_style: IconStyle::Fluent, ..Config::default() },
+            Config {
+                taskbar_play: TaskbarPlay::Icon,
+                widget_shape: WidgetShape::Square,
+                widget_tint: WidgetTint::Neutral,
+                icon_style: IconStyle::Fluent,
+                ..Config::default()
+            },
             // Fundos fortes: gradiente da capa e capa desfocada.
             Config { widget_tint: WidgetTint::Gradient, ..Config::default() },
             Config { widget_tint: WidgetTint::Artwork, widget_shape: WidgetShape::Pill, taskbar_shuffle_repeat: true, ..Config::default() },
@@ -249,7 +324,20 @@ fn shots() {
                 let c = colors(cfg, &shuffled);
                 let l = WLayout::build(S, wh, cfg, true, false);
                 render(l.width, wh, |cv| {
-                    let f = WidgetFrame { cfg, media: &shuffled, theme: ui::widget_theme(cfg, &c, &shuffled), colors: &c, it: Interact::default(), pb, time: 1.0, viz: None, flyout_open: false, s: S, change: None, launchers: &[] };
+                    let f = WidgetFrame {
+                        cfg,
+                        media: &shuffled,
+                        theme: ui::widget_theme(cfg, &c, &shuffled),
+                        colors: &c,
+                        it: Interact::default(),
+                        pb,
+                        time: 1.0,
+                        viz: None,
+                        flyout_open: false,
+                        s: S,
+                        change: None,
+                        launchers: &[],
+                    };
                     ui::draw_widget(cv, &mut tr, &l, &f);
                 })
             })
@@ -343,7 +431,8 @@ fn icon_frames() {
     // Só a faixa dos botões do card.
     let (bx, by, bw, bh) = (cl.shuffle.x - 8.0 * S, cl.shuffle.y - 6.0 * S, cl.repeat.right() - cl.shuffle.x + 16.0 * S, cl.shuffle.h + 12.0 * S);
     let cols = 7;
-    let rows: [(Hit, &str, bool); 5] = [(Hit::Play, "play", false), (Hit::Prev, "prev", false), (Hit::Next, "next", false), (Hit::Shuffle, "shuffle", true), (Hit::Repeat, "repeat", true)];
+    let rows: [(Hit, &str, bool); 5] =
+        [(Hit::Play, "play", false), (Hit::Prev, "prev", false), (Hit::Next, "next", false), (Hit::Shuffle, "shuffle", true), (Hit::Repeat, "repeat", true)];
     let (iw, ih) = (bw * cols as f32, bh * rows.len() as f32);
     let sw = iw.ceil() as usize;
     let mut sheet = vec![0u32; sw * ih.ceil() as usize];
@@ -358,7 +447,20 @@ fn icon_frames() {
                 }
                 let card = render(cl.w, cl.h, |cv| {
                     let it = Interact { fx: IconFx::single(*h, age), ..Interact::default() };
-                    let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it, pb, s: S, backdrop: None, hint: None, launchers: &[], viz: Some(VIZ), mixer: None };
+                    let f = CardFrame {
+                        cfg: &cfg,
+                        colors: &c,
+                        media: &media,
+                        theme: ui::card_theme(&cfg, &c, &media),
+                        it,
+                        pb,
+                        s: S,
+                        backdrop: None,
+                        hint: None,
+                        launchers: &[],
+                        viz: Some(VIZ),
+                        mixer: None,
+                    };
                     ui::draw_card(cv, &mut tr, &cl, &f);
                 });
                 let (cw, _, px) = card;
@@ -423,7 +525,20 @@ fn widget_tints() {
                 c.light_taskbar = light;
                 let l = WLayout::build(S, wh, &cfg, true, false);
                 col.push(render(l.width, wh, |cv| {
-                    let f = WidgetFrame { cfg: &cfg, media: &media, theme: ui::widget_theme(&cfg, &c, &media), colors: &c, it: Interact::default(), pb: playback(&media), time: 1.0, viz: None, flyout_open: false, s: S, change: None, launchers: &[] };
+                    let f = WidgetFrame {
+                        cfg: &cfg,
+                        media: &media,
+                        theme: ui::widget_theme(&cfg, &c, &media),
+                        colors: &c,
+                        it: Interact::default(),
+                        pb: playback(&media),
+                        time: 1.0,
+                        viz: None,
+                        flyout_open: false,
+                        s: S,
+                        change: None,
+                        launchers: &[],
+                    };
                     ui::draw_widget(cv, &mut tr, &l, &f);
                 }));
             }
@@ -475,14 +590,31 @@ fn control_colors() {
             if browser {
                 (media.can_prev, media.can_next, media.can_shuffle, media.can_repeat) = (false, false, false, false);
             }
-            let cfg = Config { widget_tint: tint, widget_controls: choice, taskbar_shuffle_repeat: true, accent_source: AccentSource::Album, ..Config::default() };
+            let cfg =
+                Config { widget_tint: tint, widget_controls: choice, taskbar_shuffle_repeat: true, accent_source: AccentSource::Album, ..Config::default() };
             let mut c = colors(&cfg, &media);
             c.light_taskbar = light;
             let l = WLayout::build(S, wh, &cfg, true, false);
-            rows.push((light, render(l.width, wh, |cv| {
-                let f = WidgetFrame { cfg: &cfg, media: &media, theme: ui::widget_theme(&cfg, &c, &media), colors: &c, it: Interact::default(), pb: Playback { repeat: 2, ..playback(&media) }, time: 1.0, viz: None, flyout_open: false, s: S, change: None, launchers: &[] };
-                ui::draw_widget(cv, &mut tr, &l, &f);
-            })));
+            rows.push((
+                light,
+                render(l.width, wh, |cv| {
+                    let f = WidgetFrame {
+                        cfg: &cfg,
+                        media: &media,
+                        theme: ui::widget_theme(&cfg, &c, &media),
+                        colors: &c,
+                        it: Interact::default(),
+                        pb: Playback { repeat: 2, ..playback(&media) },
+                        time: 1.0,
+                        viz: None,
+                        flyout_open: false,
+                        s: S,
+                        change: None,
+                        launchers: &[],
+                    };
+                    ui::draw_widget(cv, &mut tr, &l, &f);
+                }),
+            ));
         }
     }
     let w = rows.iter().map(|r| r.1.0).max().unwrap() as f32 + 16.0 * S;
@@ -503,7 +635,20 @@ fn control_colors() {
         let c = colors(&cfg, &media);
         let cl = CLayout::build(S, &cfg, true);
         cards.push(render(cl.w, cl.h, |cv| {
-            let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it: Interact::default(), pb: playback(&media), s: S, backdrop: None, hint: None, launchers: &[], viz: Some(VIZ), mixer: None };
+            let f = CardFrame {
+                cfg: &cfg,
+                colors: &c,
+                media: &media,
+                theme: ui::card_theme(&cfg, &c, &media),
+                it: Interact::default(),
+                pb: playback(&media),
+                s: S,
+                backdrop: None,
+                hint: None,
+                launchers: &[],
+                viz: Some(VIZ),
+                mixer: None,
+            };
             ui::draw_card(cv, &mut tr, &cl, &f);
         }));
     }
@@ -545,7 +690,20 @@ fn card_mixer() {
         let cl = CLayout::build(S, &cfg, true).with_mixer(Some(mx.apps.len()), open, 0.0, crate::shared::MIXER_ROWS, S);
         cards.push(render(cl.w, cl.h, |cv| {
             let it = Interact { hover, ..Interact::default() };
-            let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it, pb: playback(&media), s: S, backdrop: None, hint: None, launchers: &[], viz: Some(VIZ), mixer: Some(&mx) };
+            let f = CardFrame {
+                cfg: &cfg,
+                colors: &c,
+                media: &media,
+                theme: ui::card_theme(&cfg, &c, &media),
+                it,
+                pb: playback(&media),
+                s: S,
+                backdrop: None,
+                hint: None,
+                launchers: &[],
+                viz: Some(VIZ),
+                mixer: Some(&mx),
+            };
             ui::draw_card(cv, &mut tr, &cl, &f);
         }));
     }
@@ -568,7 +726,15 @@ fn card_mixer() {
 fn card_bars_cost() {
     let mut mx = crate::shared::MixerState::default();
     for k in 0..7 {
-        mx.apps.push(crate::shared::MixApp { key: format!("k{k}"), name: format!("App {k}"), icon: None, volume: 0.8, muted: false, active: true, system: false });
+        mx.apps.push(crate::shared::MixApp {
+            key: format!("k{k}"),
+            name: format!("App {k}"),
+            icon: None,
+            volume: 0.8,
+            muted: false,
+            active: true,
+            system: false,
+        });
     }
     let media = ui::sample_media();
     let mut tr = TextRenderer::new();
@@ -584,7 +750,20 @@ fn card_bars_cost() {
     let t = std::time::Instant::now();
     for i in 0..n {
         let viz: Vec<f32> = (0..32).map(|k| ((i + k) % 10) as f32 / 10.0).collect();
-        let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: th, it: Interact::default(), pb: playback(&media), s, backdrop: None, hint: None, launchers: &[], viz: Some(&viz), mixer: Some(&mx) };
+        let f = CardFrame {
+            cfg: &cfg,
+            colors: &c,
+            media: &media,
+            theme: th,
+            it: Interact::default(),
+            pb: playback(&media),
+            s,
+            backdrop: None,
+            hint: None,
+            launchers: &[],
+            viz: Some(&viz),
+            mixer: Some(&mx),
+        };
         let mut cv = Canvas::new(w, h, &mut px);
         cv.clear();
         ui::draw_card(&mut cv, &mut tr, &cl, &f);
@@ -597,7 +776,12 @@ fn card_bars_cost() {
     }
     let bars = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
     println!("quadro inteiro: {full:.2} ms; só as barras: {bars:.3} ms");
-    println!("CPU de um núcleo: antes (inteiro a 60 Hz) {:.1}% / a 144 Hz {:.1}%; agora (barras a 30 fps) {:.2}%", full * 60.0 / 10.0, full * 144.0 / 10.0, bars * 30.0 / 10.0);
+    println!(
+        "CPU de um núcleo: antes (inteiro a 60 Hz) {:.1}% / a 144 Hz {:.1}%; agora (barras a 30 fps) {:.2}%",
+        full * 60.0 / 10.0,
+        full * 144.0 / 10.0,
+        bars * 30.0 / 10.0
+    );
 }
 
 /// Card com o mixer de volume aberto para o README: apps comuns (com os
@@ -618,14 +802,36 @@ fn readme_mixer() {
         .ok()
         .and_then(|d| d.filter_map(|e| e.ok()).map(|e| e.path().join("Discord.exe")).filter(|p| p.exists()).last())
         .and_then(|p| exe(&p.to_string_lossy()));
-    let app = |key: &str, name: &str, icon: Option<std::sync::Arc<Image>>, volume: f32, muted: bool, active: bool| MixApp { key: key.into(), name: name.into(), icon, volume, muted, active, system: false };
+    let app = |key: &str, name: &str, icon: Option<std::sync::Arc<Image>>, volume: f32, muted: bool, active: bool| MixApp {
+        key: key.into(),
+        name: name.into(),
+        icon,
+        volume,
+        muted,
+        active,
+        system: false,
+    };
     let apps = vec![
         MixApp { key: "system".into(), name: String::new(), icon: None, volume: 0.62, muted: false, active: false, system: true },
         app("brave", "Brave Browser", exe(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"), 1.0, false, true),
         app("discord", "Discord", discord, 0.74, false, true),
         app("steam", "Steam", exe(r"C:\Program Files (x86)\Steam\steam.exe"), 0.45, true, false),
-        app("whatsapp", "WhatsApp", crate::appicon::from_apps_folder("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App").1.map(std::sync::Arc::new), 0.85, false, false),
-        app("xbox", "Xbox", crate::appicon::from_apps_folder("Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App").1.map(std::sync::Arc::new), 0.55, false, false),
+        app(
+            "whatsapp",
+            "WhatsApp",
+            crate::appicon::from_apps_folder("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App").1.map(std::sync::Arc::new),
+            0.85,
+            false,
+            false,
+        ),
+        app(
+            "xbox",
+            "Xbox",
+            crate::appicon::from_apps_folder("Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App").1.map(std::sync::Arc::new),
+            0.55,
+            false,
+            false,
+        ),
     ];
     let mut mx = MixerState { device: "Alto-falantes (Realtek Audio)".into(), device_id: "a".into(), apps, ..Default::default() };
     mx.fill = mx.apps.iter().map(|a| if a.muted { 0.0 } else { a.volume }).collect();
@@ -636,7 +842,20 @@ fn readme_mixer() {
     let c = colors(&cfg, &media);
     let cl = CLayout::build(S, &cfg, true).with_mixer(Some(mx.apps.len()), 1.0, 0.0, crate::shared::MIXER_ROWS, S);
     let img = render(cl.w, cl.h, |cv| {
-        let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it: Interact::default(), pb: playback(&media), s: S, backdrop: None, hint: None, launchers: &[], viz: Some(VIZ), mixer: Some(&mx) };
+        let f = CardFrame {
+            cfg: &cfg,
+            colors: &c,
+            media: &media,
+            theme: ui::card_theme(&cfg, &c, &media),
+            it: Interact::default(),
+            pb: playback(&media),
+            s: S,
+            backdrop: None,
+            hint: None,
+            launchers: &[],
+            viz: Some(VIZ),
+            mixer: Some(&mx),
+        };
         ui::draw_card(cv, &mut tr, &cl, &f);
     });
     save_png("card-mixer.png", img.0, img.1, &img.2);
@@ -649,7 +868,15 @@ fn readme_mixer() {
 fn card_frame_cost() {
     let mut mx = crate::shared::MixerState::default();
     for k in 0..6 {
-        mx.apps.push(crate::shared::MixApp { key: format!("k{k}"), name: format!("App {k}"), icon: None, volume: 0.8, muted: false, active: true, system: false });
+        mx.apps.push(crate::shared::MixApp {
+            key: format!("k{k}"),
+            name: format!("App {k}"),
+            icon: None,
+            volume: 0.8,
+            muted: false,
+            active: true,
+            system: false,
+        });
     }
     let media = ui::sample_media();
     let mut tr = TextRenderer::new();
@@ -666,7 +893,20 @@ fn card_frame_cost() {
             let cl = CLayout::build(s, &cfg, true).with_mixer(Some(6), open, 0.0, crate::shared::MIXER_ROWS, s);
             let (w, h) = (cl.w.ceil() as usize, cl.h.ceil() as usize);
             let mut px = vec![0u32; w * h];
-            let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it: Interact::default(), pb: playback(&media), s, backdrop: None, hint: None, launchers: &[], viz: Some(VIZ), mixer: Some(&mx) };
+            let f = CardFrame {
+                cfg: &cfg,
+                colors: &c,
+                media: &media,
+                theme: ui::card_theme(&cfg, &c, &media),
+                it: Interact::default(),
+                pb: playback(&media),
+                s,
+                backdrop: None,
+                hint: None,
+                launchers: &[],
+                viz: Some(VIZ),
+                mixer: Some(&mx),
+            };
             ui::draw_card(&mut Canvas::new(w, h, &mut px), &mut tr, &cl, &f);
         }
         println!("{style:?}: {:.2} ms por quadro (altura mudando)", t.elapsed().as_secs_f64() * 1000.0 / n as f64);
@@ -675,7 +915,20 @@ fn card_frame_cost() {
         let t = std::time::Instant::now();
         for _ in 0..n {
             let mut px = vec![0u32; w * h];
-            let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it: Interact::default(), pb: playback(&media), s, backdrop: None, hint: None, launchers: &[], viz: Some(VIZ), mixer: Some(&mx) };
+            let f = CardFrame {
+                cfg: &cfg,
+                colors: &c,
+                media: &media,
+                theme: ui::card_theme(&cfg, &c, &media),
+                it: Interact::default(),
+                pb: playback(&media),
+                s,
+                backdrop: None,
+                hint: None,
+                launchers: &[],
+                viz: Some(VIZ),
+                mixer: Some(&mx),
+            };
             ui::draw_card(&mut Canvas::new(w, h, &mut px), &mut tr, &cl, &f);
         }
         println!("{style:?}: {:.2} ms por quadro (altura parada, fundo guardado)", t.elapsed().as_secs_f64() * 1000.0 / n as f64);
@@ -695,11 +948,25 @@ fn pill_covers() {
     let mut rows = Vec::new();
     for shape in [Shape::Rounded, Shape::Square, Shape::Circle] {
         for size in [Size3::Normal, Size3::Large] {
-            let cfg = Config { widget_shape: WidgetShape::Pill, widget_pill: true, cover_shape: shape, cover_size: size, widget_opacity: 30, ..Config::default() };
+            let cfg =
+                Config { widget_shape: WidgetShape::Pill, widget_pill: true, cover_shape: shape, cover_size: size, widget_opacity: 30, ..Config::default() };
             let c = colors(&cfg, &media);
             let wl = WLayout::build(S, h, &cfg, true, false);
             rows.push(render(wl.width, h, |cv| {
-                let f = WidgetFrame { cfg: &cfg, media: &media, theme: ui::widget_theme(&cfg, &c, &media), colors: &c, it: Interact::default(), pb, time: 1.0, viz: None, flyout_open: false, s: S, change: None, launchers: &[] };
+                let f = WidgetFrame {
+                    cfg: &cfg,
+                    media: &media,
+                    theme: ui::widget_theme(&cfg, &c, &media),
+                    colors: &c,
+                    it: Interact::default(),
+                    pb,
+                    time: 1.0,
+                    viz: None,
+                    flyout_open: false,
+                    s: S,
+                    change: None,
+                    launchers: &[],
+                };
                 ui::draw_widget(cv, &mut tr, &wl, &f);
             }));
         }
@@ -740,7 +1007,20 @@ fn card_launchers() {
         for (hover, drag) in [(None, None), (Some(Hit::Launch(0)), None), (None, Some(Hit::Launch(0)))] {
             cards.push(render(cl.w, cl.h, |cv| {
                 let it = Interact { hover, drag, drag_x, ..Interact::default() };
-                let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it, pb, s: S, backdrop: None, hint: None, launchers: &launchers, viz: Some(VIZ), mixer: None };
+                let f = CardFrame {
+                    cfg: &cfg,
+                    colors: &c,
+                    media: &media,
+                    theme: ui::card_theme(&cfg, &c, &media),
+                    it,
+                    pb,
+                    s: S,
+                    backdrop: None,
+                    hint: None,
+                    launchers: &launchers,
+                    viz: Some(VIZ),
+                    mixer: None,
+                };
                 ui::draw_card(cv, &mut tr, &cl, &f);
             }));
         }
@@ -763,7 +1043,20 @@ fn card_launchers() {
         let l = WLayout::build_with(S, wh, &cfg, true, false, apps.len());
         rows.push(render(l.width, wh, |cv| {
             let it = Interact { hover, ..Interact::default() };
-            let f = WidgetFrame { cfg: &cfg, media: &media, theme: ui::widget_theme(&cfg, &c, &media), colors: &c, it, pb, time: 1.0, viz: None, flyout_open: false, s: S, change: None, launchers: apps };
+            let f = WidgetFrame {
+                cfg: &cfg,
+                media: &media,
+                theme: ui::widget_theme(&cfg, &c, &media),
+                colors: &c,
+                it,
+                pb,
+                time: 1.0,
+                viz: None,
+                flyout_open: false,
+                s: S,
+                change: None,
+                launchers: apps,
+            };
             ui::draw_widget(cv, &mut tr, &l, &f);
         }));
     }
@@ -801,7 +1094,20 @@ fn thin_bars() {
             let c = colors(cfg, &media);
             let l = WLayout::build(S, wh, cfg, true, false);
             let layer = render(l.width, wh, |cv| {
-                let f = WidgetFrame { cfg, media: &media, theme: ui::widget_theme(cfg, &c, &media), colors: &c, it: Interact::default(), pb, time: 1.0, viz: None, flyout_open: false, s: S, change: None, launchers: &[] };
+                let f = WidgetFrame {
+                    cfg,
+                    media: &media,
+                    theme: ui::widget_theme(cfg, &c, &media),
+                    colors: &c,
+                    it: Interact::default(),
+                    pb,
+                    time: 1.0,
+                    viz: None,
+                    flyout_open: false,
+                    s: S,
+                    change: None,
+                    launchers: &[],
+                };
                 ui::draw_widget(cv, &mut tr, &l, &f);
             });
             rows.push((bar as f32 * S, layer));
@@ -836,14 +1142,40 @@ fn store_parts() {
     let c = colors(&cfg, &media);
     let cl = CLayout::build(S, &cfg, true);
     let card = render(cl.w, cl.h, |cv| {
-        let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it: Interact::default(), pb, s: S, backdrop: None, hint: None, launchers: &[], viz: Some(VIZ), mixer: None };
+        let f = CardFrame {
+            cfg: &cfg,
+            colors: &c,
+            media: &media,
+            theme: ui::card_theme(&cfg, &c, &media),
+            it: Interact::default(),
+            pb,
+            s: S,
+            backdrop: None,
+            hint: None,
+            launchers: &[],
+            viz: Some(VIZ),
+            mixer: None,
+        };
         ui::draw_card(cv, &mut tr, &cl, &f);
     });
     save_png("store-card.png", card.0, card.1, &card.2);
     let wh = 40.0 * S;
     let wl = WLayout::build(S, wh, &cfg, true, false);
     let widget = render(wl.width, wh, |cv| {
-        let f = WidgetFrame { cfg: &cfg, media: &media, theme: ui::widget_theme(&cfg, &c, &media), colors: &c, it: Interact::default(), pb, time: 1.0, viz: None, flyout_open: false, s: S, change: None, launchers: &[] };
+        let f = WidgetFrame {
+            cfg: &cfg,
+            media: &media,
+            theme: ui::widget_theme(&cfg, &c, &media),
+            colors: &c,
+            it: Interact::default(),
+            pb,
+            time: 1.0,
+            viz: None,
+            flyout_open: false,
+            s: S,
+            change: None,
+            launchers: &[],
+        };
         ui::draw_widget(cv, &mut tr, &wl, &f);
     });
     save_png("store-widget.png", widget.0, widget.1, &widget.2);
@@ -863,7 +1195,9 @@ fn store_parts() {
 fn live_card() {
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{BitBlt, GdiFlush, GetDC, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ReleaseDC, SRCCOPY};
+    use windows::Win32::Graphics::Gdi::{
+        BitBlt, GdiFlush, GetDC, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ReleaseDC, SRCCOPY,
+    };
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::{PCWSTR, w};
@@ -896,7 +1230,11 @@ fn live_card() {
         let mut x0 = wr.left - k(60.0);
         let x1 = (x0 + k(500.0)).min(m.right);
         x0 = x0.min(x1 - k(500.0)).max(m.left);
-        let (y0, y1) = if bar_below { ((wr.top - k(330.0)).max(m.top), (wr.bottom + k(4.0)).min(m.bottom)) } else { ((wr.top - k(4.0)).max(m.top), (wr.bottom + k(330.0)).min(m.bottom)) };
+        let (y0, y1) = if bar_below {
+            ((wr.top - k(330.0)).max(m.top), (wr.bottom + k(4.0)).min(m.bottom))
+        } else {
+            ((wr.top - k(4.0)).max(m.top), (wr.bottom + k(330.0)).min(m.bottom))
+        };
         let (cw, ch) = (x1 - x0, y1 - y0);
         println!("widget {:?} escala {sc} área {cw}x{ch} em ({x0}, {y0})", (wr.left, wr.top, wr.right, wr.bottom));
 
@@ -993,7 +1331,8 @@ fn live_settings() {
         let mut c = POINT { x: (w * 0.6) as i32, y: (h * 0.7) as i32 };
         let _ = ClientToScreen(win, &mut c);
         for _ in 0..40 {
-            let _ = PostMessageW(Some(win), WM_MOUSEWHEEL, WPARAM(((-120i32 as u32 as usize) & 0xffff) << 16), LPARAM((((c.y) << 16) | (c.x & 0xffff)) as isize));
+            let _ =
+                PostMessageW(Some(win), WM_MOUSEWHEEL, WPARAM(((-120i32 as u32 as usize) & 0xffff) << 16), LPARAM((((c.y) << 16) | (c.x & 0xffff)) as isize));
             std::thread::sleep(Duration::from_millis(15));
         }
         std::thread::sleep(Duration::from_millis(900));
@@ -1061,7 +1400,20 @@ fn looks_sheet() {
         // Widget na barra.
         let wl = WLayout::build(SC, 40.0 * SC, &cfg, true, false);
         let widget = render(wl.width, 40.0 * SC, |cv| {
-            let f = WidgetFrame { cfg: &cfg, media: &media, theme: ui::widget_theme(&cfg, &c, &media), colors: &c, it: Interact { hover: Some(ui::Hit::Next), ..Default::default() }, pb, time: 1.0, viz: None, flyout_open: false, s: SC, change: None, launchers: &[] };
+            let f = WidgetFrame {
+                cfg: &cfg,
+                media: &media,
+                theme: ui::widget_theme(&cfg, &c, &media),
+                colors: &c,
+                it: Interact { hover: Some(ui::Hit::Next), ..Default::default() },
+                pb,
+                time: 1.0,
+                viz: None,
+                flyout_open: false,
+                s: SC,
+                change: None,
+                launchers: &[],
+            };
             ui::draw_widget(cv, &mut tr, &wl, &f);
         });
         layers.push((x0, y + 15.0 * SC, widget));
@@ -1069,7 +1421,20 @@ fn looks_sheet() {
         // Card.
         let cl = CLayout::build(SC, &cfg, true);
         let card = render(cl.w, cl.h, |cv| {
-            let f = CardFrame { cfg: &cfg, colors: &c, media: &media, theme: ui::card_theme(&cfg, &c, &media), it: Interact::default(), pb, s: SC, backdrop: None, hint: None, launchers: &[], viz: Some(VIZ), mixer: None };
+            let f = CardFrame {
+                cfg: &cfg,
+                colors: &c,
+                media: &media,
+                theme: ui::card_theme(&cfg, &c, &media),
+                it: Interact::default(),
+                pb,
+                s: SC,
+                backdrop: None,
+                hint: None,
+                launchers: &[],
+                viz: Some(VIZ),
+                mixer: None,
+            };
             ui::draw_card(cv, &mut tr, &cl, &f);
         });
         layers.push((x0 - ui::SHADOW_MARGIN * SC, y - 10.0 * SC, card));
@@ -1098,7 +1463,25 @@ fn looks_sheet() {
         let frame = crate::lyrics_view::LyricFrame { lyrics: &lyr, lines: &lines, focus: 2.0, scroll: 0.0 };
         let g = crate::lyrics_view::geometry(&lc, &cc, SC, (0.0, 0.0), None);
         let lyr_img = render(g.w, g.h, |cv| {
-            let v = crate::lyrics_view::View { card_cfg: &cc, lc: &lc, colors: &c, media: &media, pb, it: Interact::default(), hover: None, tools: 1.0, bg_time: None, hires: None, change: None, mixer: None, lyr_alpha: 1.0, tip: None, toast: None, frame, s: SC };
+            let v = crate::lyrics_view::View {
+                card_cfg: &cc,
+                lc: &lc,
+                colors: &c,
+                media: &media,
+                pb,
+                it: Interact::default(),
+                hover: None,
+                tools: 1.0,
+                bg_time: None,
+                hires: None,
+                change: None,
+                mixer: None,
+                lyr_alpha: 1.0,
+                tip: None,
+                toast: None,
+                frame,
+                s: SC,
+            };
             crate::lyrics_view::draw(cv, &mut tr, &g, &v);
         });
         layers.push((x0 - ui::SHADOW_MARGIN * SC, y - 10.0 * SC, lyr_img));

@@ -13,9 +13,9 @@
 use crate::i18n::tr;
 use crate::update::{Offer, State, UpdateError, Version, log};
 use objc2::MainThreadMarker;
+use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::MainThreadOnly;
 use objc2_app_kit::{NSBackingStoreType, NSButton, NSFloatingWindowLevel, NSFont, NSPanel, NSTextField, NSView, NSWindowStyleMask, NSWorkspace};
 use objc2_core_foundation::{CGPoint, CGSize};
 use objc2_foundation::{NSNotification, NSRect, NSString, NSURL};
@@ -121,7 +121,13 @@ fn build(mtm: MainThreadMarker, o: &Offer) -> Retained<NSPanel> {
     }
 
     let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::UtilityWindow;
-    let panel = NSPanel::initWithContentRect_styleMask_backing_defer(NSPanel::alloc(mtm), NSRect::new(CGPoint::new(0.0, 0.0), CGSize::new(W, h)), style, NSBackingStoreType::Buffered, false);
+    let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+        NSPanel::alloc(mtm),
+        NSRect::new(CGPoint::new(0.0, 0.0), CGSize::new(W, h)),
+        style,
+        NSBackingStoreType::Buffered,
+        false,
+    );
     // SAFETY: o aviso é solto pelo `Retained` (que passa do `OPEN` para o
     // `CLOSED`); com `false`, o `close` não o solta também.
     unsafe { panel.setReleasedWhenClosed(false) };

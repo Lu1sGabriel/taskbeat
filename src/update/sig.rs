@@ -157,7 +157,11 @@ mod tests {
     /// descartável: a CNG aceita exatamente o formato que o script de release gera.
     #[test]
     fn assinatura_do_script_de_release_confere() {
-        let key: [u8; 64] = unhex("6b9c16b6b99b6b951414c721aabc6fbb465e7a1dae8cb872647d63d126232be12bed20c29da972074f9461a90b5bee595df3e242a862bf563bfeff700d0bf964").unwrap().try_into().unwrap();
+        let key: [u8; 64] =
+            unhex("6b9c16b6b99b6b951414c721aabc6fbb465e7a1dae8cb872647d63d126232be12bed20c29da972074f9461a90b5bee595df3e242a862bf563bfeff700d0bf964")
+                .unwrap()
+                .try_into()
+                .unwrap();
         let sig = "b2c56b57cf0cab7fd45c0ab837398fb7ad80bee6a246b2193f627b9b3a7bc522269de760421b3eeed9c9529dabd38d819a96ed247602a1205dcfd63decf92c2e\n";
         let v = Version::parse("1.4.0").unwrap();
         let exe = b"MZ fake installer bytes";

@@ -16,7 +16,9 @@ use crate::render::RectF;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::time::{Duration, Instant};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
-use wayland_client::protocol::{wl_buffer, wl_callback, wl_compositor, wl_output, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface};
+use wayland_client::protocol::{
+    wl_buffer, wl_callback, wl_compositor, wl_output, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::wp::cursor_shape::v1::client::{wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1};
 use wayland_protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1, wp_fractional_scale_v1};
@@ -626,7 +628,14 @@ impl Dispatch<wl_callback::WlCallback, ()> for St {
 }
 
 impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, u32> for St {
-    fn event(st: &mut Self, l: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ev: zwlr_layer_surface_v1::Event, generation: &u32, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(
+        st: &mut Self,
+        l: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+        ev: zwlr_layer_surface_v1::Event,
+        generation: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
         // Evento atrasado de uma superfície que já foi trocada.
         if *generation != st.surface_gen {
             return;

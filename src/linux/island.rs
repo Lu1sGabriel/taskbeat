@@ -547,7 +547,13 @@ impl Island {
             return;
         }
         if self.media.present() {
-            let st = Playback { playing: self.media.playing, shuffle: self.media.shuffle, repeat: self.media.repeat, muted: self.volume.muted, ..Default::default() };
+            let st = Playback {
+                playing: self.media.playing,
+                shuffle: self.media.shuffle,
+                repeat: self.media.repeat,
+                muted: self.volume.muted,
+                ..Default::default()
+            };
             self.icons.observe(&st);
         } else {
             self.icons.reset_seen();
@@ -598,7 +604,15 @@ impl Island {
         let it_same = self.last_it == Some(self.it);
         let pos_sec = if self.open_target { self.media.position_now() as u64 } else { 0 };
         // Card aberto e parado: só as barras mudam (e o tempo, a cada segundo).
-        let quiet_open = !force && !self.full && !self.dirty && !animating && self.carry.is_none() && open >= 0.999 && peek <= 0.0005 && it_same && self.last_still == Some(still);
+        let quiet_open = !force
+            && !self.full
+            && !self.dirty
+            && !animating
+            && self.carry.is_none()
+            && open >= 0.999
+            && peek <= 0.0005
+            && it_same
+            && self.last_still == Some(still);
         let area = if p <= 0.0005 {
             RectF::new(l.closed.x - 12.0 * s, 0.0, l.closed.w + 24.0 * s, l.band + 2.0 * s)
         } else {
@@ -947,7 +961,12 @@ pub fn run(shared: Arc<Shared>, rx: Receiver<App>) {
             if p.0.elapsed() >= Duration::from_secs(5) {
                 let t = p.0.elapsed().as_secs_f32();
                 let us = p.3.as_micros() as f32 / p.1.max(1) as f32;
-                system::log::info(&format!("perf: {:.1} quadros/s, {:.1} laços/s, ritmo {}, desenho {us:.0} µs/quadro", p.1 as f32 / t, p.2 as f32 / t, n.rate));
+                system::log::info(&format!(
+                    "perf: {:.1} quadros/s, {:.1} laços/s, ritmo {}, desenho {us:.0} µs/quadro",
+                    p.1 as f32 / t,
+                    p.2 as f32 / t,
+                    n.rate
+                ));
                 *p = (Instant::now(), 0, 0, Duration::ZERO);
             }
         }

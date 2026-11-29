@@ -15,19 +15,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use windows::Graphics::Imaging::{
-    BitmapAlphaMode, BitmapBounds, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat, BitmapTransform,
-    ColorManagementMode, ExifOrientationMode,
-};
 use windows::Foundation::TypedEventHandler;
-use windows::Media::MediaPlaybackAutoRepeatMode;
+use windows::Graphics::Imaging::{
+    BitmapAlphaMode, BitmapBounds, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat, BitmapTransform, ColorManagementMode, ExifOrientationMode,
+};
 use windows::Media::Control::{
-    GlobalSystemMediaTransportControlsSessionPlaybackControls as Controls,
-    GlobalSystemMediaTransportControlsSession as Session,
-    GlobalSystemMediaTransportControlsSessionManager as Manager,
-    GlobalSystemMediaTransportControlsSessionMediaProperties as Props,
+    GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as Manager,
+    GlobalSystemMediaTransportControlsSessionMediaProperties as Props, GlobalSystemMediaTransportControlsSessionPlaybackControls as Controls,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
+use windows::Media::MediaPlaybackAutoRepeatMode;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
@@ -455,12 +452,7 @@ impl State {
         let can_seek = flag(|c| c.IsPlaybackPositionEnabled(), false);
         let (pos, dur) = timeline(&s, playing);
         let shuffle = pb.as_ref().and_then(|i| i.IsShuffleActive().ok()).and_then(|r| r.Value().ok()).unwrap_or(false);
-        let repeat = pb
-            .as_ref()
-            .and_then(|i| i.AutoRepeatMode().ok())
-            .and_then(|r| r.Value().ok())
-            .map(|m| m.0.clamp(0, 2) as u8)
-            .unwrap_or(0);
+        let repeat = pb.as_ref().and_then(|i| i.AutoRepeatMode().ok()).and_then(|r| r.Value().ok()).map(|m| m.0.clamp(0, 2) as u8).unwrap_or(0);
 
         // Troca de faixa: automática se a anterior estava tocando perto do fim
         // há pouco tempo, era o mesmo app e não houve comando manual nosso.
@@ -764,7 +756,6 @@ mod tests {
         }
         assert!(disparou, "deriva lenta é corrigida");
     }
-
 
     /// A música tem a vez: uma live do YouTube tocando na tela e o YouTube
     /// Music começa a tocar -> o widget vai para o YouTube Music; o contrário

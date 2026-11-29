@@ -245,7 +245,11 @@ fn autostart_path() -> Option<PathBuf> {
 fn launch_command() -> Option<String> {
     let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok())?;
     let s = exe.display().to_string();
-    Some(if s.contains([' ', '"', '\\', '$', '`']) { format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('$', "\\$").replace('`', "\\`")) } else { s })
+    Some(if s.contains([' ', '"', '\\', '$', '`']) {
+        format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('$', "\\$").replace('`', "\\`"))
+    } else {
+        s
+    })
 }
 
 /// Instalado (pacote, AppImage ou ~/.local)? Builds de desenvolvimento não

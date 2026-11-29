@@ -14,9 +14,9 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSEventType, NSFont, NSImage, NSImageScaling, NSImageView, NSLineBreakMode,
-    NSPopUpButton, NSResponder, NSScrollView, NSSegmentSwitchTracking, NSSegmentedControl, NSSlider, NSSwitch, NSTabViewController, NSTabViewControllerTabStyle, NSTabViewItem, NSTextField,
-    NSTitlePosition, NSView, NSViewController, NSWindow,
+    NSApplication, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSEventType, NSFont, NSImage, NSImageScaling,
+    NSImageView, NSLineBreakMode, NSPopUpButton, NSResponder, NSScrollView, NSSegmentSwitchTracking, NSSegmentedControl, NSSlider, NSSwitch,
+    NSTabViewController, NSTabViewControllerTabStyle, NSTabViewItem, NSTextField, NSTitlePosition, NSView, NSViewController, NSWindow,
 };
 use objc2_core_foundation::{CGPoint, CGSize};
 use objc2_foundation::{NSArray, NSObject, NSRect, NSString, NSURL};
@@ -160,11 +160,21 @@ const PAGES: &[Page] = &[
         preview: Preview::Closed,
         items: &[
             Section("Ilha"),
-            Row { title: "Mostrar música no notch", desc: "Capa e barras ao lado do notch; passe o mouse ou clique para abrir", key: Key::ShowMedia, kind: Kind::Toggle },
+            Row {
+                title: "Mostrar música no notch",
+                desc: "Capa e barras ao lado do notch; passe o mouse ou clique para abrir",
+                key: Key::ShowMedia,
+                kind: Kind::Toggle,
+            },
             Row { title: "Sempre visível", desc: "Fica no notch mesmo sem nada tocando", key: Key::AlwaysShow, kind: Kind::Toggle },
             Row { title: "Abrir ao passar o mouse", desc: "Desligado: o card abre só com um clique", key: Key::NotchHover, kind: Kind::Toggle },
             Row { title: "Indicador \"tocando agora\"", desc: "Mini equalizador quando não há barras de áudio", key: Key::Indicator, kind: Kind::Toggle },
-            Row { title: "Ao lado do notch", desc: "Barras de áudio, o ícone do app de música (clique abre o app) ou os dois", key: Key::NotchWing, kind: Kind::Segmented(NOTCH_WINGS) },
+            Row {
+                title: "Ao lado do notch",
+                desc: "Barras de áudio, o ícone do app de música (clique abre o app) ou os dois",
+                key: Key::NotchWing,
+                kind: Kind::Segmented(NOTCH_WINGS),
+            },
             Row { title: "Animar troca de música", desc: "O título novo desliza e a capa nova aparece suavemente", key: Key::TrackAnim, kind: Kind::Toggle },
         ],
     },
@@ -179,9 +189,19 @@ const PAGES: &[Page] = &[
             Section("No card"),
             Row { title: "Barra de progresso", desc: "Tempo decorrido e restante; arraste para pular", key: Key::CardSeek, kind: Kind::Toggle },
             Row { title: "Volume", desc: "Slider de volume e botão de mudo; role sobre o card para ajustar", key: Key::ShowVolume, kind: Kind::Toggle },
-            Row { title: "Aleatório e repetir", desc: "Apagados quando o player não deixa mudar pelo macOS", key: Key::CardShuffle, kind: Kind::Segmented(SHUFFLE_MODES) },
+            Row {
+                title: "Aleatório e repetir",
+                desc: "Apagados quando o player não deixa mudar pelo macOS",
+                key: Key::CardShuffle,
+                kind: Kind::Segmented(SHUFFLE_MODES),
+            },
             Section("Atalhos"),
-            Row { title: "Apps de música", desc: "Ícones embaixo do card para abrir o app; \"Só um\" mostra o que está tocando", key: Key::NotchLaunchers, kind: Kind::Segmented(NOTCH_LAUNCHERS) },
+            Row {
+                title: "Apps de música",
+                desc: "Ícones embaixo do card para abrir o app; \"Só um\" mostra o que está tocando",
+                key: Key::NotchLaunchers,
+                kind: Kind::Segmented(NOTCH_LAUNCHERS),
+            },
         ],
     },
     Page {
@@ -190,8 +210,18 @@ const PAGES: &[Page] = &[
         preview: Preview::Peek,
         items: &[
             Section("Comportamento"),
-            Row { title: "Mostrar \"A seguir\"", desc: "Só quando o player troca de faixa sozinho; trocas manuais não mostram", key: Key::Popup, kind: Kind::Toggle },
-            Row { title: "Duração", desc: "Quanto tempo o notch fica aberto com a próxima música", key: Key::PopupSecs, kind: Kind::Slider { min: 2, max: 12, step: 1, unit: "s" } },
+            Row {
+                title: "Mostrar \"A seguir\"",
+                desc: "Só quando o player troca de faixa sozinho; trocas manuais não mostram",
+                key: Key::Popup,
+                kind: Kind::Toggle,
+            },
+            Row {
+                title: "Duração",
+                desc: "Quanto tempo o notch fica aberto com a próxima música",
+                key: Key::PopupSecs,
+                kind: Kind::Slider { min: 2, max: 12, step: 1, unit: "s" },
+            },
         ],
     },
     Page {
@@ -200,14 +230,24 @@ const PAGES: &[Page] = &[
         preview: Preview::Closed,
         items: &[
             Section("Barras de áudio"),
-            Row { title: "Mostrar barras dinâmicas", desc: "Ao lado do notch e no card; usam o som que o Mac está tocando", key: Key::ShowViz, kind: Kind::Toggle },
+            Row {
+                title: "Mostrar barras dinâmicas",
+                desc: "Ao lado do notch e no card; usam o som que o Mac está tocando",
+                key: Key::ShowViz,
+                kind: Kind::Toggle,
+            },
             Row { title: "Estilo", desc: "Formato das barras", key: Key::Style, kind: Kind::Segmented(VIZ_STYLES) },
             Row { title: "Pontas das barras", desc: "Arredondadas ou retas", key: Key::BarShape, kind: Kind::Segmented(BAR_SHAPES) },
             Row { title: "Cores", desc: "Cor da capa, do sistema ou paletas", key: Key::Palette, kind: Kind::Choice(PALETTES) },
             Row { title: "Quantidade de barras", desc: "Mais barras = mais detalhe", key: Key::Bars, kind: Kind::Choice(BAR_NAMES) },
             Row { title: "Picos", desc: "Marcadores que caem devagar", key: Key::Peaks, kind: Kind::Toggle },
             Section("Avançado"),
-            Row { title: "Sensibilidade", desc: "Ganho extra aplicado ao espectro", key: Key::Sens, kind: Kind::Slider { min: -12, max: 18, step: 1, unit: "dB" } },
+            Row {
+                title: "Sensibilidade",
+                desc: "Ganho extra aplicado ao espectro",
+                key: Key::Sens,
+                kind: Kind::Slider { min: -12, max: 18, step: 1, unit: "dB" },
+            },
             Row { title: "Só quando um player estiver tocando", desc: "Ignora chamadas, avisos e sons do sistema", key: Key::OnlyMedia, kind: Kind::Toggle },
         ],
     },
@@ -221,22 +261,54 @@ const PAGES: &[Page] = &[
             Row { title: "Avisar também ao desligar", desc: "Desligado: só aparece quando a tecla é ativada", key: Key::OsdShowOff, kind: Kind::Toggle },
             Row { title: "Testar", desc: "Mostra o aviso agora, na posição escolhida", key: Key::OsdTest, kind: Kind::Button("Mostrar agora") },
             Section("Aparência"),
-            Row { title: "Material", desc: "Sólido, acrílico (desfoque do macOS) ou na cor de destaque", key: Key::OsdMaterial, kind: Kind::Segmented(OSD_MATERIALS) },
-            Row { title: "Opacidade", desc: "Quanto o fundo cobre o que está atrás", key: Key::OsdOpacity, kind: Kind::Slider { min: 20, max: 100, step: 2, unit: "%" } },
+            Row {
+                title: "Material",
+                desc: "Sólido, acrílico (desfoque do macOS) ou na cor de destaque",
+                key: Key::OsdMaterial,
+                kind: Kind::Segmented(OSD_MATERIALS),
+            },
+            Row {
+                title: "Opacidade",
+                desc: "Quanto o fundo cobre o que está atrás",
+                key: Key::OsdOpacity,
+                kind: Kind::Slider { min: 20, max: 100, step: 2, unit: "%" },
+            },
             Row { title: "Ícone", desc: "Letra A, cadeado que abre e fecha, ou teclado", key: Key::OsdIcon, kind: Kind::Segmented(OSD_ICONS) },
             Row { title: "Cantos", desc: "Formato do aviso e do ícone", key: Key::OsdShape, kind: Kind::Segmented(OSD_SHAPES) },
             Row { title: "Tamanho", desc: "Tamanho do aviso e do texto", key: Key::OsdSize, kind: Kind::Segmented(OSD_SIZES) },
             Row { title: "Tema", desc: "Segue o macOS ou fixa claro/escuro", key: Key::OsdTheme, kind: Kind::Segmented(THEMES) },
             Row { title: "Interruptor", desc: "Chave animada no lado direito", key: Key::OsdSwitch, kind: Kind::Toggle },
             Section("Na tela"),
-            Row { title: "Onde aparece", desc: "Predefinições rápidas; ajuste fino em \"Avançado\"", key: Key::OsdPos, kind: Kind::Segmented(OSD_POSITIONS) },
+            Row {
+                title: "Onde aparece", desc: "Predefinições rápidas; ajuste fino em \"Avançado\"", key: Key::OsdPos, kind: Kind::Segmented(OSD_POSITIONS)
+            },
             Row { title: "Animação", desc: "Como o aviso entra e sai da tela", key: Key::OsdAnim, kind: Kind::Segmented(OSD_ANIMS) },
-            Row { title: "Duração", desc: "Quanto tempo o aviso fica na tela", key: Key::OsdDuration, kind: Kind::Slider { min: 8, max: 50, step: 1, unit: "s" } },
+            Row {
+                title: "Duração",
+                desc: "Quanto tempo o aviso fica na tela",
+                key: Key::OsdDuration,
+                kind: Kind::Slider { min: 8, max: 50, step: 1, unit: "s" },
+            },
             Section("Privacidade"),
-            Row { title: "Privacidade", desc: "Só o estado do Caps Lock é observado; nada do que você digita é lido ou guardado", key: Key::OsdPrivacy, kind: Kind::Info },
+            Row {
+                title: "Privacidade",
+                desc: "Só o estado do Caps Lock é observado; nada do que você digita é lido ou guardado",
+                key: Key::OsdPrivacy,
+                kind: Kind::Info,
+            },
             Section("Avançado"),
-            Row { title: "Ajuste horizontal", desc: "Move o aviso para a esquerda ou para a direita", key: Key::OsdOffX, kind: Kind::Slider { min: -800, max: 800, step: 10, unit: "pt" } },
-            Row { title: "Ajuste vertical", desc: "Move o aviso para cima ou para baixo", key: Key::OsdOffY, kind: Kind::Slider { min: -600, max: 600, step: 10, unit: "pt" } },
+            Row {
+                title: "Ajuste horizontal",
+                desc: "Move o aviso para a esquerda ou para a direita",
+                key: Key::OsdOffX,
+                kind: Kind::Slider { min: -800, max: 800, step: 10, unit: "pt" },
+            },
+            Row {
+                title: "Ajuste vertical",
+                desc: "Move o aviso para cima ou para baixo",
+                key: Key::OsdOffY,
+                kind: Kind::Slider { min: -600, max: 600, step: 10, unit: "pt" },
+            },
         ],
     },
     Page {
@@ -262,7 +334,12 @@ const PAGES: &[Page] = &[
             Row { title: "Ocultar em tela cheia", desc: "Some durante vídeos, jogos e apresentações", key: Key::Fullscreen, kind: Kind::Toggle },
             Row { title: "Restaurar padrões", desc: "Volta todas as opções para os valores originais", key: Key::Reset, kind: Kind::Button("Restaurar") },
             Section("Permissões"),
-            Row { title: "Gravação de áudio do sistema", desc: "Necessária para as barras de áudio (Privacidade e Segurança)", key: Key::Permissions, kind: Kind::Button("Abrir Ajustes") },
+            Row {
+                title: "Gravação de áudio do sistema",
+                desc: "Necessária para as barras de áudio (Privacidade e Segurança)",
+                key: Key::Permissions,
+                kind: Kind::Button("Abrir Ajustes"),
+            },
             Section("Sobre"),
             Row { title: "Licenças", desc: "Licença MIT e bibliotecas de código aberto usadas", key: Key::Licenses, kind: Kind::Button("Ver licenças") },
             Row { title: "Taskbeat", desc: "Feito em Rust · Core Audio · Tocando Agora do macOS", key: Key::About, kind: Kind::Info },
@@ -384,7 +461,12 @@ fn requirement(c: &Config, key: Key) -> Option<&'static str> {
         PopupSecs if !c.next_track_popup => Some("Ligue \"Mostrar A seguir\" para usar esta opção"),
         Style | Palette | Bars | Sens | Peaks | OnlyMedia | BarShape if !c.show_visualizer => Some("Ligue \"Mostrar barras dinâmicas\" para usar esta opção"),
         BarShape if c.style == crate::config::Style::Wave => Some("As pontas não valem para o estilo \"Onda\""),
-        OsdShowOff | OsdTest | OsdPos | OsdOffX | OsdOffY | OsdMaterial | OsdOpacity | OsdIcon | OsdShape | OsdSize | OsdTheme | OsdSwitch | OsdAnim | OsdDuration if !c.caps_lock_osd => Some("Ligue o aviso de Caps Lock para usar esta opção"),
+        OsdShowOff | OsdTest | OsdPos | OsdOffX | OsdOffY | OsdMaterial | OsdOpacity | OsdIcon | OsdShape | OsdSize | OsdTheme | OsdSwitch | OsdAnim
+        | OsdDuration
+            if !c.caps_lock_osd =>
+        {
+            Some("Ligue o aviso de Caps Lock para usar esta opção")
+        }
         _ => None,
     }
 }
@@ -590,7 +672,9 @@ fn page_view(mtm: MainThreadMarker, page: &Page, rows: &mut Vec<RowView>, previe
                     let arr = NSArray::from_retained_slice(&labels);
                     // SAFETY: os rótulos são `NSString` e o alvo e a ação vão
                     // vazios (o laço abaixo os põe, do `Msg`).
-                    let seg = unsafe { NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(&arr, NSSegmentSwitchTracking::SelectOne, None, None, mtm) };
+                    let seg = unsafe {
+                        NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(&arr, NSSegmentSwitchTracking::SelectOne, None, None, mtm)
+                    };
                     seg.sizeToFit();
                     Some((Retained::into_super(seg), None))
                 }
@@ -760,7 +844,9 @@ fn osd_preview(tr: &mut TextRenderer, cfg: &Config, colors: &crate::render::Colo
         });
         cv.set_dither(false);
         // "Janelas" coloridas para o acrílico ter o que desfocar.
-        for (u, v, w, h, c) in [(0.10, 0.18, 0.26, 0.60, [0.98, 0.45, 0.55]), (0.42, 0.10, 0.18, 0.50, [1.0, 0.78, 0.35]), (0.66, 0.40, 0.24, 0.48, [0.30, 0.80, 0.95])] {
+        for (u, v, w, h, c) in
+            [(0.10, 0.18, 0.26, 0.60, [0.98, 0.45, 0.55]), (0.42, 0.10, 0.18, 0.50, [1.0, 0.78, 0.35]), (0.66, 0.40, 0.24, 0.48, [0.30, 0.80, 0.95])]
+        {
             cv.fill_round(RectF::new(fw * u, fh * v, fw * w, fh * h), 14.0 * sc, c, 0.75);
         }
     }
@@ -858,7 +944,11 @@ mod tests {
     fn every_label_is_translated() {
         let mut missing = Vec::new();
         let mut check = |t: &'static str| {
-            if !t.is_empty() && !t.chars().all(|c| c.is_ascii_digit()) && !crate::i18n::has(t) && !["English", "Español", "Deutsch", "Português (Brasil)", "Neon", "Taskbeat", "Notch"].contains(&t) {
+            if !t.is_empty()
+                && !t.chars().all(|c| c.is_ascii_digit())
+                && !crate::i18n::has(t)
+                && !["English", "Español", "Deutsch", "Português (Brasil)", "Neon", "Taskbeat", "Notch"].contains(&t)
+            {
                 missing.push(t);
             }
         };

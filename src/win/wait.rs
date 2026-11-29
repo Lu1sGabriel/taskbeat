@@ -81,7 +81,9 @@ mod tests {
         use std::sync::atomic::{AtomicU32, Ordering};
         use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_MESSAGE, PostMessageW, RegisterClassExW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WNDCLASSEXW};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_MESSAGE, PostMessageW, RegisterClassExW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WNDCLASSEXW,
+        };
         use windows::core::w;
         static GOT: AtomicU32 = AtomicU32::new(0);
         /// # Safety
@@ -101,7 +103,13 @@ mod tests {
             // o `WNDCLASSEXW` só é lido na chamada, com o `cbSize` dele.
             let hwnd = unsafe {
                 let hinst = GetModuleHandleW(None).unwrap().into();
-                RegisterClassExW(&WNDCLASSEXW { cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(wndproc), hInstance: hinst, lpszClassName: class, ..Default::default() });
+                RegisterClassExW(&WNDCLASSEXW {
+                    cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                    lpfnWndProc: Some(wndproc),
+                    hInstance: hinst,
+                    lpszClassName: class,
+                    ..Default::default()
+                });
                 CreateWindowExW(WINDOW_EX_STYLE(0), class, w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(hinst), None).unwrap()
             };
             let h = hwnd.0 as isize;

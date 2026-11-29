@@ -44,11 +44,14 @@ pub fn open() {
 #[cfg(target_os = "macos")]
 pub fn open() {
     let path = std::env::temp_dir().join("Taskbeat - licencas.txt");
-    let text = format!("{LICENSE}
+    let text = format!(
+        "{LICENSE}
 
 {}
 
-{NOTICES}", "=".repeat(78));
+{NOTICES}",
+        "=".repeat(78)
+    );
     if std::fs::write(&path, text).is_ok() {
         let _ = std::process::Command::new("/usr/bin/open").arg("-t").arg(&path).spawn();
     }

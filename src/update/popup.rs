@@ -102,17 +102,42 @@ struct Texts {
 
 fn texts(v: &View) -> Texts {
     let fill = |t: &str, x: &str| t.replace("{}", x);
-    let base = |badge, icon, title: String, subtitle: String| Texts { badge, icon, title, subtitle, notes: String::new(), buttons: Vec::new(), link: false, life: None, bar: Bar::None };
+    let base = |badge, icon, title: String, subtitle: String| Texts {
+        badge,
+        icon,
+        title,
+        subtitle,
+        notes: String::new(),
+        buttons: Vec::new(),
+        link: false,
+        life: None,
+        bar: Bar::None,
+    };
     match v {
         View::Offer { version, current, notes, install } => Texts {
             notes: notes.clone(),
-            buttons: vec![(Choice::Update, if *install { "Atualizar agora" } else { "Abrir página" }), (Choice::Later, "Depois"), (Choice::Skip, "Pular esta versão")],
+            buttons: vec![
+                (Choice::Update, if *install { "Atualizar agora" } else { "Abrir página" }),
+                (Choice::Later, "Depois"),
+                (Choice::Skip, "Pular esta versão"),
+            ],
             link: true,
             ..base("ATUALIZAÇÃO", "\u{E896}", fill(tr("Taskbeat {} disponível"), version), fill(tr("Você está na versão {}"), current))
         },
-        View::Working { version } => Texts { bar: Bar::Busy, ..base("ATUALIZAÇÃO", "\u{E895}", fill(tr("Instalando o Taskbeat {}…"), version), tr("O Taskbeat reabre sozinho em instantes").into()) },
-        View::Updated { version } => Texts { life: Some(6.0), bar: Bar::Countdown, ..base("ATUALIZADO", "\u{E73E}", fill(tr("Taskbeat atualizado para {}"), version), tr("Suas configurações foram mantidas.").into()) },
-        View::UpToDate { current } => Texts { life: Some(5.0), bar: Bar::Countdown, ..base("ATUALIZADO", "\u{E73E}", tr("O Taskbeat está atualizado").into(), fill(tr("A versão {} é a mais recente"), current)) },
+        View::Working { version } => Texts {
+            bar: Bar::Busy,
+            ..base("ATUALIZAÇÃO", "\u{E895}", fill(tr("Instalando o Taskbeat {}…"), version), tr("O Taskbeat reabre sozinho em instantes").into())
+        },
+        View::Updated { version } => Texts {
+            life: Some(6.0),
+            bar: Bar::Countdown,
+            ..base("ATUALIZADO", "\u{E73E}", fill(tr("Taskbeat atualizado para {}"), version), tr("Suas configurações foram mantidas.").into())
+        },
+        View::UpToDate { current } => Texts {
+            life: Some(5.0),
+            bar: Bar::Countdown,
+            ..base("ATUALIZADO", "\u{E73E}", tr("O Taskbeat está atualizado").into(), fill(tr("A versão {} é a mais recente"), current))
+        },
         View::Installed { version, reason } => Texts {
             notes: reason.clone(),
             buttons: vec![(Choice::Close, "Fechar")],
@@ -298,13 +323,25 @@ fn draw_dynamic(cv: &mut Canvas, tr: &mut TextRenderer, l: &Layout, f: &Frame) {
         let label = crate::i18n::tr(label);
         if i == 0 {
             let base = th.accent;
-            let col = if down { lerp3(base, [0.0; 3], 0.14) } else if hot { lerp3(base, [1.0; 3], 0.12) } else { base };
+            let col = if down {
+                lerp3(base, [0.0; 3], 0.14)
+            } else if hot {
+                lerp3(base, [1.0; 3], 0.12)
+            } else {
+                base
+            };
             cv.glow(*r, br, 8.0 * s, 1.5 * s, base, if hot { 0.30 } else { 0.20 });
             cv.fill_round(*r, br, col, 1.0);
             cv.stroke_round(*r, br, s, [1.0; 3], 0.14);
             ui::text_center(cv, tr, label, Font::CaptionStrong, *r, th.on_accent, 1.0);
         } else {
-            let a = if down { 0.06 } else if hot { 0.17 } else { 0.10 };
+            let a = if down {
+                0.06
+            } else if hot {
+                0.17
+            } else {
+                0.10
+            };
             cv.fill_round(*r, br, th.fg, a);
             cv.stroke_round(*r, br, s, th.fg, 0.10);
             ui::text_center(cv, tr, label, Font::CaptionStrong, *r, th.fg, 0.95);
@@ -490,7 +527,10 @@ impl St {
                 self.visible = false;
             }
             let c = l.card;
-            self.backdrop = capture_backdrop((self.x + c.x.round() as i32, self.y + c.y.round() as i32, c.w.round() as i32, c.h.round() as i32), ui::glass_blur_px(&self.cfg, s));
+            self.backdrop = capture_backdrop(
+                (self.x + c.x.round() as i32, self.y + c.y.round() as i32, c.w.round() as i32, c.h.round() as i32),
+                ui::glass_blur_px(&self.cfg, s),
+            );
         }
         self.media = media_with(&self.logo);
         let th = ui::card_theme(&self.cfg, &self.colors, &self.media);
@@ -498,7 +538,18 @@ impl St {
         let mut base = vec![0u32; (w * h) as usize];
         {
             let mut cv = Canvas::new(w as usize, h as usize, &mut base);
-            let f = Frame { cfg: &self.cfg, colors: &self.colors, media: &self.media, th: &th, texts: &self.texts, s, t: 0.0, hover: None, pressed: None, backdrop: self.backdrop.as_ref() };
+            let f = Frame {
+                cfg: &self.cfg,
+                colors: &self.colors,
+                media: &self.media,
+                th: &th,
+                texts: &self.texts,
+                s,
+                t: 0.0,
+                hover: None,
+                pressed: None,
+                backdrop: self.backdrop.as_ref(),
+            };
             draw_static(&mut cv, &mut self.text, &self.layout, &f);
         }
         self.base = base;
@@ -537,7 +588,18 @@ impl St {
             let mut cv = surf.canvas();
             cv.copy_from(0, 0, &self.base, w as usize, h as usize, 0);
             let th = ui::card_theme(&self.cfg, &self.colors, &self.media);
-            let f = Frame { cfg: &self.cfg, colors: &self.colors, media: &self.media, th: &th, texts: &self.texts, s: self.s, t, hover: self.hover, pressed: self.pressed, backdrop: None };
+            let f = Frame {
+                cfg: &self.cfg,
+                colors: &self.colors,
+                media: &self.media,
+                th: &th,
+                texts: &self.texts,
+                s: self.s,
+                t,
+                hover: self.hover,
+                pressed: self.pressed,
+                backdrop: None,
+            };
             draw_dynamic(&mut cv, &mut self.text, &self.layout, &f);
         }
         let slide = (1.0 - e) * 26.0 * self.s * self.dir;
@@ -619,7 +681,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let (x, y) = xy(lp);
                 with(|s| {
                     if !s.tracking {
-                        let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                        let mut tme =
+                            TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                         let _ = TrackMouseEvent(&mut tme);
                         s.tracking = true;
                     }
@@ -740,7 +803,18 @@ fn run(inner: Arc<Inner>, cfg: Config, tx: Sender<Choice>) {
         logo,
         texts: texts(&view),
         view,
-        layout: Layout { w: 1.0, h: 1.0, card: RectF::new(0.0, 0.0, 1.0, 1.0), logo: RectF::new(0.0, 0.0, 1.0, 1.0), tx: 0.0, right: 0.0, notes: Vec::new(), notes_y: 0.0, buttons: Vec::new(), link: None },
+        layout: Layout {
+            w: 1.0,
+            h: 1.0,
+            card: RectF::new(0.0, 0.0, 1.0, 1.0),
+            logo: RectF::new(0.0, 0.0, 1.0, 1.0),
+            tx: 0.0,
+            right: 0.0,
+            notes: Vec::new(),
+            notes_y: 0.0,
+            buttons: Vec::new(),
+            link: None,
+        },
         s: 1.0,
         x: 0,
         y: 0,
@@ -779,16 +853,29 @@ mod tests {
     use super::*;
 
     fn views() -> Vec<(&'static str, View)> {
-        let notes = crate::update::summary("A primeira versão do **Taskbeat** para **Windows e Mac juntos**. No Windows, o visual ficou bem mais bonito e chegou o **mixer de volume**; no Mac, sai a versão estável depois de três betas.", 280);
+        let notes = crate::update::summary(
+            "A primeira versão do **Taskbeat** para **Windows e Mac juntos**. No Windows, o visual ficou bem mais bonito e chegou o **mixer de volume**; no Mac, sai a versão estável depois de três betas.",
+            280,
+        );
         vec![
             ("offer", View::Offer { version: "1.4.0".into(), current: "1.3.0".into(), notes, install: true }),
             ("offer-portable", View::Offer { version: "1.4.0".into(), current: "1.3.0".into(), notes: String::new(), install: false }),
             ("working", View::Working { version: "1.4.0".into() }),
             ("updated", View::Updated { version: "1.4.0".into() }),
             ("uptodate", View::UpToDate { current: "1.3.0".into() }),
-            ("failed", View::Failed { title: "Não foi possível atualizar", reason: crate::update::UpdateError::Signature("inválida").message(), page: Some("https://github.com/Lu1sGabriel/taskbeat/releases/tag/v1.4.0".into()) }),
+            (
+                "failed",
+                View::Failed {
+                    title: "Não foi possível atualizar",
+                    reason: crate::update::UpdateError::Signature("inválida").message(),
+                    page: Some("https://github.com/Lu1sGabriel/taskbeat/releases/tag/v1.4.0".into()),
+                },
+            ),
             ("installed", View::Installed { version: "1.4.0".into(), reason: crate::update::UpdateError::Launch("x".into()).message() }),
-            ("check-failed", View::Failed { title: "Não foi possível procurar atualizações", reason: crate::update::UpdateError::Tls("x".into()).message(), page: None }),
+            (
+                "check-failed",
+                View::Failed { title: "Não foi possível procurar atualizações", reason: crate::update::UpdateError::Tls("x".into()).message(), page: None },
+            ),
         ]
     }
 
@@ -857,7 +944,8 @@ mod tests {
         let mut tr = TextRenderer::new();
         let logo = logo_image();
         let media = media_with(&logo);
-        let colors = Colors { palette: crate::config::Palette::Album, accent: [0.93, 0.32, 0.62], accent_light: [0.98, 0.62, 0.80], light_taskbar: false, album: None };
+        let colors =
+            Colors { palette: crate::config::Palette::Album, accent: [0.93, 0.32, 0.62], accent_light: [0.98, 0.62, 0.80], light_taskbar: false, album: None };
         for (style, sname) in [(CardStyle::Artwork, "capa"), (CardStyle::AlbumColor, "cor")] {
             let cfg = Config { card_style: style, ..Config::default() };
             let s = 2.0;

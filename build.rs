@@ -37,14 +37,7 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("app.res");
     match find_rc() {
         Some(rc) => {
-            let ok = Command::new(&rc)
-                .current_dir(&dir)
-                .args(["/nologo", "/fo"])
-                .arg(&out)
-                .arg("app.rc")
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false);
+            let ok = Command::new(&rc).current_dir(&dir).args(["/nologo", "/fo"]).arg(&out).arg("app.rc").status().map(|s| s.success()).unwrap_or(false);
             if ok {
                 println!("cargo:rustc-link-arg-bins={}", out.display());
             } else {

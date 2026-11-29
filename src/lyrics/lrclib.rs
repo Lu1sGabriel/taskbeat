@@ -66,8 +66,32 @@ pub fn encode(s: &str) -> String {
 /// Palavras que, entre parênteses ou depois de um traço, não são parte do
 /// nome da música (vídeos do YouTube, relançamentos).
 const NOISE: &[&str] = &[
-    "official", "oficial", "video", "vídeo", "clipe", "clip", "audio", "áudio", "lyric", "lyrics", "letra", "legendado", "visualizer", "visualiser",
-    "mv", "m/v", "hd", "hq", "4k", "remaster", "remastered", "remasterizado", "feat", "ft", "featuring", "music video",
+    "official",
+    "oficial",
+    "video",
+    "vídeo",
+    "clipe",
+    "clip",
+    "audio",
+    "áudio",
+    "lyric",
+    "lyrics",
+    "letra",
+    "legendado",
+    "visualizer",
+    "visualiser",
+    "mv",
+    "m/v",
+    "hd",
+    "hq",
+    "4k",
+    "remaster",
+    "remastered",
+    "remasterizado",
+    "feat",
+    "ft",
+    "featuring",
+    "music video",
 ];
 
 fn is_noise(seg: &str) -> bool {
@@ -333,9 +357,30 @@ mod tests {
         let body = r#"{"id":1,"trackName":"Midnight City","artistName":"M83","albumName":null,"duration":243.0,"instrumental":false,"plainLyrics":"Um\nDois","syncedLyrics":"[00:01.00]Um\n[00:02.00]Dois"}"#;
         let r = parse_record(body).unwrap();
         assert!(matches!(r.lyrics(), Lyrics::Synced(ref l) if l.len() == 2));
-        let plain = Record { id: 2, track_name: Some("Midnight City".into()), artist_name: Some("M83".into()), duration: Some(244.0), plain_lyrics: Some("Um".into()), ..Default::default() };
-        let other = Record { id: 3, track_name: Some("Midnight City".into()), artist_name: Some("M83".into()), duration: Some(300.0), synced_lyrics: Some("[00:01.00]x".into()), ..Default::default() };
-        let wrong = Record { id: 4, track_name: Some("Outra".into()), artist_name: Some("M83".into()), duration: Some(243.0), synced_lyrics: Some("[00:01.00]x".into()), ..Default::default() };
+        let plain = Record {
+            id: 2,
+            track_name: Some("Midnight City".into()),
+            artist_name: Some("M83".into()),
+            duration: Some(244.0),
+            plain_lyrics: Some("Um".into()),
+            ..Default::default()
+        };
+        let other = Record {
+            id: 3,
+            track_name: Some("Midnight City".into()),
+            artist_name: Some("M83".into()),
+            duration: Some(300.0),
+            synced_lyrics: Some("[00:01.00]x".into()),
+            ..Default::default()
+        };
+        let wrong = Record {
+            id: 4,
+            track_name: Some("Outra".into()),
+            artist_name: Some("M83".into()),
+            duration: Some(243.0),
+            synced_lyrics: Some("[00:01.00]x".into()),
+            ..Default::default()
+        };
         let t = track("M83", "Midnight City", "", 243.0);
         assert_eq!(best(&[plain.clone(), other.clone(), wrong.clone(), r.clone()], &t).unwrap().id, 1);
         assert_eq!(best(&[plain.clone(), other.clone(), wrong.clone()], &t).unwrap().id, 2);
@@ -369,8 +414,35 @@ mod tests {
     #[test]
     fn propriedade_sem_panic_com_letras_especiais() {
         const PECAS: &[&str] = &[
-            "İ", "\u{212A}", "\u{1E9E}", "Ş", "ß", "Σ", "a", "Z", " ", ", ", " & ", " feat. ", " FEAT ", " ft. ", " x ", "; ", " / ", " featuring ", "(", ")", "[",
-            "]", "【", "】", " - ", " | ", " – ", "video", "VÍDEO",
+            "İ",
+            "\u{212A}",
+            "\u{1E9E}",
+            "Ş",
+            "ß",
+            "Σ",
+            "a",
+            "Z",
+            " ",
+            ", ",
+            " & ",
+            " feat. ",
+            " FEAT ",
+            " ft. ",
+            " x ",
+            "; ",
+            " / ",
+            " featuring ",
+            "(",
+            ")",
+            "[",
+            "]",
+            "【",
+            "】",
+            " - ",
+            " | ",
+            " – ",
+            "video",
+            "VÍDEO",
         ];
         let mut k: u64 = 0x9E37_79B9_7F4A_7C15;
         for _ in 0..20_000 {

@@ -16,8 +16,8 @@
 
 use crate::linux::ft::*;
 use crate::render::Mask;
-use std::collections::HashMap;
 use crate::text_cache::TextCache;
+use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int, c_long, c_uint};
 use std::ptr::null_mut;
@@ -248,7 +248,6 @@ struct Glyph {
     x: f32,
     y: f32,
 }
-
 
 /// Cache das máscaras (só a contagem limita).
 fn new_cache() -> TextCache<Font, Align, Mask> {

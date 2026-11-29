@@ -209,7 +209,11 @@ pub fn after_start() {
         std::fs::read_dir(d)
             .map(|it| {
                 it.filter_map(|e| e.ok().map(|e| e.path()))
-                    .filter(|p| p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).is_some_and(|n| n == "taskbeat.new" || (n.starts_with("taskbeat.") && n.ends_with(".old"))))
+                    .filter(|p| {
+                        p.file_name()
+                            .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                            .is_some_and(|n| n == "taskbeat.new" || (n.starts_with("taskbeat.") && n.ends_with(".old")))
+                    })
                     .collect()
             })
             .unwrap_or_default()

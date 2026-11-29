@@ -19,7 +19,12 @@ pub enum WinEv {
     Motion(f32, f32),
     Leave,
     /// Botão do mouse: 1 = esquerdo, 2 = meio, 3 = direito.
-    Button { down: bool, button: u32, x: f32, y: f32 },
+    Button {
+        down: bool,
+        button: u32,
+        x: f32,
+        y: f32,
+    },
     /// Rolagem (positivo = para cima), em "pontos" de volume.
     Scroll(f32),
     /// A escala da tela mudou (outra tela, outra configuração).

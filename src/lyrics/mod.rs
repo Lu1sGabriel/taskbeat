@@ -308,10 +308,12 @@ mod tests {
         assert_eq!(at(60.0), Some("Cinco"));
         assert_eq!(next_change(&g, 29.0), Some(36.0));
         // Introdução curta: sem pausa; vazias seguidas viram uma só.
-        let short = with_gaps(&parse_lrc("[00:02.00]Já
+        let short = with_gaps(&parse_lrc(
+            "[00:02.00]Já
 [00:03.00]
 [00:04.00]
-[00:05.00]Fim"));
+[00:05.00]Fim",
+        ));
         assert_eq!(short.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(), vec!["Já", "", "Fim"]);
         assert!(with_gaps(&[]).is_empty());
     }

@@ -4,10 +4,8 @@ use crate::config::Palette;
 use crate::render::{Colors, Rgb};
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::ERROR_SUCCESS;
-use windows::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW,
-};
 use windows::Win32::System::Memory::{SETPROCESSWORKINGSETSIZEEX_FLAGS, SetProcessWorkingSetSizeEx};
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW};
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, SetThreadInformation, SetThreadPriority, THREAD_POWER_THROTTLING_CURRENT_VERSION,
     THREAD_POWER_THROTTLING_EXECUTION_SPEED, THREAD_POWER_THROTTLING_STATE, THREAD_PRIORITY_BELOW_NORMAL, ThreadPowerThrottling,
@@ -25,12 +23,8 @@ pub fn background_thread() {
             ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
             StateMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
         };
-        let _ = SetThreadInformation(
-            GetCurrentThread(),
-            ThreadPowerThrottling,
-            &st as *const _ as _,
-            std::mem::size_of::<THREAD_POWER_THROTTLING_STATE>() as u32,
-        );
+        let _ =
+            SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &st as *const _ as _, std::mem::size_of::<THREAD_POWER_THROTTLING_STATE>() as u32);
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     }
 }
@@ -87,17 +81,13 @@ pub fn reg_dword(key: &str, value: &str) -> Option<u32> {
     let mut size = std::mem::size_of::<u32>() as u32;
     // SAFETY: chave predefinida, e os textos (com NUL) vivem até o fim da função. O
     // `RRF_RT_REG_DWORD` só deixa passar um u32, o tamanho de `data` dito em `size`.
-    let r = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, &key, &value, RRF_RT_REG_DWORD, None, Some(&mut data as *mut u32 as _), Some(&mut size))
-    };
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, &key, &value, RRF_RT_REG_DWORD, None, Some(&mut data as *mut u32 as _), Some(&mut size)) };
     (r == ERROR_SUCCESS).then_some(data)
 }
 
 /// Barra de tarefas clara? (Configurações > Personalização > Cores > "modo do Windows").
 pub fn taskbar_is_light() -> bool {
-    reg_dword("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "SystemUsesLightTheme")
-        .map(|v| v != 0)
-        .unwrap_or(false)
+    reg_dword("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "SystemUsesLightTheme").map(|v| v != 0).unwrap_or(false)
 }
 
 fn ui_color(settings: &UISettings, kind: UIColorType) -> Option<Rgb> {
@@ -138,19 +128,14 @@ fn is_neutral(c: Rgb) -> bool {
 
 /// Apps no modo escuro? (Configurações > Personalização > Cores > "modo do aplicativo").
 pub fn apps_use_dark() -> bool {
-    reg_dword("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme")
-        .map(|v| v == 0)
-        .unwrap_or(true)
+    reg_dword("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme").map(|v| v == 0).unwrap_or(true)
 }
 
 /// Cor de destaque como o WinUI usa: AccentLight2 no escuro, AccentDark1 no claro.
 pub fn app_accent(dark: bool) -> Rgb {
     let settings = UISettings::new().ok();
     let kind = if dark { UIColorType::AccentLight2 } else { UIColorType::AccentDark1 };
-    let c = settings
-        .as_ref()
-        .and_then(|s| ui_color(s, kind))
-        .unwrap_or(if dark { [0.60, 0.80, 1.0] } else { [0.0, 0.37, 0.72] });
+    let c = settings.as_ref().and_then(|s| ui_color(s, kind)).unwrap_or(if dark { [0.60, 0.80, 1.0] } else { [0.0, 0.37, 0.72] });
     if is_neutral(c) { if dark { BRAND_LIGHT } else { BRAND_DARK } } else { c }
 }
 
@@ -192,14 +177,7 @@ pub fn set_autostart(enable: bool) {
             let Ok(exe) = std::env::current_exe() else { return };
             let cmd = format!("\"{}\"", exe.display());
             let wide: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
-            let _ = RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                &key,
-                RUN_VALUE,
-                REG_SZ.0,
-                Some(wide.as_ptr() as _),
-                (wide.len() * 2) as u32,
-            );
+            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, &key, RUN_VALUE, REG_SZ.0, Some(wide.as_ptr() as _), (wide.len() * 2) as u32);
         } else {
             let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, RUN_VALUE);
         }

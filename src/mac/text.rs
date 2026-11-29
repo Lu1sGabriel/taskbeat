@@ -10,16 +10,19 @@
 //! rasterizado com o mesmo peso do texto e centralizado na caixa.
 
 use crate::render::Mask;
+use crate::text_cache::TextCache;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSFont, NSFontWeight, NSFontWeightBold, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold, NSGraphicsContext, NSImage, NSImageSymbolConfiguration,
+    NSFont, NSFontWeight, NSFontWeightBold, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold, NSGraphicsContext, NSImage,
+    NSImageSymbolConfiguration,
 };
 use objc2_core_foundation::{CFAttributedString, CFBoolean, CFDictionary, CFRetained, CFString, CFType, CGFloat, CGPoint, CGRect, CGSize};
-use objc2_core_graphics::{CGAffineTransformIdentity, CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGInterpolationQuality, kCGColorSpaceSRGB};
+use objc2_core_graphics::{
+    CGAffineTransformIdentity, CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGInterpolationQuality, kCGColorSpaceSRGB,
+};
 use objc2_core_text::{CTFont, CTLine, CTLineTruncationType, kCTFontAttributeName, kCTForegroundColorFromContextAttributeName};
 use objc2_foundation::{NSRect, NSString};
 use std::collections::HashMap;
-use crate::text_cache::TextCache;
 use std::rc::Rc;
 
 // A mesma interface nos três sistemas: algumas fontes só têm uso nos outros.
@@ -163,7 +166,6 @@ fn weight(w: i32) -> NSFontWeight {
     }
 }
 
-
 /// Cache das máscaras (16 MB de máscaras: a tela de configurações (900 textos) cabe com folga).
 fn new_cache() -> TextCache<Font, Align, Mask> {
     TextCache::new(160, 16 << 20, |m| m.cov.len())
@@ -254,7 +256,10 @@ impl TextRenderer {
         // SAFETY: o `unsafe` é só pela leitura das duas chaves, `CFString`
         // constantes do CoreText; o dicionário retém o que recebe.
         let attrs = unsafe {
-            CFDictionary::<CFString, CFType>::from_slices(&[kCTFontAttributeName, kCTForegroundColorFromContextAttributeName], &[ct.as_ref(), CFBoolean::new(true).as_ref()])
+            CFDictionary::<CFString, CFType>::from_slices(
+                &[kCTFontAttributeName, kCTForegroundColorFromContextAttributeName],
+                &[ct.as_ref(), CFBoolean::new(true).as_ref()],
+            )
         };
         // SAFETY: o `attrs` tem, para cada chave, o tipo que o CoreText espera (um
         // CTFont e um CFBoolean). O texto e os atributos são copiados na chamada, e
@@ -482,7 +487,14 @@ mod tests {
         for scale in [1.0, 2.0] {
             let mut tr = TextRenderer::new();
             tr.set_scale(scale);
-            for (g, font) in [(G_PLAY, Font::Icon), (G_PAUSE, Font::Icon), (G_PREV, Font::IconLg), (G_SHUFFLE, Font::IconSmall), (G_REPEAT_ALL, Font::IconSmall), (G_VOL2, Font::IconSmall)] {
+            for (g, font) in [
+                (G_PLAY, Font::Icon),
+                (G_PAUSE, Font::Icon),
+                (G_PREV, Font::IconLg),
+                (G_SHUFFLE, Font::IconSmall),
+                (G_REPEAT_ALL, Font::IconSmall),
+                (G_VOL2, Font::IconSmall),
+            ] {
                 let side = (40.0 * scale) as i32;
                 let m = tr.mask(g, font, side, side, Align::Center);
                 let inked = m.cov.iter().filter(|&&c| c > 0).count();

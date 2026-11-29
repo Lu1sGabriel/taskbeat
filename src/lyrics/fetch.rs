@@ -26,7 +26,13 @@ const MAX_BODY: usize = 2 << 20;
 
 /// Transporte de verdade: o `http::get` do app, com os prazos da letra.
 pub fn http_transport(host: &str, path: &str, user_agent: &str) -> Result<Response, String> {
-    let r = crate::http::get_with(&format!("https://{host}{path}"), &[("User-Agent", user_agent), ("Accept", "application/json")], MAX_BODY, crate::http::TIMEOUTS_LYRICS).map_err(|e| e.to_string())?;
+    let r = crate::http::get_with(
+        &format!("https://{host}{path}"),
+        &[("User-Agent", user_agent), ("Accept", "application/json")],
+        MAX_BODY,
+        crate::http::TIMEOUTS_LYRICS,
+    )
+    .map_err(|e| e.to_string())?;
     Ok(Response { status: r.status, body: String::from_utf8_lossy(&r.body).into_owned(), retry_after: r.retry_after })
 }
 
@@ -184,7 +190,11 @@ mod tests {
             return Err("sem rede".into());
         }
         if path.starts_with("/api/search") {
-            return Ok(Response { status: 200, body: r#"[{"id":7,"trackName":"Achada Na Busca","artistName":"Fulano","duration":200,"syncedLyrics":"[00:01.00]Oi"}]"#.into(), retry_after: None });
+            return Ok(Response {
+                status: 200,
+                body: r#"[{"id":7,"trackName":"Achada Na Busca","artistName":"Fulano","duration":200,"syncedLyrics":"[00:01.00]Oi"}]"#.into(),
+                retry_after: None,
+            });
         }
         if path.contains("track_name=Achada%20Na%20Busca") {
             return Ok(Response { status: 404, ..Default::default() });

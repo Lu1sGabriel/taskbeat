@@ -169,7 +169,10 @@ impl Capture {
 
         // Dispositivo agregado privado: saída padrão + o tap.
         let sub_dev = CFDictionary::<CFString, CFType>::from_slices(&[&key(kAudioSubDeviceUIDKey)], &[out_uid.as_ref()]);
-        let sub_tap = CFDictionary::<CFString, CFType>::from_slices(&[&key(kAudioSubTapUIDKey), &key(kAudioSubTapDriftCompensationKey)], &[tap_uid.as_ref(), CFBoolean::new(true).as_ref()]);
+        let sub_tap = CFDictionary::<CFString, CFType>::from_slices(
+            &[&key(kAudioSubTapUIDKey), &key(kAudioSubTapDriftCompensationKey)],
+            &[tap_uid.as_ref(), CFBoolean::new(true).as_ref()],
+        );
         let devs = CFArray::from_objects(&[&*sub_dev]);
         let taps = CFArray::from_objects(&[&*sub_tap]);
         let agg_uid = CFString::from_str(&NSUUID::new().UUIDString().to_string());
@@ -205,7 +208,17 @@ impl Capture {
         }
 
         // Formato do tap (Float32; mono pedido, mas lê o que vier).
-        let zero = AudioStreamBasicDescription { mSampleRate: 0.0, mFormatID: 0, mFormatFlags: 0, mBytesPerPacket: 0, mFramesPerPacket: 0, mBytesPerFrame: 0, mChannelsPerFrame: 0, mBitsPerChannel: 0, mReserved: 0 };
+        let zero = AudioStreamBasicDescription {
+            mSampleRate: 0.0,
+            mFormatID: 0,
+            mFormatFlags: 0,
+            mBytesPerPacket: 0,
+            mFramesPerPacket: 0,
+            mBytesPerFrame: 0,
+            mChannelsPerFrame: 0,
+            mBitsPerChannel: 0,
+            mReserved: 0,
+        };
         let fmt = get(tap, addr(kAudioTapPropertyFormat, kAudioObjectPropertyScopeGlobal), zero).unwrap_or(zero);
         if fmt.mSampleRate > 0.0 {
             shared.sample_rate.store(fmt.mSampleRate as u32, std::sync::atomic::Ordering::Relaxed);
@@ -213,58 +226,64 @@ impl Capture {
         let channels = fmt.mChannelsPerFrame.max(1) as usize;
 
         let sh = shared.clone();
-        let block = RcBlock::new(move |_now: NonNull<AudioTimeStamp>, input: NonNull<AudioBufferList>, _t: NonNull<AudioTimeStamp>, _out: NonNull<AudioBufferList>, _ot: NonNull<AudioTimeStamp>| {
-            // Thread de tempo real do Core Audio: nada aqui pode travar nem
-            // entrar em pânico (um pânico fora do Rust fecha o app).
-            // SAFETY: o Core Audio passa uma `AudioBufferList` que vale até o bloco
-            // voltar; só o contador é lido, sem referência à struct inteira.
-            let n = unsafe { (*input.as_ptr()).mNumberBuffers } as usize;
-            if n == 0 {
-                return;
-            }
-            // O `mBuffers` do tipo tem 1 elemento e o bloco traz `n`: o ponteiro sai
-            // da raiz (`input`), e não da referência a esse 1.
-            // SAFETY: só calcula o endereço de um campo da lista, que está viva;
-            // nada é lido.
-            let first = unsafe { (&raw const (*input.as_ptr()).mBuffers).cast::<AudioBuffer>() };
-            // SAFETY: a lista traz `n` (maior que 0) `AudioBuffer`s seguidos a
-            // partir do `mBuffers`, alinhados como a própria lista, e ninguém os
-            // muda até o bloco voltar.
-            let bufs = unsafe { std::slice::from_raw_parts(first, n) };
-            // Buffer sem dados (o tap ainda subindo, sem permissão…): pula.
-            if bufs.iter().any(|b| b.mData.is_null() || b.mDataByteSize < 4) {
-                return;
-            }
-            // A thread principal está lendo: perde estes quadros em vez de esperar.
-            let Ok(mut ring) = sh.audio.try_lock() else { return };
-            if n == 1 {
-                // Intercalado (ou mono): média dos canais.
-                let b = &bufs[0];
-                let ch = (b.mNumberChannels as usize).max(1).max(if channels > 1 { channels } else { 1 });
-                let len = b.mDataByteSize as usize / 4;
-                // SAFETY: o `mData` não é nulo (conferido acima) e tem
-                // `mDataByteSize` bytes, sem ninguém escrever até o bloco voltar;
-                // `len` arredonda para baixo. O HAL entrega amostras `Float32`,
-                // alinhadas como tal, e todo padrão de bits é um `f32`.
-                let data = unsafe { std::slice::from_raw_parts(b.mData as *const f32, len) };
-                for frame in data.chunks(ch) {
-                    ring.push(frame.iter().sum::<f32>() / frame.len() as f32);
+        let block = RcBlock::new(
+            move |_now: NonNull<AudioTimeStamp>,
+                  input: NonNull<AudioBufferList>,
+                  _t: NonNull<AudioTimeStamp>,
+                  _out: NonNull<AudioBufferList>,
+                  _ot: NonNull<AudioTimeStamp>| {
+                // Thread de tempo real do Core Audio: nada aqui pode travar nem
+                // entrar em pânico (um pânico fora do Rust fecha o app).
+                // SAFETY: o Core Audio passa uma `AudioBufferList` que vale até o bloco
+                // voltar; só o contador é lido, sem referência à struct inteira.
+                let n = unsafe { (*input.as_ptr()).mNumberBuffers } as usize;
+                if n == 0 {
+                    return;
                 }
-            } else {
-                // Um buffer por canal.
-                let len = bufs.iter().map(|b| b.mDataByteSize as usize / 4).min().unwrap_or(0);
-                for i in 0..len {
-                    let mut acc = 0.0;
-                    for b in bufs {
-                        // SAFETY: `i` é menor que o número de amostras do menor dos
-                        // buffers, e nenhum `mData` é nulo; como no ramo de cima,
-                        // valem até o bloco voltar.
-                        acc += unsafe { *(b.mData as *const f32).add(i) };
+                // O `mBuffers` do tipo tem 1 elemento e o bloco traz `n`: o ponteiro sai
+                // da raiz (`input`), e não da referência a esse 1.
+                // SAFETY: só calcula o endereço de um campo da lista, que está viva;
+                // nada é lido.
+                let first = unsafe { (&raw const (*input.as_ptr()).mBuffers).cast::<AudioBuffer>() };
+                // SAFETY: a lista traz `n` (maior que 0) `AudioBuffer`s seguidos a
+                // partir do `mBuffers`, alinhados como a própria lista, e ninguém os
+                // muda até o bloco voltar.
+                let bufs = unsafe { std::slice::from_raw_parts(first, n) };
+                // Buffer sem dados (o tap ainda subindo, sem permissão…): pula.
+                if bufs.iter().any(|b| b.mData.is_null() || b.mDataByteSize < 4) {
+                    return;
+                }
+                // A thread principal está lendo: perde estes quadros em vez de esperar.
+                let Ok(mut ring) = sh.audio.try_lock() else { return };
+                if n == 1 {
+                    // Intercalado (ou mono): média dos canais.
+                    let b = &bufs[0];
+                    let ch = (b.mNumberChannels as usize).max(1).max(if channels > 1 { channels } else { 1 });
+                    let len = b.mDataByteSize as usize / 4;
+                    // SAFETY: o `mData` não é nulo (conferido acima) e tem
+                    // `mDataByteSize` bytes, sem ninguém escrever até o bloco voltar;
+                    // `len` arredonda para baixo. O HAL entrega amostras `Float32`,
+                    // alinhadas como tal, e todo padrão de bits é um `f32`.
+                    let data = unsafe { std::slice::from_raw_parts(b.mData as *const f32, len) };
+                    for frame in data.chunks(ch) {
+                        ring.push(frame.iter().sum::<f32>() / frame.len() as f32);
                     }
-                    ring.push(acc / n as f32);
+                } else {
+                    // Um buffer por canal.
+                    let len = bufs.iter().map(|b| b.mDataByteSize as usize / 4).min().unwrap_or(0);
+                    for i in 0..len {
+                        let mut acc = 0.0;
+                        for b in bufs {
+                            // SAFETY: `i` é menor que o número de amostras do menor dos
+                            // buffers, e nenhum `mData` é nulo; como no ramo de cima,
+                            // valem até o bloco voltar.
+                            acc += unsafe { *(b.mData as *const f32).add(i) };
+                        }
+                        ring.push(acc / n as f32);
+                    }
                 }
-            }
-        });
+            },
+        );
         let mut proc_id: AudioDeviceIOProcID = None;
         // SAFETY: o `proc_id` local é a saída, e o bloco tem os cinco argumentos do
         // `AudioDeviceIOBlock`. O Core Audio fica com uma cópia; o que ela captura

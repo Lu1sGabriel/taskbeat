@@ -10,17 +10,14 @@ use crate::config::{Anchor, Config};
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{CUIAutomation8, IUIAutomation, IUIAutomationElement, TreeScope_Descendants, UIA_AutomationIdPropertyId};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Shell::{
-    QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
-};
+use windows::Win32::UI::Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsWindow,
-    FindWindowExW, FindWindowW, GW_HWNDPREV, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowRect,
+    FindWindowExW, FindWindowW, GW_HWNDPREV, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowRect, IsWindow,
 };
 use windows::core::{PCWSTR, w};
 
@@ -154,9 +151,8 @@ pub fn compute(cfg: &Config, length: i32) -> Option<Placement> {
 
     // SAFETY: classe `w!` estática, título nulo (qualquer) e busca do primeiro filho
     // (`None`); uma barra que fechou no meio é erro, que vira `None`.
-    let notify = unsafe { FindWindowExW(Some(tray), None, w!("TrayNotifyWnd"), PCWSTR::null()).ok() }
-        .and_then(rect_of)
-        .filter(|r| r.right > r.left && r.bottom > r.top);
+    let notify =
+        unsafe { FindWindowExW(Some(tray), None, w!("TrayNotifyWnd"), PCWSTR::null()).ok() }.and_then(rect_of).filter(|r| r.right > r.left && r.bottom > r.top);
 
     let pad = bar_pad(on_thickness, scale);
     let margin = (8.0 * scale).round() as i32;
@@ -410,7 +406,13 @@ fn foreground_covers(screen: &RECT) -> bool {
     // Área de trabalho, barra e janelas do próprio shell (menus, painéis) não contam.
     if matches!(
         cls.as_str(),
-        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow" | "TopLevelWindowForOverflowXamlIsland"
+        "Progman"
+            | "WorkerW"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "Windows.UI.Core.CoreWindow"
+            | "XamlExplorerHostIslandWindow"
+            | "TopLevelWindowForOverflowXamlIsland"
     ) {
         return false;
     }
@@ -480,7 +482,12 @@ mod tests {
             // SAFETY: `el` segura a referência do elemento, achado nesta mesma thread logo
             // acima; o Explorer fora do ar vira erro.
             let r = el.as_ref().map(|e| unsafe { e.CurrentBoundingRectangle() });
-            println!("{id}: achou={} em {found:?}; retângulo {:?} em {:?}", el.is_some(), r.map(|r| r.map(|r| (r.left, r.top, r.right, r.bottom))), t.elapsed());
+            println!(
+                "{id}: achou={} em {found:?}; retângulo {:?} em {:?}",
+                el.is_some(),
+                r.map(|r| r.map(|r| (r.left, r.top, r.right, r.bottom))),
+                t.elapsed()
+            );
         }
     }
 }

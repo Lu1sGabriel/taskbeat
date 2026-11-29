@@ -251,7 +251,9 @@ fn download_ok(url: &str) -> bool {
 /// montada a partir da versão.
 fn page_of(r: &Release, v: &Version) -> String {
     let u = r.html_url.trim();
-    let safe = u.strip_prefix(RELEASES).is_some_and(|rest| !rest.is_empty() && !rest.contains("..") && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b"/-._".contains(&b)));
+    let safe = u
+        .strip_prefix(RELEASES)
+        .is_some_and(|rest| !rest.is_empty() && !rest.contains("..") && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b"/-._".contains(&b)));
     if safe { u.to_string() } else { format!("{RELEASES}tag/v{v}") }
 }
 
@@ -638,7 +640,8 @@ mod tests {
         assert_eq!(v("1.3.0-rc.1+build.5").to_string(), "1.3.0-rc.1");
         assert!(v("1.3.0-beta.3").is_pre());
         assert!(!v("1.3.0").is_pre());
-        for bad in ["", "1", "1.3", "1.3.0.1", "a.b.c", "1.3.x", "1.3.0-", "1.3.0-beta..1", "1.3.0-be ta", "1.3.0+", "-1.3.0", "1.3.0-beta/1", "9999999999.0.0"] {
+        for bad in ["", "1", "1.3", "1.3.0.1", "a.b.c", "1.3.x", "1.3.0-", "1.3.0-beta..1", "1.3.0-be ta", "1.3.0+", "-1.3.0", "1.3.0-beta/1", "9999999999.0.0"]
+        {
             assert!(Version::parse(bad).is_none(), "{bad}");
         }
     }
@@ -805,5 +808,4 @@ mod tests {
         assert!(check_due(now + 1, now));
         assert!(check_due(u64::MAX, now));
     }
-
 }

@@ -24,7 +24,17 @@ pub(super) struct Skin {
 
 /// Cor do ícone de cada página na Ilha (os "quadradinhos" coloridos do menu).
 pub(super) fn nav_color(page: usize) -> Rgb {
-    const C: [Rgb; 9] = [[0.36, 0.55, 1.0], [0.18, 0.70, 0.95], [0.60, 0.40, 1.0], [1.0, 0.38, 0.55], [1.0, 0.60, 0.22], [0.95, 0.35, 0.72], [0.25, 0.78, 0.45], [0.55, 0.56, 0.62], [0.30, 0.72, 0.85]];
+    const C: [Rgb; 9] = [
+        [0.36, 0.55, 1.0],
+        [0.18, 0.70, 0.95],
+        [0.60, 0.40, 1.0],
+        [1.0, 0.38, 0.55],
+        [1.0, 0.60, 0.22],
+        [0.95, 0.35, 0.72],
+        [0.25, 0.78, 0.45],
+        [0.55, 0.56, 0.62],
+        [0.30, 0.72, 0.85],
+    ];
     C[page % C.len()]
 }
 
@@ -224,7 +234,18 @@ impl Skin {
                 let (cy0, ch) = (c.y, c.h);
                 cv.fill_rrect_ca(c.x, c.y, c.right(), c.bottom(), self.st.r(5.0, c.h, s), |_, yy| (lerp3(top, color, ((yy - cy0) / ch).clamp(0.0, 1.0)), 1.0));
                 ui::glyph(cv, tr, c, icon, Font::IconSmall, WHITE, 1.0);
-                ui::text(cv, tr, name, if sel { Font::BodyStrong } else { Font::Body }, chip.right() + 12.0 * s, r.y, r.right() - chip.right() - 14.0 * s, r.h, WHITE, if sel { 1.0 } else { 0.85 });
+                ui::text(
+                    cv,
+                    tr,
+                    name,
+                    if sel { Font::BodyStrong } else { Font::Body },
+                    chip.right() + 12.0 * s,
+                    r.y,
+                    r.right() - chip.right() - 14.0 * s,
+                    r.h,
+                    WHITE,
+                    if sel { 1.0 } else { 0.85 },
+                );
             }
         }
     }
@@ -250,7 +271,18 @@ impl Skin {
         let rad = self.st.r(6.0, r.h, s);
         match self.look() {
             Look::Palco => {
-                cv.fill_round(r, rad, WHITE, if focused { 0.10 } else if hot { 0.08 } else { 0.06 });
+                cv.fill_round(
+                    r,
+                    rad,
+                    WHITE,
+                    if focused {
+                        0.10
+                    } else if hot {
+                        0.08
+                    } else {
+                        0.06
+                    },
+                );
                 cv.stroke_round(r, rad, s, if focused { self.accent } else { WHITE }, if focused { 0.9 } else { 0.07 });
             }
             Look::Estudio => {
@@ -258,7 +290,18 @@ impl Skin {
                 cv.stroke_round(r, rad, s, if focused { self.accent } else { WHITE }, if focused { 1.0 } else { 0.14 });
             }
             Look::Ilha => {
-                cv.fill_round(r, rad, WHITE, if focused { 0.16 } else if hot { 0.13 } else { 0.10 });
+                cv.fill_round(
+                    r,
+                    rad,
+                    WHITE,
+                    if focused {
+                        0.16
+                    } else if hot {
+                        0.13
+                    } else {
+                        0.10
+                    },
+                );
                 if focused {
                     cv.stroke_round(r, rad, 1.5 * s, self.accent, 0.9);
                 }
@@ -311,7 +354,21 @@ impl Skin {
                 let y = cells[0].bottom() + 6.0 * s;
                 for (k, r) in cells.iter().enumerate() {
                     let on = k == sel;
-                    ui::text_center(cv, tr, labels[k], if on { Font::BodyStrong } else { Font::Body }, r.offset(0.0, -s), WHITE, if on { 1.0 } else if hover == Some(k) { 0.8 } else { 0.55 });
+                    ui::text_center(
+                        cv,
+                        tr,
+                        labels[k],
+                        if on { Font::BodyStrong } else { Font::Body },
+                        r.offset(0.0, -s),
+                        WHITE,
+                        if on {
+                            1.0
+                        } else if hover == Some(k) {
+                            0.8
+                        } else {
+                            0.55
+                        },
+                    );
                     if on {
                         let u = RectF::new(r.x + 6.0 * s, y - 3.0 * s, r.w - 12.0 * s, 2.0 * s);
                         look::fill_accent(cv, u, 0.0, self.st, self.accent, 1.0);
@@ -332,7 +389,15 @@ impl Skin {
                     } else if hover == Some(k) {
                         cv.fill_round(*r, rad, WHITE, 0.08);
                     }
-                    ui::text_center(cv, tr, labels[k], if on { Font::BodyStrong } else { Font::Body }, r.offset(0.0, -0.5 * s), WHITE, if on { 1.0 } else { 0.75 });
+                    ui::text_center(
+                        cv,
+                        tr,
+                        labels[k],
+                        if on { Font::BodyStrong } else { Font::Body },
+                        r.offset(0.0, -0.5 * s),
+                        WHITE,
+                        if on { 1.0 } else { 0.75 },
+                    );
                 }
             }
         }
@@ -408,7 +473,15 @@ impl Skin {
                 }
                 for (k, c) in cells.iter().enumerate() {
                     let on = k == sel;
-                    ui::text_center(cv, tr, opts[k], if on { Font::BodyStrong } else { Font::Body }, c.offset(0.0, -0.5 * s), WHITE, if on { 1.0 } else { 0.66 } * en);
+                    ui::text_center(
+                        cv,
+                        tr,
+                        opts[k],
+                        if on { Font::BodyStrong } else { Font::Body },
+                        c.offset(0.0, -0.5 * s),
+                        WHITE,
+                        if on { 1.0 } else { 0.66 } * en,
+                    );
                 }
             }
             Look::Ilha => {
@@ -422,7 +495,15 @@ impl Skin {
                 cv.stroke_round(pill, rad, s, WHITE, 0.18 * en);
                 for (k, c) in cells.iter().enumerate() {
                     let on = k == sel;
-                    ui::text_center(cv, tr, opts[k], if on { Font::BodyStrong } else { Font::Body }, c.offset(0.0, -0.5 * s), WHITE, if on { 1.0 } else { 0.75 } * en);
+                    ui::text_center(
+                        cv,
+                        tr,
+                        opts[k],
+                        if on { Font::BodyStrong } else { Font::Body },
+                        c.offset(0.0, -0.5 * s),
+                        WHITE,
+                        if on { 1.0 } else { 0.75 } * en,
+                    );
                 }
             }
         }
@@ -479,7 +560,11 @@ impl Skin {
                     cv.glow(bar, rr, 7.0 * s, 0.0, self.accent, 0.35);
                 }
                 look::fill_accent(cv, bar, rr, self.st, self.accent, ea);
-                let k = if self.st.round == Corners::Large { RectF::new(xv - 8.5 * s, cy - 8.5 * s, 17.0 * s, 17.0 * s) } else { RectF::new(xv - 6.0 * s, cy - 10.0 * s, 12.0 * s, 20.0 * s) };
+                let k = if self.st.round == Corners::Large {
+                    RectF::new(xv - 8.5 * s, cy - 8.5 * s, 17.0 * s, 17.0 * s)
+                } else {
+                    RectF::new(xv - 6.0 * s, cy - 10.0 * s, 12.0 * s, 20.0 * s)
+                };
                 let kr = self.st.r(3.5, k.w, s);
                 cv.drop_shadow(k, kr, 5.0 * s, 1.0 * s, 0.4 * en);
                 cv.fill_round(k, kr, WHITE, ea);
@@ -509,7 +594,11 @@ impl Skin {
                 let rr = self.st.r(2.0, th, s);
                 cv.fill_rrect(x0, cy - th / 2.0, x1, cy + th / 2.0, rr, 0.20 * ea, WHITE);
                 cv.fill_rrect(x0, cy - th / 2.0, xv.max(x0 + th), cy + th / 2.0, rr, ea, self.accent);
-                let k = if self.st.round == Corners::Large { RectF::new(xv - 10.5 * s, cy - 10.5 * s, 21.0 * s, 21.0 * s) } else { RectF::new(xv - 8.0 * s, cy - 11.0 * s, 16.0 * s, 22.0 * s) };
+                let k = if self.st.round == Corners::Large {
+                    RectF::new(xv - 10.5 * s, cy - 10.5 * s, 21.0 * s, 21.0 * s)
+                } else {
+                    RectF::new(xv - 8.0 * s, cy - 11.0 * s, 16.0 * s, 22.0 * s)
+                };
                 let kr = self.st.r(4.5, k.w, s);
                 cv.drop_shadow(k, kr, 6.0 * s, 1.5 * s, 0.45 * en);
                 cv.fill_round(k, kr + hot * 0.0, WHITE, ea);

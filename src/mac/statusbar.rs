@@ -83,7 +83,9 @@ fn config_changed_with(mtm: MainThreadMarker) {
             (true, false) => {
                 let it = NSStatusBar::systemStatusBar().statusItemWithLength(-1.0);
                 if let Some(b) = it.button(mtm) {
-                    if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("music.note"), Some(&NSString::from_str("Taskbeat"))) {
+                    if let Some(img) =
+                        NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("music.note"), Some(&NSString::from_str("Taskbeat")))
+                    {
                         img.setTemplate(true);
                         b.setImage(Some(&img));
                     }

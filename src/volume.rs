@@ -1,8 +1,8 @@
 //! Volume principal do dispositivo de saída padrão (IAudioEndpointVolume),
 //! o mesmo que o botão de volume da bandeja controla.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use crate::clock::elapsed_or_max;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};

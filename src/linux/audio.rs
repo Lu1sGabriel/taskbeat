@@ -417,7 +417,9 @@ extern "C" fn on_input(_c: *mut pa_context, i: *const pa_sink_input_info, eol: i
         return;
     }
     let pid = get(c"application.process.id").parse().unwrap_or(0);
-    let names = [get(c"application.name"), get(c"application.process.binary"), get(c"application.icon_name"), get(c"pipewire.access.portal.app_id")].join("\n").to_lowercase();
+    let names = [get(c"application.name"), get(c"application.process.binary"), get(c"application.icon_name"), get(c"pipewire.access.portal.app_id")]
+        .join("\n")
+        .to_lowercase();
     // Quem está tocando primeiro.
     let entry = (i.index, i.sink, pid, names);
     // SAFETY: `ud` é o estado, com a trava; a referência à lista acaba aqui, sem
@@ -556,7 +558,8 @@ unsafe fn desired(p: *mut Pulse) -> Option<Target> {
         if let Some(pl) = &p.last_player {
             let cache = &mut p.ancestors;
             let hit = p.inputs.iter().find(|(_, _, pid, names)| {
-                (pl.pid != 0 && *pid != 0 && descends_cached(cache, *pid, pl.pid)) || pl.names.iter().any(|n| n.len() >= 3 && names.lines().any(|l| l == n || l.starts_with(n.as_str())))
+                (pl.pid != 0 && *pid != 0 && descends_cached(cache, *pid, pl.pid))
+                    || pl.names.iter().any(|n| n.len() >= 3 && names.lines().any(|l| l == n || l.starts_with(n.as_str())))
             });
             if let Some((idx, sink, _, _)) = hit {
                 if let Some((_, source)) = p.monitors.iter().find(|(s, _)| s == sink) {

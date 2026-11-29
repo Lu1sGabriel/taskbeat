@@ -23,7 +23,11 @@ const RESCAN: Duration = Duration::from_secs(10 * 60);
 const KNOWN: &[&[&str]] = &[
     &["com.spotify.client"],
     // YouTube Music instalado pelo navegador (mesmo id do app em todos).
-    &["com.google.Chrome.app.cinhimbnkkghhklpknlkffjgod", "com.brave.Browser.app.cinhimbnkkghhklpknlkffjgod", "com.microsoft.edgemac.app.cinhimbnkkghhklpknlkffjgod"],
+    &[
+        "com.google.Chrome.app.cinhimbnkkghhklpknlkffjgod",
+        "com.brave.Browser.app.cinhimbnkkghhklpknlkffjgod",
+        "com.microsoft.edgemac.app.cinhimbnkkghhklpknlkffjgod",
+    ],
     &["com.apple.Music"],
     &["com.deezer.deezer-desktop"],
     &["com.tidal.desktop"],

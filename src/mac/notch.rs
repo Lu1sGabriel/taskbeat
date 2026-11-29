@@ -9,15 +9,14 @@
 //! 30 fps só na área da ilha fechada (capa + barras); as animações seguem o
 //! vblank (CADisplayLink) e param quando terminam.
 
-use super::volume::Volume;
 use super::compat::Ticker;
+use super::volume::Volume;
 use super::{Msg, gfx, shared, statusbar, system};
 use crate::config::Config;
 use crate::dsp::{Analyzer, FFT_SIZE};
 use crate::notch::{self as nd, Geom, NLayout, NotchFrame};
 use crate::render::{Canvas, Colors, RectF};
 use crate::shared::{Launcher, MediaCmd, MediaInfo};
-use std::sync::Arc;
 use crate::text::TextRenderer;
 use crate::ui::{Hit, IconAnims, Interact, Playback};
 use block2::RcBlock;
@@ -25,13 +24,15 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSEvent, NSEventMask, NSPanel, NSResponder, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSEvent, NSEventMask, NSPanel, NSResponder, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 use objc2_core_foundation::{CGPoint, CGSize};
 use objc2_foundation::{NSObject, NSRect, NSTimer};
 use objc2_quartz_core::{CALayer, CATransaction};
 use std::cell::RefCell;
 use std::ptr::NonNull;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -227,7 +228,10 @@ pub fn start(mtm: MainThreadMarker) {
     root.addSublayer(&content);
     view.setLayer(Some(&root));
     view.setWantsLayer(true);
-    let opts = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::MouseMoved | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
+    let opts = NSTrackingAreaOptions::MouseEnteredAndExited
+        | NSTrackingAreaOptions::MouseMoved
+        | NSTrackingAreaOptions::ActiveAlways
+        | NSTrackingAreaOptions::InVisibleRect;
     // SAFETY: a vista é a dona e também quem guarda a área (logo abaixo), então as
     // duas acabam juntas; ela responde aos avisos de entrar, mover e sair (os que
     // não define vêm da NSResponder). Sem `userInfo`.
@@ -658,7 +662,13 @@ impl Notch {
         }
         // Ícones: anima o que mudou (clique ou o próprio player).
         if self.media.present() {
-            let st = Playback { playing: self.media.playing, shuffle: self.media.shuffle, repeat: self.media.repeat, muted: self.volume.muted, ..Default::default() };
+            let st = Playback {
+                playing: self.media.playing,
+                shuffle: self.media.shuffle,
+                repeat: self.media.repeat,
+                muted: self.volume.muted,
+                ..Default::default()
+            };
             self.icons.observe(&st);
         } else {
             self.icons.reset_seen();

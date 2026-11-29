@@ -74,7 +74,9 @@ impl UpdateError {
 impl std::fmt::Display for UpdateError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            UpdateError::Network { detail, .. } | UpdateError::Tls(detail) | UpdateError::Protocol(detail) | UpdateError::Internal(detail) => f.write_str(detail),
+            UpdateError::Network { detail, .. } | UpdateError::Tls(detail) | UpdateError::Protocol(detail) | UpdateError::Internal(detail) => {
+                f.write_str(detail)
+            }
             UpdateError::Launch(detail) => write!(f, "abrir a versão nova: {detail}"),
             UpdateError::Http { status, what } => write!(f, "{what} respondeu {status}"),
             UpdateError::TooLarge => f.write_str("resposta grande demais"),

@@ -354,7 +354,8 @@ mod tests {
     use super::*;
 
     const CTX: Ctx = Ctx { bar_below: true, travel: 220.0 };
-    const ALL: [CardAnim; 8] = [CardAnim::Smooth, CardAnim::Slide, CardAnim::Rise, CardAnim::Drop, CardAnim::Pop, CardAnim::Zoom, CardAnim::Fade, CardAnim::None];
+    const ALL: [CardAnim; 8] =
+        [CardAnim::Smooth, CardAnim::Slide, CardAnim::Rise, CardAnim::Drop, CardAnim::Pop, CardAnim::Zoom, CardAnim::Fade, CardAnim::None];
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-3

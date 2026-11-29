@@ -30,7 +30,8 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSEvent, NSPanel, NSResponder, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSEvent, NSPanel, NSResponder, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowCollectionBehavior,
+    NSWindowStyleMask,
 };
 use objc2_core_foundation::{CGPoint, CGSize};
 use objc2_foundation::{NSObject, NSRect, NSTimer};
@@ -222,7 +223,10 @@ impl Overlay {
         window.setBecomesKeyOnlyIfNeeded(true);
         window.setAcceptsMouseMovedEvents(true);
         window.setCollectionBehavior(
-            NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::IgnoresCycle | NSWindowCollectionBehavior::FullScreenAuxiliary,
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle
+                | NSWindowCollectionBehavior::FullScreenAuxiliary,
         );
         let view = LyricsView::new(mtm, rect);
         let root = CALayer::new();
@@ -231,7 +235,10 @@ impl Overlay {
         root.addSublayer(&content);
         view.setLayer(Some(&root));
         view.setWantsLayer(true);
-        let opts = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::MouseMoved | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
+        let opts = NSTrackingAreaOptions::MouseEnteredAndExited
+            | NSTrackingAreaOptions::MouseMoved
+            | NSTrackingAreaOptions::ActiveAlways
+            | NSTrackingAreaOptions::InVisibleRect;
         // SAFETY: a dona é a própria vista, que tem os três métodos do mouse (os
         // dela) e guarda a área (`addTrackingArea`), que cai com ela. Sem
         // `userInfo`.
@@ -354,7 +361,12 @@ impl Overlay {
     /// segundo (D2: o fundo é desfocado e lento; a letra parada em cima dele
     /// não precisa de 60); parado, só o temporizador lento.
     fn schedule(&mut self) {
-        let busy = self.visible && (self.anim.is_some() || self.change.is_some() || self.icons.running() || self.tools != self.tools_target() || self.lyr_at.is_some_and(|t| t.elapsed().as_secs_f32() < LYRIC_FADE));
+        let busy = self.visible
+            && (self.anim.is_some()
+                || self.change.is_some()
+                || self.icons.running()
+                || self.tools != self.tools_target()
+                || self.lyr_at.is_some_and(|t| t.elapsed().as_secs_f32() < LYRIC_FADE));
         let rate = if busy {
             60
         } else if self.visible && self.bg_anim() {
@@ -812,11 +824,28 @@ impl Overlay {
         let lyr_alpha = self.lyr_at.map(|t| (t.elapsed().as_secs_f32() / LYRIC_FADE).min(1.0)).unwrap_or(1.0);
         let pb = self.playback();
         self.icons.observe(&pb);
-        let busy = self.anim.is_some() || self.change.is_some() || self.icons.running() || self.tools != tt || lyr_alpha < 1.0 || self.seek.is_some() || self.vol_drag || self.bg_anim();
+        let busy = self.anim.is_some()
+            || self.change.is_some()
+            || self.icons.running()
+            || self.tools != tt
+            || lyr_alpha < 1.0
+            || self.seek.is_some()
+            || self.vol_drag
+            || self.bg_anim();
         let sig = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (pb.pos.floor() as i64, format!("{:?}{:?}", self.hover, self.pressed), self.cur, pb.playing, (pb.volume * 200.0) as i32, pb.muted, self.scroll.to_bits(), self.tools.to_bits()).hash(&mut h);
+            (
+                pb.pos.floor() as i64,
+                format!("{:?}{:?}", self.hover, self.pressed),
+                self.cur,
+                pb.playing,
+                (pb.volume * 200.0) as i32,
+                pb.muted,
+                self.scroll.to_bits(),
+                self.tools.to_bits(),
+            )
+                .hash(&mut h);
             h.finish()
         };
         if !busy && self.last_sig == Some(sig) {
@@ -826,7 +855,11 @@ impl Overlay {
 
         // Escala: a da tela (e o zoom da letra fora da tela cheia).
         self.bs = screen.backingScaleFactor() as f32;
-        self.s = if self.fullscreen { self.bs } else { self.bs * self.lc().zoom.clamp(crate::lyrics::config::ZOOM_MIN, crate::lyrics::config::ZOOM_MAX) as f32 / 100.0 };
+        self.s = if self.fullscreen {
+            self.bs
+        } else {
+            self.bs * self.lc().zoom.clamp(crate::lyrics::config::ZOOM_MIN, crate::lyrics::config::ZOOM_MAX) as f32 / 100.0
+        };
         let s = self.s;
         self.tr.set_scale(s);
         let focus = self.focus();

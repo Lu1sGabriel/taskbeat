@@ -352,7 +352,14 @@ fn demo_gif() {
     // Músicas de exemplo (nomes fictícios, capa gerada).
     let a = ui::sample_media();
     let art = a.art.clone().unwrap();
-    let song = |title: &str, artist: &str, art: Arc<Image>, dur: f64| MediaInfo { title: title.into(), artist: artist.into(), art: Some(art), dur, pos: 0.0, ..ui::sample_media() };
+    let song = |title: &str, artist: &str, art: Arc<Image>, dur: f64| MediaInfo {
+        title: title.into(),
+        artist: artist.into(),
+        art: Some(art),
+        dur,
+        pos: 0.0,
+        ..ui::sample_media()
+    };
     let songs = [
         song("Midnight Drive", "Aurora Lane", art.clone(), 231.0),
         song("Neon Skyline", "The Lumens", recolor(&art, [2, 0, 1]), 204.0),
@@ -429,7 +436,13 @@ fn demo_gif() {
         let played = if si == 0 { (t.min(2.5) - start) + (t - 3.2).max(0.0) } else { t - start };
         media.pos = pos0 + played.max(0.0) as f64;
         media.playing = !paused;
-        let colors = Colors { palette: cfg.palette, accent: [0.93, 0.32, 0.62], accent_light: [0.98, 0.62, 0.80], light_taskbar: false, album: media.art.as_ref().map(|a| a.vibrant) };
+        let colors = Colors {
+            palette: cfg.palette,
+            accent: [0.93, 0.32, 0.62],
+            accent_light: [0.98, 0.62, 0.80],
+            light_taskbar: false,
+            album: media.art.as_ref().map(|a| a.vibrant),
+        };
         let pb = Playback { playing: !paused, shuffle: media.shuffle, repeat: media.repeat, pos: media.pos, seek_preview: None, volume: 0.62, muted: false };
 
         // Card: abre após o clique (1.3 s) e fecha quando o mouse sai (5.0 s).
@@ -439,8 +452,26 @@ fn demo_gif() {
         {
             let mut cv = Canvas::new(W as usize, H as usize, &mut px);
             let widget = layer(wl.width, 40.0 * s, |c| {
-                let it = Interact { hover: on_widget.then_some(Hit::Info), pressed: (on_widget && pressed(t, 1.25)).then_some(Hit::Info), drag: None, ..Default::default() };
-                let fr = WidgetFrame { cfg: &cfg, media: &media, theme: ui::widget_theme(&cfg, &colors, &media), colors: &colors, it, pb, time: t, viz: None, flyout_open: open > 0.5, s, change: None, launchers: &[] };
+                let it = Interact {
+                    hover: on_widget.then_some(Hit::Info),
+                    pressed: (on_widget && pressed(t, 1.25)).then_some(Hit::Info),
+                    drag: None,
+                    ..Default::default()
+                };
+                let fr = WidgetFrame {
+                    cfg: &cfg,
+                    media: &media,
+                    theme: ui::widget_theme(&cfg, &colors, &media),
+                    colors: &colors,
+                    it,
+                    pb,
+                    time: t,
+                    viz: None,
+                    flyout_open: open > 0.5,
+                    s,
+                    change: None,
+                    launchers: &[],
+                };
                 ui::draw_widget(c, &mut tr, &wl, &fr);
             });
             cv.draw_image(wrect, &widget, 0.0, 1.0);
@@ -456,7 +487,20 @@ fn demo_gif() {
                     };
                     let down = pressed(t, 2.5) || pressed(t, 3.2) || pressed(t, 4.0);
                     let it = Interact { hover, pressed: if down { hover } else { None }, drag: None, ..Default::default() };
-                    let fr = CardFrame { cfg: &cfg, colors: &colors, media: &media, theme: ui::card_theme(&cfg, &colors, &media), it, pb, s, backdrop: None, hint: None, launchers: &[], viz: None, mixer: None };
+                    let fr = CardFrame {
+                        cfg: &cfg,
+                        colors: &colors,
+                        media: &media,
+                        theme: ui::card_theme(&cfg, &colors, &media),
+                        it,
+                        pb,
+                        s,
+                        backdrop: None,
+                        hint: None,
+                        launchers: &[],
+                        viz: None,
+                        mixer: None,
+                    };
                     ui::draw_card(c, &mut tr, &cl, &fr);
                 });
                 let slide = ((1.0 - open) * 14.0 * s).round();
@@ -468,7 +512,13 @@ fn demo_gif() {
             let total = cfg.popup_secs as f32 * 0.6;
             if (0.0..total).contains(&tp) {
                 let (uw, uh) = ui::upnext_size(s);
-                let e = if tp < 0.45 { ui::ease_out_cubic(tp / 0.45) } else if tp > total - 0.4 { 1.0 - ui::ease_out_cubic((tp - (total - 0.4)) / 0.4) } else { 1.0 };
+                let e = if tp < 0.45 {
+                    ui::ease_out_cubic(tp / 0.45)
+                } else if tp > total - 0.4 {
+                    1.0 - ui::ease_out_cubic((tp - (total - 0.4)) / 0.4)
+                } else {
+                    1.0
+                };
                 let pop = layer(uw, uh, |c| {
                     let th = ui::card_theme(&cfg, &colors, &media);
                     ui::draw_upnext(c, &mut tr, &cfg, &colors, &media, &th, s, tp, total, None);
@@ -483,7 +533,13 @@ fn demo_gif() {
             let secs = cfg.osd_duration as f32 / 10.0;
             if (0.0..secs).contains(&to) {
                 let (ow, oh) = ui::osd_size(s, &cfg);
-                let e = if to < 0.25 { ui::ease_out_cubic(to / 0.25) } else if to > secs - 0.3 { 1.0 - ui::ease_out_cubic((to - (secs - 0.3)) / 0.3) } else { 1.0 };
+                let e = if to < 0.25 {
+                    ui::ease_out_cubic(to / 0.25)
+                } else if to > secs - 0.3 {
+                    1.0 - ui::ease_out_cubic((to - (secs - 0.3)) / 0.3)
+                } else {
+                    1.0
+                };
                 let osd = layer(ow, oh, |c| {
                     let th = ui::osd_theme(&cfg, &colors);
                     ui::draw_osd(c, &mut tr, &cfg, &colors, &th, s, crate::i18n::tr("Caps Lock"), false, true, to, None);
@@ -539,7 +595,15 @@ fn mac_gif(name: &str, has_notch: bool) {
     tr.set_scale(S);
     let a = ui::sample_media();
     let art = a.art.clone().unwrap();
-    let song = |title: &str, artist: &str, album: &str, art: Arc<Image>, dur: f64| MediaInfo { title: title.into(), artist: artist.into(), album: album.into(), art: Some(art), dur, pos: 0.0, ..ui::sample_media() };
+    let song = |title: &str, artist: &str, album: &str, art: Arc<Image>, dur: f64| MediaInfo {
+        title: title.into(),
+        artist: artist.into(),
+        album: album.into(),
+        art: Some(art),
+        dur,
+        pos: 0.0,
+        ..ui::sample_media()
+    };
     let songs = [
         song("Midnight Drive", "Aurora Lane", "City Lights", art.clone(), 231.0),
         song("Neon Skyline", "The Lumens", "Afterglow", recolor(&art, [2, 0, 1]), 204.0),
@@ -656,11 +720,7 @@ fn mac_gif(name: &str, has_notch: bool) {
         let lx = mx - ox;
         let hover = if open > 0.85 { l.hit(lx, my, true) } else { None };
         let down = pressed(t, 2.6) || pressed(t, 3.3) || pressed(t, 4.2);
-        let change = if (4.2..4.75).contains(&t) {
-            Some((&songs[0], (t - 4.2) / 0.55))
-        } else {
-            None
-        };
+        let change = if (4.2..4.75).contains(&t) { Some((&songs[0], (t - 4.2) / 0.55)) } else { None };
         let fr = NotchFrame {
             cfg: &cfg,
             colors: &colors,
@@ -691,7 +751,13 @@ fn mac_gif(name: &str, has_notch: bool) {
             let secs = cfg.osd_duration as f32 / 10.0;
             if (0.0..secs).contains(&to) {
                 let (ow, oh) = ui::osd_size(S, &cfg);
-                let e = if to < 0.3 { ui::ease_enter(to / 0.3) } else if to > secs - 0.22 { 1.0 - ui::ease_exit((to - (secs - 0.22)) / 0.22) } else { 1.0 };
+                let e = if to < 0.3 {
+                    ui::ease_enter(to / 0.3)
+                } else if to > secs - 0.22 {
+                    1.0 - ui::ease_exit((to - (secs - 0.22)) / 0.22)
+                } else {
+                    1.0
+                };
                 let osd = layer(ow, oh, |c| {
                     let th = ui::osd_theme(&cfg, &colors0);
                     ui::draw_osd(c, &mut tr, &cfg, &colors0, &th, S, crate::i18n::tr("Caps Lock"), false, true, to, None);
@@ -755,7 +821,13 @@ fn anim_grid(styles: &[CardAnim], cols: usize, s: f32, slow: f32, speed: AnimSpe
     let mut tr = TextRenderer::new();
     tr.set_scale(s);
     let media = ui::sample_media();
-    let colors = Colors { palette: cfg.palette, accent: [0.93, 0.32, 0.62], accent_light: [0.98, 0.62, 0.80], light_taskbar: false, album: media.art.as_ref().map(|a| a.vibrant) };
+    let colors = Colors {
+        palette: cfg.palette,
+        accent: [0.93, 0.32, 0.62],
+        accent_light: [0.98, 0.62, 0.80],
+        light_taskbar: false,
+        album: media.art.as_ref().map(|a| a.vibrant),
+    };
     let pb = Playback { playing: true, shuffle: media.shuffle, repeat: media.repeat, pos: 96.0, seek_preview: None, volume: 0.62, muted: false };
     let theme = ui::card_theme(&cfg, &colors, &media);
     let cl = CLayout::build(s, &cfg, true).with_mixer(Some(0), 0.0, 0.0, crate::shared::MIXER_ROWS, s);
@@ -766,12 +838,38 @@ fn anim_grid(styles: &[CardAnim], cols: usize, s: f32, slow: f32, speed: AnimSpe
     let empty = crate::shared::MixerState::default();
     let viz: &[f32] = &[0.55, 0.9, 0.62, 0.38, 0.74, 0.5];
     let card = layer(cl.w, cl.h, |c| {
-        let f = CardFrame { cfg: &cfg, colors: &colors, media: &media, theme, it: Interact::default().styled(&cfg), pb, s, backdrop: None, hint: None, launchers: &[], viz: Some(viz), mixer: Some(&empty) };
+        let f = CardFrame {
+            cfg: &cfg,
+            colors: &colors,
+            media: &media,
+            theme,
+            it: Interact::default().styled(&cfg),
+            pb,
+            s,
+            backdrop: None,
+            hint: None,
+            launchers: &[],
+            viz: Some(viz),
+            mixer: Some(&empty),
+        };
         ui::draw_card(c, &mut tr, &cl, &f);
     });
     let widget = |open: bool, tr: &mut TextRenderer| {
         layer(wl.width, 40.0 * s, |c| {
-            let fr = WidgetFrame { cfg: &cfg, media: &media, theme: ui::widget_theme(&cfg, &colors, &media), colors: &colors, it: Interact::default().styled(&cfg), pb, time: 1.0, viz: None, flyout_open: open, s, change: None, launchers: &[] };
+            let fr = WidgetFrame {
+                cfg: &cfg,
+                media: &media,
+                theme: ui::widget_theme(&cfg, &colors, &media),
+                colors: &colors,
+                it: Interact::default().styled(&cfg),
+                pb,
+                time: 1.0,
+                viz: None,
+                flyout_open: open,
+                s,
+                change: None,
+                launchers: &[],
+            };
             ui::draw_widget(c, tr, &wl, &fr);
         })
     };

@@ -146,7 +146,10 @@ fn process_client(pid: u32) -> Result<IAudioClient> {
         params: AUDIOCLIENT_ACTIVATION_PARAMS {
             ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
             Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
-                ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS { TargetProcessId: pid, ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE },
+                ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+                    TargetProcessId: pid,
+                    ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+                },
             },
         },
         pv: std::mem::ManuallyDrop::new(PROPVARIANT::default()),
@@ -165,7 +168,8 @@ fn process_client(pid: u32) -> Result<IAudioClient> {
     let handler: IActivateAudioInterfaceCompletionHandler = Activated(signal.clone()).into();
     // SAFETY: o nome é estático, e o `pv` (com o que ele aponta) está no heap até a ativação
     // terminar; o `handler` é contado, e o Windows guarda a referência dele.
-    let started = unsafe { ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &IAudioClient::IID, Some((&raw const (*ask).pv).cast()), &handler) };
+    let started =
+        unsafe { ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &IAudioClient::IID, Some((&raw const (*ask).pv).cast()), &handler) };
     let op = match started {
         Ok(op) => op,
         Err(e) => {
@@ -429,10 +433,7 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
         _ => {
             // SAFETY: a única soltura neste caminho, que sai em seguida; `tag` e `bits` são cópias.
             unsafe { CoTaskMemFree(Some(fmt_ptr as _)) };
-            return Err(windows::core::Error::new(
-                windows::Win32::Foundation::E_NOTIMPL,
-                format!("formato de mix não suportado: tag={tag} bits={bits}"),
-            ));
+            return Err(windows::core::Error::new(windows::Win32::Foundation::E_NOTIMPL, format!("formato de mix não suportado: tag={tag} bits={bits}")));
         }
     };
     let block_align = fmt.nBlockAlign as usize;
@@ -569,14 +570,7 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
 /// # Safety
 /// `capture` tem de ser de um cliente inicializado com um formato de `block_align` bytes por
 /// quadro: é com ele que o tamanho de cada pacote é calculado.
-unsafe fn drain(
-    capture: &IAudioCaptureClient,
-    shared: &Shared,
-    channels: usize,
-    block_align: usize,
-    kind: SampleKind,
-    quiet_peak: f32,
-) -> Result<Heard> {
+unsafe fn drain(capture: &IAudioCaptureClient, shared: &Shared, channels: usize, block_align: usize, kind: SampleKind, quiet_peak: f32) -> Result<Heard> {
     let mut heard = Heard::Nothing;
     loop {
         // SAFETY: a interface é emprestada e não é `Send`: é a thread que a criou.
@@ -910,8 +904,16 @@ mod tests {
                 }
             }
             let got = frames_total as f64 / rate as f64 / t0.elapsed().as_secs_f64() * 100.0;
-            println!("{name} pedido {} ms: SetEventHandle {set:?}, GetBufferSize {:?} ({:.1} ms), leu {got:.1}% do áudio, {gaps} buracos, {silent} pacotes marcados silêncio, {empty}/30 leituras vazias", dur / 10_000, size.as_ref().ok(), size.as_ref().map_or(-1.0, |s| *s as f64 / rate as f64 * 1000.0));
-            println!("    idade do 1º e do último pacote em cada leitura (ms), pacotes: {:?}", old.iter().skip(5).take(4).map(|(a, b, n)| (a.round(), b.round(), n)).collect::<Vec<_>>());
+            println!(
+                "{name} pedido {} ms: SetEventHandle {set:?}, GetBufferSize {:?} ({:.1} ms), leu {got:.1}% do áudio, {gaps} buracos, {silent} pacotes marcados silêncio, {empty}/30 leituras vazias",
+                dur / 10_000,
+                size.as_ref().ok(),
+                size.as_ref().map_or(-1.0, |s| *s as f64 / rate as f64 * 1000.0)
+            );
+            println!(
+                "    idade do 1º e do último pacote em cada leitura (ms), pacotes: {:?}",
+                old.iter().skip(5).take(4).map(|(a, b, n)| (a.round(), b.round(), n)).collect::<Vec<_>>()
+            );
             let _ = client.Stop();
         };
         // SAFETY: MTA pelo `_com`. O `f` (um `WAVEFORMATEX`, `packed(1)`) é lido e entregue ao
@@ -927,7 +929,15 @@ mod tests {
                 run(if ev != 0 { "sistema, evento" } else { "sistema, sem evento" }, &c, lb | ev, dur, f, rate);
                 CoTaskMemFree(Some(f as _));
             }
-            let fmt = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_IEEE_FLOAT, nChannels: 2, nSamplesPerSec: PROCESS_RATE, nAvgBytesPerSec: PROCESS_RATE * 8, nBlockAlign: 8, wBitsPerSample: 32, cbSize: 0 };
+            let fmt = WAVEFORMATEX {
+                wFormatTag: WAVE_FORMAT_IEEE_FLOAT,
+                nChannels: 2,
+                nSamplesPerSec: PROCESS_RATE,
+                nAvgBytesPerSec: PROCESS_RATE * 8,
+                nBlockAlign: 8,
+                wBitsPerSample: 32,
+                cbSize: 0,
+            };
             let fl = lb | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
             for dur in [0i64, 1_000_000, 2_000_000] {
                 run("processo, evento", &process_client(std::process::id()).unwrap(), fl, dur, &fmt, PROCESS_RATE);

@@ -29,11 +29,13 @@ use windows::Win32::Foundation::{CloseHandle, ERROR_BROKEN_PIPE, ERROR_IO_PENDIN
 use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
 use windows::Win32::Security::{GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenSessionId, TokenUser};
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile,
-    SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, WriteFile,
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_NONE, OPEN_EXISTING,
+    PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT, WriteFile,
 };
 use windows::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
-use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW};
+use windows::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
+};
 use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcess, INFINITE, OpenProcessToken, ResetEvent, SetEvent, WaitForSingleObject};
 use windows::core::{HSTRING, Owned, PCWSTR, PWSTR};
 
@@ -325,7 +327,10 @@ impl Book {
 /// "Chrome") ou pelo nome que a extensão manda ("Brave", "Edge", "Chrome").
 fn browser_key(s: &str) -> Option<&'static str> {
     let s = s.to_lowercase();
-    [("edge", "edge"), ("brave", "brave"), ("vivaldi", "vivaldi"), ("opera", "opera"), ("chrom", "chrome")].into_iter().find(|(k, _)| s.contains(k)).map(|(_, v)| v)
+    [("edge", "edge"), ("brave", "brave"), ("vivaldi", "vivaldi"), ("opera", "opera"), ("chrom", "chrome")]
+        .into_iter()
+        .find(|(k, _)| s.contains(k))
+        .map(|(_, v)| v)
 }
 
 // ---------------------------------------------------------------- estado global
@@ -550,7 +555,8 @@ fn serve(shared: &Arc<Shared>) -> io::Result<()> {
     let mut sd = PSECURITY_DESCRIPTOR::default();
     // SAFETY: o texto é um `HSTRING` temporário, vivo até a chamada voltar, e `sd` é local; o
     // descritor devolvido é nosso e vai para o `_sd` logo abaixo.
-    unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)")), SDDL_REVISION_1, &mut sd, None) }.map_err(win_err)?;
+    unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)")), SDDL_REVISION_1, &mut sd, None) }
+        .map_err(win_err)?;
     // SAFETY: veio do `LocalAlloc` da chamada acima (que deu certo), e só o `_sd` o solta:
     // "call the LocalFree function". Vivo até o fim de `serve()`, porque o
     // SECURITY_ATTRIBUTES aponta para ele em todo CreateNamedPipeW do laço.
@@ -565,7 +571,18 @@ fn serve(shared: &Arc<Shared>) -> io::Result<()> {
         let flags = FILE_FLAG_OVERLAPPED | PIPE_ACCESS_DUPLEX | if first { FILE_FLAG_FIRST_PIPE_INSTANCE } else { Default::default() };
         // SAFETY: o `name` e a `sa` vivem até o fim de `serve()`, e o descritor para o qual ela
         // aponta também (`_sd`); o handle inválido é conferido logo abaixo.
-        let h = unsafe { CreateNamedPipeW(&name, flags, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES, 16 * 1024, 16 * 1024, 0, Some(&sa)) };
+        let h = unsafe {
+            CreateNamedPipeW(
+                &name,
+                flags,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                PIPE_UNLIMITED_INSTANCES,
+                16 * 1024,
+                16 * 1024,
+                0,
+                Some(&sa),
+            )
+        };
         if h.is_invalid() {
             let e = io::Error::last_os_error();
             if first {
@@ -742,7 +759,15 @@ fn connect_wait(name: &HSTRING, ready: HANDLE) -> HANDLE {
     // SAFETY: o `name` é emprestado e tem NUL; sem atributos nem modelo. O handle devolvido
     // passa a quem chama, e o `host_pipe` o põe num `Pipe`.
     let open = || unsafe {
-        CreateFileW(name, (FILE_GENERIC_READ | FILE_GENERIC_WRITE).0, FILE_SHARE_NONE, None, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, None)
+        CreateFileW(
+            name,
+            (FILE_GENERIC_READ | FILE_GENERIC_WRITE).0,
+            FILE_SHARE_NONE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+            None,
+        )
     };
     loop {
         match open() {
@@ -819,7 +844,9 @@ mod live {
     #[test]
     #[ignore]
     fn host_relay() {
-        let exe = std::env::var("TASKBEAT_EXE").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(r"target\release\taskbeat.exe"));
+        let exe = std::env::var("TASKBEAT_EXE")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|_| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(r"target\release\taskbeat.exe"));
         assert!(exe.exists(), "sem {}", exe.display());
         let mut child = Command::new("cmd.exe")
             .arg("/d")
@@ -989,7 +1016,15 @@ mod tests {
         let m = parse(br#"{"t":"player","id":"42","title":"Thanatos","artist":"M83","album":"x","playing":true,"shuffle":true,"repeat":"ONE"}"#);
         assert_eq!(
             m,
-            Some(FromExt::Player(PlayerMsg { id: "42".into(), title: "Thanatos".into(), artist: "M83".into(), playing: true, shuffle: Some(true), repeat: Some("ONE".into()), art: String::new() }))
+            Some(FromExt::Player(PlayerMsg {
+                id: "42".into(),
+                title: "Thanatos".into(),
+                artist: "M83".into(),
+                playing: true,
+                shuffle: Some(true),
+                repeat: Some("ONE".into()),
+                art: String::new()
+            }))
         );
         // A capa em alta resolução (extensão 1.1).
         let m = parse(br#"{"t":"player","id":"9","title":"Swim","art":"https://lh3.googleusercontent.com/x=w1200-h1200-l90-rj"}"#);
@@ -1012,7 +1047,15 @@ mod tests {
     }
 
     fn player(id: &str, title: &str, playing: bool, shuffle: Option<bool>) -> FromExt {
-        FromExt::Player(PlayerMsg { id: id.into(), title: title.into(), artist: String::new(), playing, shuffle, repeat: shuffle.map(|_| "ALL".into()), art: String::new() })
+        FromExt::Player(PlayerMsg {
+            id: id.into(),
+            title: title.into(),
+            artist: String::new(),
+            playing,
+            shuffle,
+            repeat: shuffle.map(|_| "ALL".into()),
+            art: String::new(),
+        })
     }
 
     #[test]

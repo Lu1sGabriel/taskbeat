@@ -93,7 +93,8 @@ fn append(path: &Path, text: &str) {
 /// A mensagem sem o que ela cita: some tudo entre aspas ou crases, menos os
 /// nomes do próprio Rust. Uma aspa sem par corta o resto.
 fn redact(msg: &str) -> String {
-    const KEEP: &[&str] = &["Result::unwrap()", "Option::unwrap()", "Result::unwrap_err()", "Err", "Ok", "None", "Some", "(left == right)", "left == right", "left != right"];
+    const KEEP: &[&str] =
+        &["Result::unwrap()", "Option::unwrap()", "Result::unwrap_err()", "Err", "Ok", "None", "Some", "(left == right)", "left == right", "left != right"];
     let mut out = String::new();
     let mut rest = msg.lines().next().unwrap_or("");
     while let Some(i) = rest.find(['"', '`', '\'', '‘', '“']) {
@@ -182,8 +183,14 @@ mod tests {
         let unwrap = text(std::panic::catch_unwind(|| std::hint::black_box(Err::<usize, String>(title.into())).unwrap()));
         assert!(unwrap.contains("Secreta") && !redact(&unwrap).contains("Secreta"), "{unwrap}");
         let cases = [
-            ("byte index 4 is not a char boundary; it is inside 'ç' (bytes 3..5) of `Canção Secreta`", "byte index 4 is not a char boundary; it is inside … (bytes 3..5) of …"),
-            ("called `Result::unwrap()` on an `Err` value: Error { path: \"C:\\\\Músicas\\\\a.mp3\" }", "called Result::unwrap() on an Err value: Error { path: … }"),
+            (
+                "byte index 4 is not a char boundary; it is inside 'ç' (bytes 3..5) of `Canção Secreta`",
+                "byte index 4 is not a char boundary; it is inside … (bytes 3..5) of …",
+            ),
+            (
+                "called `Result::unwrap()` on an `Err` value: Error { path: \"C:\\\\Músicas\\\\a.mp3\" }",
+                "called Result::unwrap() on an Err value: Error { path: … }",
+            ),
             ("called `Option::unwrap()` on a `None` value", "called Option::unwrap() on a None value"),
             ("index out of bounds: the len is 6 but the index is 6", "index out of bounds: the len is 6 but the index is 6"),
             ("abriu \"uma aspa sem par", "abriu …"),

@@ -321,9 +321,12 @@ fn serve(conn: &Connection, ctx: &Ctx) -> bool {
         b.property("TextDirection").get(|_, _| Ok("ltr".to_string()));
         b.property("Status").get(|_, _| Ok("normal".to_string()));
         b.property("IconThemePath").get(|_, _| Ok(Vec::<String>::new()));
-        b.method("GetLayout", ("parentId", "recursionDepth", "propertyNames"), ("revision", "layout"), |_, ctx, (parent, _depth, _names): (i32, i32, Vec<String>)| {
-            Ok((REVISION.load(Ordering::Relaxed), layout(ctx, parent)))
-        });
+        b.method(
+            "GetLayout",
+            ("parentId", "recursionDepth", "propertyNames"),
+            ("revision", "layout"),
+            |_, ctx, (parent, _depth, _names): (i32, i32, Vec<String>)| Ok((REVISION.load(Ordering::Relaxed), layout(ctx, parent))),
+        );
         b.method("GetGroupProperties", ("ids", "propertyNames"), ("properties",), |_, ctx, (ids, _names): (Vec<i32>, Vec<String>)| {
             let ids = if ids.is_empty() { LAYOUT.iter().map(|(i, _)| *i).collect() } else { ids };
             Ok((ids.into_iter().map(|id| (id, props_of(ctx, id))).collect::<Vec<_>>(),))

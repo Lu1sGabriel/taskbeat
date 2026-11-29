@@ -671,7 +671,20 @@ fn blit_scaled(cv: &mut Canvas, m: &crate::render::Mask, x: f32, y: f32, px: f32
 /// linhas apagadas quebram na mesma proporção da grande, então a troca é a
 /// mesma máscara crescendo ou encolhendo (e parada, cada uma na sua nitidez).
 #[allow(clippy::too_many_arguments)]
-fn synced(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, lines: &[Line], focus: f32, big: Font, dim: Font, center: bool, fg: Rgb, anchor: f32, shadow: bool, s: f32) {
+fn synced(
+    cv: &mut Canvas,
+    tr: &mut TextRenderer,
+    r: RectF,
+    lines: &[Line],
+    focus: f32,
+    big: Font,
+    dim: Font,
+    center: bool,
+    fg: Rgb,
+    anchor: f32,
+    shadow: bool,
+    s: f32,
+) {
     let n = lines.len();
     if n == 0 || r.w < 10.0 || r.h < 10.0 {
         return;
@@ -962,7 +975,13 @@ fn compact_header(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th:
     let clip = cv.clip_rect();
     cv.set_clip(clip.intersect(RectF::new(g.title.x, g.art.y - 2.0 * s, g.title.w, g.art.h + 4.0 * s)));
     let mut texts = |cv: &mut Canvas, mi: &MediaInfo, alpha: f32, dy: f32| {
-        let title = if !mi.present() { crate::i18n::tr("Nada tocando").to_string() } else if mi.title.is_empty() { mi.app.clone() } else { mi.title.clone() };
+        let title = if !mi.present() {
+            crate::i18n::tr("Nada tocando").to_string()
+        } else if mi.title.is_empty() {
+            mi.app.clone()
+        } else {
+            mi.title.clone()
+        };
         let tm = tr.mask(&title, Font::Title, g.title.w as i32, g.title.h as i32, Align::Left);
         blit_text(cv, &tm, g.title.x, g.title.y + dy, th.fg, alpha, shadow, s);
         if !mi.artist.is_empty() {
@@ -1034,7 +1053,17 @@ thread_local! {
 /// Capa, título e artista da tela cheia (guardados entre quadros), com
 /// opacidade `alpha` e deslocados `dy` px (troca de música).
 #[allow(clippy::too_many_arguments)]
-fn fullscreen_left(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, m: &MediaInfo, art: Option<&crate::render::Image>, th: &Theme, s: f32, alpha: f32, dy: f32) {
+fn fullscreen_left(
+    cv: &mut Canvas,
+    tr: &mut TextRenderer,
+    g: &Geo,
+    m: &MediaInfo,
+    art: Option<&crate::render::Image>,
+    th: &Theme,
+    s: f32,
+    alpha: f32,
+    dy: f32,
+) {
     if alpha <= 0.003 {
         return;
     }
@@ -1057,7 +1086,13 @@ fn fullscreen_left(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, m: &MediaInf
                 }
                 None => ui::draw_art(&mut lc, tr, off(g.art), m, th, crate::config::Shape::Rounded, s, None),
             }
-            let title = if !m.present() { crate::i18n::tr("Nada tocando").to_string() } else if m.title.is_empty() { m.app.clone() } else { m.title.clone() };
+            let title = if !m.present() {
+                crate::i18n::tr("Nada tocando").to_string()
+            } else if m.title.is_empty() {
+                m.app.clone()
+            } else {
+                m.title.clone()
+            };
             let (t, a) = (off(g.title), off(g.artist));
             ui::text(&mut lc, tr, &title, Font::TitleXl, t.x, t.y, t.w, t.h, [1.0; 3], 1.0);
             ui::text(&mut lc, tr, &ui::artist_album(m), Font::SubtitleXl, a.x, a.y, a.w, a.h, [1.0; 3], 0.7);
@@ -1091,7 +1126,18 @@ fn fullscreen(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th: &Th
     let pos = t as f64 * m.dur;
     if v.lc.show_time {
         ui::text(cv, tr, &ui::fmt_time(pos), Font::Body, g.bar.x, g.bar.bottom() + 8.0 * s, 90.0 * s, 20.0 * s, fg, 0.6);
-        ui::text_right(cv, tr, &format!("-{}", ui::fmt_time((m.dur - pos).max(0.0))), Font::Body, g.bar.right(), g.bar.bottom() + 8.0 * s, 20.0 * s, fg, 0.6, s);
+        ui::text_right(
+            cv,
+            tr,
+            &format!("-{}", ui::fmt_time((m.dur - pos).max(0.0))),
+            Font::Body,
+            g.bar.right(),
+            g.bar.bottom() + 8.0 * s,
+            20.0 * s,
+            fg,
+            0.6,
+            s,
+        );
     }
     // Controles.
     let it = v.it.styled(v.card_cfg);
@@ -1324,7 +1370,10 @@ mod tests {
         for (cw, ch) in [(370.0, 450.0), (900.0, 200.0), (600.0, 600.0)] {
             let rs: Vec<RectF> = Position::GRID.iter().map(|p| guide_rect(cw, ch, p.frac().unwrap(), area, 16.0)).collect();
             for (i, a) in rs.iter().enumerate() {
-                assert!(a.x >= area.x - 0.01 && a.right() <= area.right() + 0.01 && a.y >= area.y - 0.01 && a.bottom() <= area.bottom() + 0.01, "{cw}x{ch}: {i} fora da área");
+                assert!(
+                    a.x >= area.x - 0.01 && a.right() <= area.right() + 0.01 && a.y >= area.y - 0.01 && a.bottom() <= area.bottom() + 0.01,
+                    "{cw}x{ch}: {i} fora da área"
+                );
                 assert!((a.w / a.h - cw / ch).abs() < 0.01, "{cw}x{ch}: {i} mudou a proporção");
                 for (j, b) in rs.iter().enumerate().skip(i + 1) {
                     assert!(!overlap(*a, *b), "{cw}x{ch}: {i} e {j} se sobrepõem");
@@ -1360,7 +1409,9 @@ mod tests {
         let mut px = vec![0u32; w * h];
         {
             let mut cv = Canvas::new(w, h, &mut px);
-            cv.fill_rrect_ca(0.0, 0.0, w as f32, h as f32, 0.0, |x, y| (lerp3([0.10, 0.18, 0.45], [0.35, 0.20, 0.55], (x / w as f32 + y / h as f32) / 2.0), 1.0));
+            cv.fill_rrect_ca(0.0, 0.0, w as f32, h as f32, 0.0, |x, y| {
+                (lerp3([0.10, 0.18, 0.45], [0.35, 0.20, 0.55], (x / w as f32 + y / h as f32) / 2.0), 1.0)
+            });
             draw_guides(&mut cv, &mut tr, &slots, [0.93, 0.32, 0.62], 12.0, 1.0);
         }
         save("lyrics-guides", w, h, &px);
@@ -1423,11 +1474,31 @@ mod tests {
             {
                 let mut cv = Canvas::new(w, h, &mut px);
                 // Fundo de "área de trabalho" para ver as sombras e o "sem fundo".
-                cv.fill_rrect_ca(0.0, 0.0, w as f32, h as f32, 0.0, |x, y| (lerp3([0.10, 0.18, 0.45], [0.35, 0.20, 0.55], (x / w as f32 + y / h as f32) / 2.0), 1.0));
+                cv.fill_rrect_ca(0.0, 0.0, w as f32, h as f32, 0.0, |x, y| {
+                    (lerp3([0.10, 0.18, 0.45], [0.35, 0.20, 0.55], (x / w as f32 + y / h as f32) / 2.0), 1.0)
+                });
                 let hover = (tools > 0.0).then_some(LHit::Lock);
                 let tip = (tools > 0.0).then_some(("Travar a posição (Win+Alt+Shift+L)", 1.0));
                 let toast = notfound.then_some(("Posição travada", 1.0));
-                let v = View { card_cfg: &cc, lc: &lc, colors: &c, media: &media, pb, it: Interact::default(), hover, tools, bg_time: None, hires: None, change: None, mixer: None, lyr_alpha: 1.0, tip, toast, frame, s };
+                let v = View {
+                    card_cfg: &cc,
+                    lc: &lc,
+                    colors: &c,
+                    media: &media,
+                    pb,
+                    it: Interact::default(),
+                    hover,
+                    tools,
+                    bg_time: None,
+                    hires: None,
+                    change: None,
+                    mixer: None,
+                    lyr_alpha: 1.0,
+                    tip,
+                    toast,
+                    frame,
+                    s,
+                };
                 draw(&mut cv, &mut tr, &g, &v);
             }
             save(&format!("{name}.png"), w, h, &px);
@@ -1443,7 +1514,25 @@ mod tests {
         {
             let mut cv = Canvas::new(w, h, &mut px);
             let frame = LyricFrame { lyrics: &lyr, lines: &lines, focus: 3.0, scroll: 0.0 };
-            let v = View { card_cfg: &cc, lc: &lc, colors: &c, media: &media, pb, it: Interact::default(), hover: None, tools: 0.0, bg_time: Some(7.0), hires: None, change: None, mixer: None, lyr_alpha: 1.0, tip: None, toast: None, frame, s: 1.0 };
+            let v = View {
+                card_cfg: &cc,
+                lc: &lc,
+                colors: &c,
+                media: &media,
+                pb,
+                it: Interact::default(),
+                hover: None,
+                tools: 0.0,
+                bg_time: Some(7.0),
+                hires: None,
+                change: None,
+                mixer: None,
+                lyr_alpha: 1.0,
+                tip: None,
+                toast: None,
+                frame,
+                s: 1.0,
+            };
             draw(&mut cv, &mut tr1, &g, &v);
         }
         save("fullscreen.png", w, h, &px);

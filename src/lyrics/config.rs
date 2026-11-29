@@ -43,8 +43,17 @@ pub enum Position {
 }
 
 impl Position {
-    pub const GRID: [Position; 9] =
-        [Position::TopLeft, Position::Top, Position::TopRight, Position::Left, Position::Center, Position::Right, Position::BottomLeft, Position::Bottom, Position::BottomRight];
+    pub const GRID: [Position; 9] = [
+        Position::TopLeft,
+        Position::Top,
+        Position::TopRight,
+        Position::Left,
+        Position::Center,
+        Position::Right,
+        Position::BottomLeft,
+        Position::Bottom,
+        Position::BottomRight,
+    ];
 
     /// Frações (0, 0,5 ou 1) da área livre em x e y; `None` para "Livre".
     pub fn frac(self) -> Option<(f32, f32)> {
@@ -254,7 +263,8 @@ mod tests {
         let c: crate::config::Config = toml::from_str("show_media = true\nversion = 5\n").unwrap();
         assert_eq!(c.lyrics, LyricsConfig::default());
         let mut c2 = c.clone();
-        c2.lyrics = LyricsConfig { show: true, layout: Layout::Caption, position: Position::Free, free_x: 0.25, monitor: 1, locked: true, ..Default::default() };
+        c2.lyrics =
+            LyricsConfig { show: true, layout: Layout::Caption, position: Position::Free, free_x: 0.25, monitor: 1, locked: true, ..Default::default() };
         let text = toml::to_string_pretty(&c2).unwrap();
         assert!(text.contains("[lyrics]"));
         let back: crate::config::Config = toml::from_str(&text).unwrap();

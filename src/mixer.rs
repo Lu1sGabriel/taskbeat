@@ -21,17 +21,17 @@ use crate::render::Image;
 use crate::shared::{MixApp, MixCmd, MixerState, OutDevice, Shared};
 use crate::win::wait;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::{
     AudioSessionDisconnectReason, AudioSessionState, AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole,
     IAudioSessionControl, IAudioSessionControl2, IAudioSessionEvents, IAudioSessionEvents_Impl, IAudioSessionManager2, IAudioSessionNotification,
-    IAudioSessionNotification_Impl, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, ISimpleAudioVolume,
-    MMDeviceEnumerator, eCommunications, eConsole, eMultimedia, eRender,
+    IAudioSessionNotification_Impl, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, ISimpleAudioVolume, MMDeviceEnumerator,
+    eCommunications, eConsole, eMultimedia, eRender,
 };
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoCreateInstance, CoTaskMemFree, STGM_READ};
@@ -888,9 +888,20 @@ mod probe {
                 let dev = col.Item(i).unwrap();
                 let id = super::device_id(&dev);
                 let state = dev.GetState().map(|s| s.0).unwrap_or(0);
-                println!("== {} estado_disp={state} {}{}", super::device_name(&dev), if id == def { "[padrão]" } else { "" }, if id == comm { "[comunicação]" } else { "" });
-                let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { println!("   (sem sessões)"); continue };
-                let Ok(se) = mgr.GetSessionEnumerator() else { println!("   (sem lista)"); continue };
+                println!(
+                    "== {} estado_disp={state} {}{}",
+                    super::device_name(&dev),
+                    if id == def { "[padrão]" } else { "" },
+                    if id == comm { "[comunicação]" } else { "" }
+                );
+                let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+                    println!("   (sem sessões)");
+                    continue;
+                };
+                let Ok(se) = mgr.GetSessionEnumerator() else {
+                    println!("   (sem lista)");
+                    continue;
+                };
                 for k in 0..se.GetCount().unwrap() {
                     let ctl = se.GetSession(k).unwrap();
                     let c2: IAudioSessionControl2 = ctl.cast().unwrap();
@@ -908,4 +919,3 @@ mod probe {
         }
     }
 }
-

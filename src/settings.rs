@@ -188,7 +188,12 @@ enum Kind {
     Toggle,
     Segmented(&'static [&'static str]),
     Choice(&'static [&'static str]),
-    Slider { min: i32, max: i32, step: i32, unit: &'static str },
+    Slider {
+        min: i32,
+        max: i32,
+        step: i32,
+        unit: &'static str,
+    },
     Button(&'static str),
     Info,
     /// Lista dos apps de música achados: interruptor em cada um e arrastar para reordenar.
@@ -283,7 +288,6 @@ const LAUNCHER_PLACES: &[&str] = &["No card", "Na barra", "Nos dois"];
 const ICON_STYLES: &[&str] = &["Preenchidos", "Contorno"];
 const TINTS: &[&str] = &["Neutro", "Cor da capa", "Cor de destaque", "Gradiente da capa", "Capa desfocada"];
 
-
 /// Nomes da opção "Visual do app" (ver `look.rs`) e os valores.
 const LOOKS: &[&str] = &["Palco", "Estúdio", "Ilha"];
 const LOOK_V: &[Look] = &[Look::Palco, Look::Estudio, Look::Ilha];
@@ -307,19 +311,79 @@ const PAGES: &[Page] = &[
         header: None,
         items: &[
             Section("Ligado e desligado"),
-            Row { icon: "\u{E7F4}", title: "Música na barra", desc: "O widget ao lado do relógio, com capa, título e botões", key: Key::ShowMedia, kind: Kind::Toggle },
-            Row { icon: "\u{E9E9}", title: "Barras de áudio", desc: "Mini visualizador ao lado da música; captura o som do PC", key: Key::ShowViz, kind: Kind::Toggle },
-            Row { icon: "\u{E7F0}", title: "Letra na tela", desc: "A letra sincronizada numa janela sempre por cima", key: Key::Lyrics(lyrics_page::LK::Show), kind: Kind::Toggle },
-            Row { icon: "\u{E765}", title: "Aviso de Caps Lock", desc: "Aviso na tela quando as maiúsculas ligam ou desligam", key: Key::CapsOsd, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E7F4}",
+                title: "Música na barra",
+                desc: "O widget ao lado do relógio, com capa, título e botões",
+                key: Key::ShowMedia,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E9E9}",
+                title: "Barras de áudio",
+                desc: "Mini visualizador ao lado da música; captura o som do PC",
+                key: Key::ShowViz,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E7F0}",
+                title: "Letra na tela",
+                desc: "A letra sincronizada numa janela sempre por cima",
+                key: Key::Lyrics(lyrics_page::LK::Show),
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E765}",
+                title: "Aviso de Caps Lock",
+                desc: "Aviso na tela quando as maiúsculas ligam ou desligam",
+                key: Key::CapsOsd,
+                kind: Kind::Toggle,
+            },
             Row { icon: "\u{E768}", title: "A seguir", desc: "Cartão com a próxima música quando a faixa termina", key: Key::Popup, kind: Kind::Toggle },
-            Row { icon: "\u{E7E8}", title: "Iniciar com o Windows", desc: "Abre automaticamente quando você entra no Windows", key: Key::Autostart, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E7E8}",
+                title: "Iniciar com o Windows",
+                desc: "Abre automaticamente quando você entra no Windows",
+                key: Key::Autostart,
+                kind: Kind::Toggle,
+            },
             Section("Visual"),
-            Row { icon: "\u{E771}", title: "Visual do app", desc: "Palco: escuro com a cor da música. Estúdio: grafite e linhas finas. Ilha: vidro fosco", key: Key::Look, kind: Kind::Segmented(LOOKS) },
-            Row { icon: "\u{E7FB}", title: "Cantos", desc: "Menos ou mais arredondado: configurações, barra, card, aviso e letra", key: Key::Corners, kind: Kind::Segmented(ROUNDS) },
-            Row { icon: "\u{E771}", title: "Fundo do card", desc: "Capa desfocada, cor extraída da capa ou acrílico (desfoca o que está atrás)", key: Key::CardStyle, kind: Kind::Segmented(CARD_STYLES) },
-            Row { icon: "\u{E790}", title: "Cor de destaque", desc: "Play, progresso e botões ligados na barra, no card e no \"A seguir\"", key: Key::Accent, kind: Kind::Segmented(ACCENTS) },
+            Row {
+                icon: "\u{E771}",
+                title: "Visual do app",
+                desc: "Palco: escuro com a cor da música. Estúdio: grafite e linhas finas. Ilha: vidro fosco",
+                key: Key::Look,
+                kind: Kind::Segmented(LOOKS),
+            },
+            Row {
+                icon: "\u{E7FB}",
+                title: "Cantos",
+                desc: "Menos ou mais arredondado: configurações, barra, card, aviso e letra",
+                key: Key::Corners,
+                kind: Kind::Segmented(ROUNDS),
+            },
+            Row {
+                icon: "\u{E771}",
+                title: "Fundo do card",
+                desc: "Capa desfocada, cor extraída da capa ou acrílico (desfoca o que está atrás)",
+                key: Key::CardStyle,
+                kind: Kind::Segmented(CARD_STYLES),
+            },
+            Row {
+                icon: "\u{E790}",
+                title: "Cor de destaque",
+                desc: "Play, progresso e botões ligados na barra, no card e no \"A seguir\"",
+                key: Key::Accent,
+                kind: Kind::Segmented(ACCENTS),
+            },
             Section("Todas as opções"),
-            Row { icon: "\u{E7F4}", title: "Barra de tarefas", desc: "Conteúdo, botões, fundo, posição e barras de áudio", key: Key::About, kind: Kind::Link(1) },
+            Row {
+                icon: "\u{E7F4}",
+                title: "Barra de tarefas",
+                desc: "Conteúdo, botões, fundo, posição e barras de áudio",
+                key: Key::About,
+                kind: Kind::Link(1),
+            },
             Row { icon: "\u{E7C4}", title: "Card", desc: "Estilo, botões, animação e o \"A seguir\"", key: Key::About, kind: Kind::Link(2) },
             Row { icon: "\u{E7F0}", title: "Letras", desc: "Janela, posição, aparência e de onde vem a letra", key: Key::About, kind: Kind::Link(3) },
             Row { icon: "\u{E765}", title: "Caps Lock", desc: "Avisos, aparência e onde aparecem", key: Key::About, kind: Kind::Link(4) },
@@ -336,56 +400,218 @@ const PAGES: &[Page] = &[
         header: None,
         items: &[
             Section("Conteúdo"),
-            Row { icon: "\u{E8D6}", title: "Mostrar música na barra", desc: "Capa, título e artista; clique para abrir o card", key: Key::ShowMedia, kind: Kind::Toggle },
-            Row { icon: "\u{E7B3}", title: "Sempre visível", desc: "Fica na barra mesmo sem nada tocando (\"Nada tocando\")", key: Key::AlwaysShow, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E8D6}",
+                title: "Mostrar música na barra",
+                desc: "Capa, título e artista; clique para abrir o card",
+                key: Key::ShowMedia,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E7B3}",
+                title: "Sempre visível",
+                desc: "Fica na barra mesmo sem nada tocando (\"Nada tocando\")",
+                key: Key::AlwaysShow,
+                kind: Kind::Toggle,
+            },
             Row { icon: "\u{E77B}", title: "Mostrar artista", desc: "Segunda linha embaixo do título", key: Key::ShowArtist, kind: Kind::Toggle },
-            Row { icon: "\u{E8C4}", title: "Segunda linha", desc: "O que aparece embaixo do título", key: Key::SecondLine, kind: Kind::Segmented(SECOND_LINES) },
-            Row { icon: "\u{E9E9}", title: "Indicador \"tocando agora\"", desc: "Mini equalizador animado ao lado do título", key: Key::Indicator, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E8C4}",
+                title: "Segunda linha",
+                desc: "O que aparece embaixo do título",
+                key: Key::SecondLine,
+                kind: Kind::Segmented(SECOND_LINES),
+            },
+            Row {
+                icon: "\u{E9E9}",
+                title: "Indicador \"tocando agora\"",
+                desc: "Mini equalizador animado ao lado do título",
+                key: Key::Indicator,
+                kind: Kind::Toggle,
+            },
             Row { icon: "\u{E916}", title: "Barra de progresso", desc: "Linha fina com o andamento da música", key: Key::TaskbarProgress, kind: Kind::Toggle },
-            Row { icon: "\u{E895}", title: "Animar troca de música", desc: "O título novo desliza e a capa nova aparece suavemente", key: Key::TrackAnim, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E895}",
+                title: "Animar troca de música",
+                desc: "O título novo desliza e a capa nova aparece suavemente",
+                key: Key::TrackAnim,
+                kind: Kind::Toggle,
+            },
             Section("Capa e texto"),
             Row { icon: "\u{E91B}", title: "Formato da capa", desc: "Como a capa aparece na barra", key: Key::CoverShape, kind: Kind::Segmented(SHAPES) },
-            Row { icon: "\u{E740}", title: "Tamanho da capa", desc: "Capa menor deixa o widget mais discreto", key: Key::CoverSize, kind: Kind::Segmented(COVER_SIZES) },
+            Row {
+                icon: "\u{E740}",
+                title: "Tamanho da capa",
+                desc: "Capa menor deixa o widget mais discreto",
+                key: Key::CoverSize,
+                kind: Kind::Segmented(COVER_SIZES),
+            },
             Row { icon: "\u{E8E9}", title: "Tamanho do texto", desc: "Título e segunda linha", key: Key::TextSize, kind: Kind::Segmented(SIZES) },
             Row { icon: "\u{E8C9}", title: "Rolar títulos longos", desc: "Letreiro suave quando o nome não cabe", key: Key::Marquee, kind: Kind::Toggle },
             ADVANCED,
-            Row { icon: "\u{E8D2}", title: "Largura do título", desc: "Espaço para o nome da música e do artista", key: Key::TitleWidth, kind: Kind::Slider { min: 100, max: 280, step: 10, unit: "px" } },
+            Row {
+                icon: "\u{E8D2}",
+                title: "Largura do título",
+                desc: "Espaço para o nome da música e do artista",
+                key: Key::TitleWidth,
+                kind: Kind::Slider { min: 100, max: 280, step: 10, unit: "px" },
+            },
             Section("Botões"),
-            Row { icon: "\u{E768}", title: "Botões de controle na barra", desc: "Anterior, play e próximo dentro do widget; desligados, ficam só no card", key: Key::TaskbarControls, kind: Kind::Toggle },
-            Row { icon: "\u{E8B1}", title: "Aleatório e repetir na barra", desc: "Junto dos botões; somem quando o player não deixa mudar, se \"Aleatório e repetir\" (em Apps de música) estiver em \"Quando o player permite\". No YouTube Music do navegador eles apertam os botões da própria página", key: Key::TaskbarShuffle, kind: Kind::Toggle },
-            Row { icon: "\u{E768}", title: "Botão play", desc: "Preenchido, na cor dos controles, ou só o ícone, como os outros", key: Key::TaskbarPlay, kind: Kind::Segmented(TASKBAR_PLAYS) },
-            Row { icon: "\u{E790}", title: "Cor dos controles", desc: "Aleatório, anterior, play, próximo e repetir; o branco fica escuro sobre fundos claros", key: Key::WidgetControls, kind: Kind::Choice(CONTROL_COLORS) },
-            Row { icon: "\u{E2B1}", title: "Cor personalizada", desc: "Qualquer cor: amostras, matiz e saturação, brilho ou o código hex", key: Key::WidgetControlsRgb, kind: Kind::Color },
-            Row { icon: "\u{E892}", title: "Botões laterais", desc: "Cor do aleatório, anterior, próximo e repetir", key: Key::WidgetSides, kind: Kind::Choice(SIDE_COLORS) },
+            Row {
+                icon: "\u{E768}",
+                title: "Botões de controle na barra",
+                desc: "Anterior, play e próximo dentro do widget; desligados, ficam só no card",
+                key: Key::TaskbarControls,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E8B1}",
+                title: "Aleatório e repetir na barra",
+                desc: "Junto dos botões; somem quando o player não deixa mudar, se \"Aleatório e repetir\" (em Apps de música) estiver em \"Quando o player permite\". No YouTube Music do navegador eles apertam os botões da própria página",
+                key: Key::TaskbarShuffle,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E768}",
+                title: "Botão play",
+                desc: "Preenchido, na cor dos controles, ou só o ícone, como os outros",
+                key: Key::TaskbarPlay,
+                kind: Kind::Segmented(TASKBAR_PLAYS),
+            },
+            Row {
+                icon: "\u{E790}",
+                title: "Cor dos controles",
+                desc: "Aleatório, anterior, play, próximo e repetir; o branco fica escuro sobre fundos claros",
+                key: Key::WidgetControls,
+                kind: Kind::Choice(CONTROL_COLORS),
+            },
+            Row {
+                icon: "\u{E2B1}",
+                title: "Cor personalizada",
+                desc: "Qualquer cor: amostras, matiz e saturação, brilho ou o código hex",
+                key: Key::WidgetControlsRgb,
+                kind: Kind::Color,
+            },
+            Row {
+                icon: "\u{E892}",
+                title: "Botões laterais",
+                desc: "Cor do aleatório, anterior, próximo e repetir",
+                key: Key::WidgetSides,
+                kind: Kind::Choice(SIDE_COLORS),
+            },
             ADVANCED,
-            Row { icon: "\u{E706}", title: "Força dos botões laterais", desc: "100% é tão forte quanto o botão do meio; menos deixa os do lado mais suaves", key: Key::WidgetSidesAlpha, kind: Kind::Slider { min: 20, max: 100, step: 5, unit: "%" } },
+            Row {
+                icon: "\u{E706}",
+                title: "Força dos botões laterais",
+                desc: "100% é tão forte quanto o botão do meio; menos deixa os do lado mais suaves",
+                key: Key::WidgetSidesAlpha,
+                kind: Kind::Slider { min: 20, max: 100, step: 5, unit: "%" },
+            },
             Row { icon: "\u{E7FB}", title: "Separador", desc: "Linha fina entre a música e os botões", key: Key::WidgetDivider, kind: Kind::Toggle },
             Section("Fundo"),
-            Row { icon: "\u{E7B5}", title: "Fundo em pílula", desc: "Fundo sutil sempre visível, com a música e os botões dentro", key: Key::WidgetPill, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E7B5}",
+                title: "Fundo em pílula",
+                desc: "Fundo sutil sempre visível, com a música e os botões dentro",
+                key: Key::WidgetPill,
+                kind: Kind::Toggle,
+            },
             Row { icon: "\u{E7FB}", title: "Formato do fundo", desc: "Cantos do fundo do widget", key: Key::WidgetShape, kind: Kind::Segmented(WIDGET_SHAPES) },
-            Row { icon: "\u{E790}", title: "Cor do fundo", desc: "Neutro, cor da capa ou de destaque; ou fundos fortes: gradiente vivo da capa ou a própria capa desfocada", key: Key::WidgetTint, kind: Kind::Choice(TINTS) },
-            Row { icon: "\u{E706}", title: "Opacidade do fundo", desc: "Quanto o fundo aparece sobre a barra", key: Key::WidgetOpacity, kind: Kind::Slider { min: 0, max: 100, step: 2, unit: "%" } },
-            Row { icon: "\u{E706}", title: "Intensidade da cor", desc: "Quanto o gradiente ou a capa desfocada cobrem a barra; o texto se ajusta para ficar legível", key: Key::WidgetIntensity, kind: Kind::Slider { min: 10, max: 100, step: 5, unit: "%" } },
+            Row {
+                icon: "\u{E790}",
+                title: "Cor do fundo",
+                desc: "Neutro, cor da capa ou de destaque; ou fundos fortes: gradiente vivo da capa ou a própria capa desfocada",
+                key: Key::WidgetTint,
+                kind: Kind::Choice(TINTS),
+            },
+            Row {
+                icon: "\u{E706}",
+                title: "Opacidade do fundo",
+                desc: "Quanto o fundo aparece sobre a barra",
+                key: Key::WidgetOpacity,
+                kind: Kind::Slider { min: 0, max: 100, step: 2, unit: "%" },
+            },
+            Row {
+                icon: "\u{E706}",
+                title: "Intensidade da cor",
+                desc: "Quanto o gradiente ou a capa desfocada cobrem a barra; o texto se ajusta para ficar legível",
+                key: Key::WidgetIntensity,
+                kind: Kind::Slider { min: 10, max: 100, step: 5, unit: "%" },
+            },
             Row { icon: "\u{E9A9}", title: "Brilho da capa", desc: "Luz suave na cor da capa atrás dela", key: Key::WidgetGlow, kind: Kind::Toggle },
             Row { icon: "\u{E91B}", title: "Contorno", desc: "Borda fina em volta do fundo", key: Key::WidgetBorder, kind: Kind::Toggle },
             Section("Posição"),
-            Row { icon: "\u{E7C4}", title: "Posição na barra", desc: "Onde o widget fica na barra de tarefas", key: Key::Anchor, kind: Kind::Segmented(ANCHORS) },
-            Row { icon: "\u{E7C2}", title: "Arrastar para mover", desc: "Aperte e arraste o widget pela barra; um clique simples continua abrindo o card", key: Key::WidgetDrag, kind: Kind::Toggle },
-            Row { icon: "\u{E72C}", title: "Restaurar posição", desc: "Volta o widget para o lado do relógio", key: Key::ResetPos, kind: Kind::Button("Restaurar") },
+            Row {
+                icon: "\u{E7C4}",
+                title: "Posição na barra",
+                desc: "Onde o widget fica na barra de tarefas",
+                key: Key::Anchor,
+                kind: Kind::Segmented(ANCHORS),
+            },
+            Row {
+                icon: "\u{E7C2}",
+                title: "Arrastar para mover",
+                desc: "Aperte e arraste o widget pela barra; um clique simples continua abrindo o card",
+                key: Key::WidgetDrag,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E72C}",
+                title: "Restaurar posição",
+                desc: "Volta o widget para o lado do relógio",
+                key: Key::ResetPos,
+                kind: Kind::Button("Restaurar"),
+            },
             ADVANCED,
-            Row { icon: "\u{E8AB}", title: "Ajuste de posição", desc: "Desloca o widget ao longo da barra: para os lados ou, com a barra na vertical, para cima e para baixo", key: Key::Offset, kind: Kind::Slider { min: -4000, max: 4000, step: 10, unit: "px" } },
+            Row {
+                icon: "\u{E8AB}",
+                title: "Ajuste de posição",
+                desc: "Desloca o widget ao longo da barra: para os lados ou, com a barra na vertical, para cima e para baixo",
+                key: Key::Offset,
+                kind: Kind::Slider { min: -4000, max: 4000, step: 10, unit: "px" },
+            },
             Section("Barras de áudio"),
-            Row { icon: "\u{E9E9}", title: "Mostrar barras dinâmicas", desc: "Mini visualizador ao lado da música; captura o som do PC", key: Key::ShowViz, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E9E9}",
+                title: "Mostrar barras dinâmicas",
+                desc: "Mini visualizador ao lado da música; captura o som do PC",
+                key: Key::ShowViz,
+                kind: Kind::Toggle,
+            },
             Row { icon: "\u{E771}", title: "Estilo", desc: "Formato das barras", key: Key::Style, kind: Kind::Segmented(VIZ_STYLES) },
             Row { icon: "\u{E7FB}", title: "Pontas das barras", desc: "Arredondadas ou retas", key: Key::BarShape, kind: Kind::Segmented(BAR_SHAPES) },
             Row { icon: "\u{E790}", title: "Cores", desc: "Cor da capa, do Windows ou paletas", key: Key::Palette, kind: Kind::Choice(PALETTES) },
             Row { icon: "\u{E8FD}", title: "Quantidade de barras", desc: "Mais barras = mais detalhe", key: Key::Bars, kind: Kind::Choice(BAR_NAMES) },
-            Row { icon: "\u{E9A6}", title: "Largura", desc: "Tamanho do visualizador", key: Key::Width, kind: Kind::Slider { min: 20, max: 160, step: 4, unit: "px" } },
+            Row {
+                icon: "\u{E9A6}",
+                title: "Largura",
+                desc: "Tamanho do visualizador",
+                key: Key::Width,
+                kind: Kind::Slider { min: 20, max: 160, step: 4, unit: "px" },
+            },
             Row { icon: "\u{E70E}", title: "Picos", desc: "Marcadores que caem devagar", key: Key::Peaks, kind: Kind::Toggle },
             ADVANCED,
-            Row { icon: "\u{E9D9}", title: "Sensibilidade", desc: "Ganho extra aplicado ao espectro", key: Key::Sens, kind: Kind::Slider { min: -12, max: 18, step: 1, unit: "dB" } },
-            Row { icon: "\u{E8D6}", title: "Só o som do player", desc: "As barras ouvem só o app que está tocando: chamadas, jogos e avisos não mexem nelas", key: Key::PlayerOnly, kind: Kind::Toggle },
-            Row { icon: "\u{E8B1}", title: "Só quando um player estiver tocando", desc: "Ignora jogos, chamadas e notificações", key: Key::OnlyMedia, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E9D9}",
+                title: "Sensibilidade",
+                desc: "Ganho extra aplicado ao espectro",
+                key: Key::Sens,
+                kind: Kind::Slider { min: -12, max: 18, step: 1, unit: "dB" },
+            },
+            Row {
+                icon: "\u{E8D6}",
+                title: "Só o som do player",
+                desc: "As barras ouvem só o app que está tocando: chamadas, jogos e avisos não mexem nelas",
+                key: Key::PlayerOnly,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E8B1}",
+                title: "Só quando um player estiver tocando",
+                desc: "Ignora jogos, chamadas e notificações",
+                key: Key::OnlyMedia,
+                kind: Kind::Toggle,
+            },
         ],
     },
     Page {
@@ -396,35 +622,143 @@ const PAGES: &[Page] = &[
         header: None,
         items: &[
             Section("Estilo"),
-            Row { icon: "\u{E771}", title: "Fundo", desc: "Capa desfocada, cor extraída da capa ou acrílico (desfoca o que está atrás); vale também para o \"A seguir\"", key: Key::CardStyle, kind: Kind::Segmented(CARD_STYLES) },
+            Row {
+                icon: "\u{E771}",
+                title: "Fundo",
+                desc: "Capa desfocada, cor extraída da capa ou acrílico (desfoca o que está atrás); vale também para o \"A seguir\"",
+                key: Key::CardStyle,
+                kind: Kind::Segmented(CARD_STYLES),
+            },
             Row { icon: "\u{E8A9}", title: "Layout", desc: "Capa ao lado ou capa grande em cima", key: Key::CardLayout, kind: Kind::Segmented(CARD_LAYOUTS) },
             Row { icon: "\u{E793}", title: "Tema", desc: "Segue o Windows ou fixa claro/escuro", key: Key::Theme, kind: Kind::Segmented(THEMES) },
             Row { icon: "\u{E768}", title: "Botão play", desc: "Formato do botão principal", key: Key::PlayShape, kind: Kind::Segmented(PLAY_SHAPES) },
-            Row { icon: "\u{E81E}", title: "Sombra", desc: "Sombra do card e do \"A seguir\" sobre o que está atrás", key: Key::CardShadow, kind: Kind::Segmented(CARD_SHADOWS) },
-            Row { icon: "\u{E8B3}", title: "Granulado", desc: "Textura fina no fundo, que tira o aspecto de plástico dos degradês", key: Key::CardGrain, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E81E}",
+                title: "Sombra",
+                desc: "Sombra do card e do \"A seguir\" sobre o que está atrás",
+                key: Key::CardShadow,
+                kind: Kind::Segmented(CARD_SHADOWS),
+            },
+            Row {
+                icon: "\u{E8B3}",
+                title: "Granulado",
+                desc: "Textura fina no fundo, que tira o aspecto de plástico dos degradês",
+                key: Key::CardGrain,
+                kind: Kind::Toggle,
+            },
             ADVANCED,
-            Row { icon: "\u{E890}", title: "Desfoque do acrílico", desc: "Quanto o fundo Acrílico desfoca o que está atrás do card e do \"A seguir\"", key: Key::GlassBlur, kind: Kind::Slider { min: 0, max: 100, step: 5, unit: "%" } },
-            Row { icon: "\u{E706}", title: "Película do acrílico", desc: "Quanto a cor do tema cobre o desfoque; menos deixa o card mais transparente", key: Key::GlassTint, kind: Kind::Slider { min: 20, max: 100, step: 2, unit: "%" } },
-            Row { icon: "\u{E706}", title: "Escurecer a capa", desc: "Película escura sobre a capa desfocada; menos deixa a capa mais viva", key: Key::ArtworkDim, kind: Kind::Slider { min: 50, max: 150, step: 5, unit: "%" } },
+            Row {
+                icon: "\u{E890}",
+                title: "Desfoque do acrílico",
+                desc: "Quanto o fundo Acrílico desfoca o que está atrás do card e do \"A seguir\"",
+                key: Key::GlassBlur,
+                kind: Kind::Slider { min: 0, max: 100, step: 5, unit: "%" },
+            },
+            Row {
+                icon: "\u{E706}",
+                title: "Película do acrílico",
+                desc: "Quanto a cor do tema cobre o desfoque; menos deixa o card mais transparente",
+                key: Key::GlassTint,
+                kind: Kind::Slider { min: 20, max: 100, step: 2, unit: "%" },
+            },
+            Row {
+                icon: "\u{E706}",
+                title: "Escurecer a capa",
+                desc: "Película escura sobre a capa desfocada; menos deixa a capa mais viva",
+                key: Key::ArtworkDim,
+                kind: Kind::Slider { min: 50, max: 150, step: 5, unit: "%" },
+            },
             Section("Botões"),
-            Row { icon: "\u{E790}", title: "Cor dos controles", desc: "Ícones, play e botões ligados do card; o branco fica escuro sobre fundos claros", key: Key::CardControls, kind: Kind::Choice(CONTROL_COLORS) },
-            Row { icon: "\u{E2B1}", title: "Cor personalizada", desc: "Qualquer cor: amostras, matiz e saturação, brilho ou o código hex", key: Key::CardControlsRgb, kind: Kind::Color },
-            Row { icon: "\u{E892}", title: "Botões laterais", desc: "Cor do aleatório, anterior, próximo e repetir", key: Key::CardSides, kind: Kind::Choice(SIDE_COLORS) },
+            Row {
+                icon: "\u{E790}",
+                title: "Cor dos controles",
+                desc: "Ícones, play e botões ligados do card; o branco fica escuro sobre fundos claros",
+                key: Key::CardControls,
+                kind: Kind::Choice(CONTROL_COLORS),
+            },
+            Row {
+                icon: "\u{E2B1}",
+                title: "Cor personalizada",
+                desc: "Qualquer cor: amostras, matiz e saturação, brilho ou o código hex",
+                key: Key::CardControlsRgb,
+                kind: Kind::Color,
+            },
+            Row {
+                icon: "\u{E892}",
+                title: "Botões laterais",
+                desc: "Cor do aleatório, anterior, próximo e repetir",
+                key: Key::CardSides,
+                kind: Kind::Choice(SIDE_COLORS),
+            },
             ADVANCED,
-            Row { icon: "\u{E706}", title: "Força dos botões laterais", desc: "100% é tão forte quanto o botão do meio; menos deixa os do lado mais suaves", key: Key::CardSidesAlpha, kind: Kind::Slider { min: 20, max: 100, step: 5, unit: "%" } },
+            Row {
+                icon: "\u{E706}",
+                title: "Força dos botões laterais",
+                desc: "100% é tão forte quanto o botão do meio; menos deixa os do lado mais suaves",
+                key: Key::CardSidesAlpha,
+                kind: Kind::Slider { min: 20, max: 100, step: 5, unit: "%" },
+            },
             Section("No card"),
-            Row { icon: "\u{E916}", title: "Barra de progresso", desc: "Tempo decorrido e restante; arraste para pular", key: Key::CardSeek, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E916}",
+                title: "Barra de progresso",
+                desc: "Tempo decorrido e restante; arraste para pular",
+                key: Key::CardSeek,
+                kind: Kind::Toggle,
+            },
             Row { icon: "\u{E767}", title: "Volume", desc: "Slider de volume e botão de mudo", key: Key::ShowVolume, kind: Kind::Toggle },
-            Row { icon: "\u{E9F5}", title: "Mixer de volume", desc: "Setinha embaixo do card que abre o volume de cada app com som", key: Key::CardMixer, kind: Kind::Toggle },
-            Row { icon: "\u{E9E9}", title: "Barras no card", desc: "Mini visualizador ao lado do título, reagindo ao som", key: Key::CardViz, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E9F5}",
+                title: "Mixer de volume",
+                desc: "Setinha embaixo do card que abre o volume de cada app com som",
+                key: Key::CardMixer,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E9E9}",
+                title: "Barras no card",
+                desc: "Mini visualizador ao lado do título, reagindo ao som",
+                key: Key::CardViz,
+                kind: Kind::Toggle,
+            },
             ADVANCED,
-            Row { icon: "\u{E916}", title: "Fechar sozinho após", desc: "Tempo sem o mouse em cima do card", key: Key::Autoclose, kind: Kind::Slider { min: 2, max: 20, step: 1, unit: "s" } },
+            Row {
+                icon: "\u{E916}",
+                title: "Fechar sozinho após",
+                desc: "Tempo sem o mouse em cima do card",
+                key: Key::Autoclose,
+                kind: Kind::Slider { min: 2, max: 20, step: 1, unit: "s" },
+            },
             Section("Animação"),
-            Row { icon: "\u{E768}", title: "Abrir e fechar", desc: "Como o card e o \"A seguir\" entram e saem da tela (a prévia mostra ao mudar)", key: Key::CardAnim, kind: Kind::Choice(CARD_ANIMS) },
-            Row { icon: "\u{E916}", title: "Velocidade", desc: "Duração das animações de abrir e fechar", key: Key::AnimSpeed, kind: Kind::Segmented(ANIM_SPEEDS) },
+            Row {
+                icon: "\u{E768}",
+                title: "Abrir e fechar",
+                desc: "Como o card e o \"A seguir\" entram e saem da tela (a prévia mostra ao mudar)",
+                key: Key::CardAnim,
+                kind: Kind::Choice(CARD_ANIMS),
+            },
+            Row {
+                icon: "\u{E916}",
+                title: "Velocidade",
+                desc: "Duração das animações de abrir e fechar",
+                key: Key::AnimSpeed,
+                kind: Kind::Segmented(ANIM_SPEEDS),
+            },
             Section("A seguir"),
-            Row { icon: "\u{E768}", title: "Mostrar \"A seguir\"", desc: "Só quando o player troca de faixa sozinho; trocas manuais não mostram", key: Key::Popup, kind: Kind::Toggle },
-            Row { icon: "\u{E916}", title: "Duração", desc: "Quanto tempo o cartão fica na tela", key: Key::PopupSecs, kind: Kind::Slider { min: 2, max: 12, step: 1, unit: "s" } },
+            Row {
+                icon: "\u{E768}",
+                title: "Mostrar \"A seguir\"",
+                desc: "Só quando o player troca de faixa sozinho; trocas manuais não mostram",
+                key: Key::Popup,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E916}",
+                title: "Duração",
+                desc: "Quanto tempo o cartão fica na tela",
+                key: Key::PopupSecs,
+                kind: Kind::Slider { min: 2, max: 12, step: 1, unit: "s" },
+            },
             Row { icon: "\u{E771}", title: "Visual do cartão", desc: "Usa o fundo, o tema, a sombra e os cantos do card", key: Key::About, kind: Kind::Info },
         ],
     },
@@ -437,27 +771,105 @@ const PAGES: &[Page] = &[
         header: None,
         items: &[
             Section("Avisos"),
-            Row { icon: "\u{E765}", title: "Caps Lock", desc: "Mostra quando as maiúsculas forem ativadas ou desativadas", key: Key::CapsOsd, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E765}",
+                title: "Caps Lock",
+                desc: "Mostra quando as maiúsculas forem ativadas ou desativadas",
+                key: Key::CapsOsd,
+                kind: Kind::Toggle,
+            },
             Row { icon: "\u{E765}", title: "Num Lock", desc: "Mostra quando o teclado numérico mudar", key: Key::NumOsd, kind: Kind::Toggle },
-            Row { icon: "\u{E7E8}", title: "Avisar também ao desligar", desc: "Desligado: só aparece quando a tecla é ativada", key: Key::OsdShowOff, kind: Kind::Toggle },
-            Row { icon: "\u{E768}", title: "Testar", desc: "Mostra o aviso agora, na posição escolhida", key: Key::OsdTest, kind: Kind::Button("Mostrar agora") },
-            Row { icon: "\u{E72E}", title: "Privacidade", desc: "Só essas duas teclas são observadas; nada do que você digita é lido ou guardado", key: Key::About, kind: Kind::Info },
+            Row {
+                icon: "\u{E7E8}",
+                title: "Avisar também ao desligar",
+                desc: "Desligado: só aparece quando a tecla é ativada",
+                key: Key::OsdShowOff,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E768}",
+                title: "Testar",
+                desc: "Mostra o aviso agora, na posição escolhida",
+                key: Key::OsdTest,
+                kind: Kind::Button("Mostrar agora"),
+            },
+            Row {
+                icon: "\u{E72E}",
+                title: "Privacidade",
+                desc: "Só essas duas teclas são observadas; nada do que você digita é lido ou guardado",
+                key: Key::About,
+                kind: Kind::Info,
+            },
             Section("Aparência"),
-            Row { icon: "\u{E771}", title: "Material", desc: "Sólido, acrílico (vidro fosco que desfoca o que está atrás) ou na cor de destaque", key: Key::OsdMaterial, kind: Kind::Segmented(OSD_MATERIALS) },
-            Row { icon: "\u{E706}", title: "Opacidade", desc: "Quanto o fundo cobre o que está atrás", key: Key::OsdOpacity, kind: Kind::Slider { min: 20, max: 100, step: 2, unit: "%" } },
-            Row { icon: "\u{E890}", title: "Desfoque", desc: "Intensidade do desfoque no fundo acrílico", key: Key::OsdBlur, kind: Kind::Slider { min: 0, max: 100, step: 5, unit: "%" } },
-            Row { icon: "\u{E72E}", title: "Ícone", desc: "Letra (A / 1), cadeado que abre e fecha, ou teclado", key: Key::OsdIcon, kind: Kind::Segmented(OSD_ICONS) },
-            Row { icon: "\u{E7FB}", title: "Cantos", desc: "Formato do aviso e do ícone (\"Iguais ao card\" segue a opção Cantos do Visual)", key: Key::OsdShape, kind: Kind::Segmented(OSD_SHAPES) },
+            Row {
+                icon: "\u{E771}",
+                title: "Material",
+                desc: "Sólido, acrílico (vidro fosco que desfoca o que está atrás) ou na cor de destaque",
+                key: Key::OsdMaterial,
+                kind: Kind::Segmented(OSD_MATERIALS),
+            },
+            Row {
+                icon: "\u{E706}",
+                title: "Opacidade",
+                desc: "Quanto o fundo cobre o que está atrás",
+                key: Key::OsdOpacity,
+                kind: Kind::Slider { min: 20, max: 100, step: 2, unit: "%" },
+            },
+            Row {
+                icon: "\u{E890}",
+                title: "Desfoque",
+                desc: "Intensidade do desfoque no fundo acrílico",
+                key: Key::OsdBlur,
+                kind: Kind::Slider { min: 0, max: 100, step: 5, unit: "%" },
+            },
+            Row {
+                icon: "\u{E72E}",
+                title: "Ícone",
+                desc: "Letra (A / 1), cadeado que abre e fecha, ou teclado",
+                key: Key::OsdIcon,
+                kind: Kind::Segmented(OSD_ICONS),
+            },
+            Row {
+                icon: "\u{E7FB}",
+                title: "Cantos",
+                desc: "Formato do aviso e do ícone (\"Iguais ao card\" segue a opção Cantos do Visual)",
+                key: Key::OsdShape,
+                kind: Kind::Segmented(OSD_SHAPES),
+            },
             Row { icon: "\u{E8D3}", title: "Tamanho", desc: "Tamanho do aviso e do texto", key: Key::OsdSize, kind: Kind::Segmented(OSD_SIZES) },
             Row { icon: "\u{E793}", title: "Tema", desc: "Segue o Windows ou fixa claro/escuro", key: Key::OsdTheme, kind: Kind::Segmented(THEMES) },
             Row { icon: "\u{E7E8}", title: "Interruptor", desc: "Chave animada no lado direito", key: Key::OsdSwitch, kind: Kind::Toggle },
             Section("Na tela"),
-            Row { icon: "\u{E7C4}", title: "Onde aparece", desc: "Predefinições rápidas; ajuste fino logo abaixo", key: Key::OsdPos, kind: Kind::Segmented(OSD_POSITIONS) },
+            Row {
+                icon: "\u{E7C4}",
+                title: "Onde aparece",
+                desc: "Predefinições rápidas; ajuste fino logo abaixo",
+                key: Key::OsdPos,
+                kind: Kind::Segmented(OSD_POSITIONS),
+            },
             Row { icon: "\u{E768}", title: "Animação", desc: "Como o aviso entra e sai da tela", key: Key::OsdAnim, kind: Kind::Segmented(OSD_ANIMS) },
-            Row { icon: "\u{E916}", title: "Duração", desc: "Quanto tempo o aviso fica na tela", key: Key::OsdDuration, kind: Kind::Slider { min: 8, max: 50, step: 1, unit: "s" } },
+            Row {
+                icon: "\u{E916}",
+                title: "Duração",
+                desc: "Quanto tempo o aviso fica na tela",
+                key: Key::OsdDuration,
+                kind: Kind::Slider { min: 8, max: 50, step: 1, unit: "s" },
+            },
             ADVANCED,
-            Row { icon: "\u{E8AB}", title: "Ajuste horizontal", desc: "Move o aviso para a esquerda ou para a direita", key: Key::OsdOffX, kind: Kind::Slider { min: -800, max: 800, step: 10, unit: "px" } },
-            Row { icon: "\u{E8CB}", title: "Ajuste vertical", desc: "Move o aviso para cima ou para baixo", key: Key::OsdOffY, kind: Kind::Slider { min: -600, max: 600, step: 10, unit: "px" } },
+            Row {
+                icon: "\u{E8AB}",
+                title: "Ajuste horizontal",
+                desc: "Move o aviso para a esquerda ou para a direita",
+                key: Key::OsdOffX,
+                kind: Kind::Slider { min: -800, max: 800, step: 10, unit: "px" },
+            },
+            Row {
+                icon: "\u{E8CB}",
+                title: "Ajuste vertical",
+                desc: "Move o aviso para cima ou para baixo",
+                key: Key::OsdOffY,
+                kind: Kind::Slider { min: -600, max: 600, step: 10, unit: "px" },
+            },
         ],
     },
     Page {
@@ -468,12 +880,48 @@ const PAGES: &[Page] = &[
         header: Some("Para todos"),
         items: &[
             Section("Visual"),
-            Row { icon: "\u{E771}", title: "Visual do app", desc: "Palco: escuro com a cor da música. Estúdio: grafite e linhas finas. Ilha: vidro fosco", key: Key::Look, kind: Kind::Segmented(LOOKS) },
-            Row { icon: "\u{E7FB}", title: "Cantos", desc: "Menos ou mais arredondado: configurações, barra, card, aviso e letra", key: Key::Corners, kind: Kind::Segmented(ROUNDS) },
-            Row { icon: "\u{E790}", title: "Cor de destaque", desc: "Play, progresso e botões ligados na barra, no card e no \"A seguir\"", key: Key::Accent, kind: Kind::Segmented(ACCENTS) },
-            Row { icon: "\u{E2B1}", title: "Cor personalizada", desc: "Qualquer cor: amostras, matiz e saturação, brilho ou o código hex", key: Key::AccentRgb, kind: Kind::Color },
-            Row { icon: "\u{E8D3}", title: "Estilo dos ícones", desc: "Formas preenchidas e encorpadas ou o contorno fino do Fluent (no card e na barra)", key: Key::IconStyle, kind: Kind::Segmented(ICON_STYLES) },
-            Row { icon: "\u{E945}", title: "Animar ícones", desc: "Play/pausa, pular, aleatório, repetir e volume se mexem ao mudar (no card e na barra)", key: Key::IconAnim, kind: Kind::Toggle },
+            Row {
+                icon: "\u{E771}",
+                title: "Visual do app",
+                desc: "Palco: escuro com a cor da música. Estúdio: grafite e linhas finas. Ilha: vidro fosco",
+                key: Key::Look,
+                kind: Kind::Segmented(LOOKS),
+            },
+            Row {
+                icon: "\u{E7FB}",
+                title: "Cantos",
+                desc: "Menos ou mais arredondado: configurações, barra, card, aviso e letra",
+                key: Key::Corners,
+                kind: Kind::Segmented(ROUNDS),
+            },
+            Row {
+                icon: "\u{E790}",
+                title: "Cor de destaque",
+                desc: "Play, progresso e botões ligados na barra, no card e no \"A seguir\"",
+                key: Key::Accent,
+                kind: Kind::Segmented(ACCENTS),
+            },
+            Row {
+                icon: "\u{E2B1}",
+                title: "Cor personalizada",
+                desc: "Qualquer cor: amostras, matiz e saturação, brilho ou o código hex",
+                key: Key::AccentRgb,
+                kind: Kind::Color,
+            },
+            Row {
+                icon: "\u{E8D3}",
+                title: "Estilo dos ícones",
+                desc: "Formas preenchidas e encorpadas ou o contorno fino do Fluent (no card e na barra)",
+                key: Key::IconStyle,
+                kind: Kind::Segmented(ICON_STYLES),
+            },
+            Row {
+                icon: "\u{E945}",
+                title: "Animar ícones",
+                desc: "Play/pausa, pular, aleatório, repetir e volume se mexem ao mudar (no card e na barra)",
+                key: Key::IconAnim,
+                kind: Kind::Toggle,
+            },
         ],
     },
     Page {
@@ -484,12 +932,42 @@ const PAGES: &[Page] = &[
         header: None,
         items: &[
             Section("Atalhos"),
-            Row { icon: "\u{E71D}", title: "Atalhos dos apps de música", desc: "Ícones dos players instalados para abrir com um clique; vêm ligados só os de música (VLC e Media Player ficam desligados até você ligar)", key: Key::Launchers, kind: Kind::Toggle },
-            Row { icon: "\u{E7C4}", title: "Onde ficam os atalhos", desc: "Embaixo do card, dentro do widget na barra ou nos dois", key: Key::LauncherPlace, kind: Kind::Segmented(LAUNCHER_PLACES) },
-            Row { icon: "\u{E8FD}", title: "Apps nos atalhos", desc: "Ligue só os que você quer; arraste para mudar a ordem (no card também dá para arrastar os ícones)", key: Key::LauncherApps, kind: Kind::AppList },
+            Row {
+                icon: "\u{E71D}",
+                title: "Atalhos dos apps de música",
+                desc: "Ícones dos players instalados para abrir com um clique; vêm ligados só os de música (VLC e Media Player ficam desligados até você ligar)",
+                key: Key::Launchers,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E7C4}",
+                title: "Onde ficam os atalhos",
+                desc: "Embaixo do card, dentro do widget na barra ou nos dois",
+                key: Key::LauncherPlace,
+                kind: Kind::Segmented(LAUNCHER_PLACES),
+            },
+            Row {
+                icon: "\u{E8FD}",
+                title: "Apps nos atalhos",
+                desc: "Ligue só os que você quer; arraste para mudar a ordem (no card também dá para arrastar os ícones)",
+                key: Key::LauncherApps,
+                kind: Kind::AppList,
+            },
             Section("Players"),
-            Row { icon: "\u{E7F4}", title: "App de origem", desc: "Selo com o ícone do app (Spotify, Brave…) no canto da capa, na barra, no card e no \"A seguir\"; com o nome, ele aparece também na linha do artista", key: Key::ShowSource, kind: Kind::Segmented(SOURCES) },
-            Row { icon: "\u{E8B1}", title: "Aleatório e repetir", desc: "No card e na barra: sempre (apagados quando o player não deixa mudar) ou só quando o player permite. No YouTube Music do navegador valem os botões da própria página", key: Key::CardShuffle, kind: Kind::Segmented(SHUFFLE_MODES) },
+            Row {
+                icon: "\u{E7F4}",
+                title: "App de origem",
+                desc: "Selo com o ícone do app (Spotify, Brave…) no canto da capa, na barra, no card e no \"A seguir\"; com o nome, ele aparece também na linha do artista",
+                key: Key::ShowSource,
+                kind: Kind::Segmented(SOURCES),
+            },
+            Row {
+                icon: "\u{E8B1}",
+                title: "Aleatório e repetir",
+                desc: "No card e na barra: sempre (apagados quando o player não deixa mudar) ou só quando o player permite. No YouTube Music do navegador valem os botões da própria página",
+                key: Key::CardShuffle,
+                kind: Kind::Segmented(SHUFFLE_MODES),
+            },
             Row { icon: "\u{E774}", title: "Extensão do navegador", desc: "", key: Key::BrowserExt, kind: Kind::Button("Instalar extensão") },
         ],
     },
@@ -501,20 +979,85 @@ const PAGES: &[Page] = &[
         header: None,
         items: &[
             Section("Sistema"),
-            Row { icon: "\u{E7E8}", title: "Iniciar com o Windows", desc: "Abre automaticamente quando você entra no Windows", key: Key::Autostart, kind: Kind::Toggle },
-            Row { icon: "\u{F2B7}", title: "Idioma", desc: "Automático segue o idioma do Windows (outros idiomas usam inglês)", key: Key::Language, kind: Kind::Choice(LANGS) },
-            Row { icon: "\u{E740}", title: "Ocultar em tela cheia", desc: "Some durante jogos, vídeos e apresentações", key: Key::Fullscreen, kind: Kind::Toggle },
-            Row { icon: "\u{E72C}", title: "Restaurar padrões", desc: "Volta todas as opções para os valores originais", key: Key::Reset, kind: Kind::Button("Restaurar") },
+            Row {
+                icon: "\u{E7E8}",
+                title: "Iniciar com o Windows",
+                desc: "Abre automaticamente quando você entra no Windows",
+                key: Key::Autostart,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{F2B7}",
+                title: "Idioma",
+                desc: "Automático segue o idioma do Windows (outros idiomas usam inglês)",
+                key: Key::Language,
+                kind: Kind::Choice(LANGS),
+            },
+            Row {
+                icon: "\u{E740}",
+                title: "Ocultar em tela cheia",
+                desc: "Some durante jogos, vídeos e apresentações",
+                key: Key::Fullscreen,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E72C}",
+                title: "Restaurar padrões",
+                desc: "Volta todas as opções para os valores originais",
+                key: Key::Reset,
+                kind: Kind::Button("Restaurar"),
+            },
             Section("Atualizações"),
-            Row { icon: "\u{E895}", title: "Procurar atualizações", desc: "Ao abrir e uma vez por dia, nas releases do Taskbeat no GitHub", key: Key::UpdateCheck, kind: Kind::Toggle },
-            Row { icon: "\u{E896}", title: "Instalar sozinho, sem perguntar", desc: "Baixa, confere a assinatura, instala e reabre o Taskbeat; desligado, pergunta antes", key: Key::UpdateAuto, kind: Kind::Toggle },
-            Row { icon: "\u{EBE8}", title: "Receber versões de teste", desc: "Também avisa dos betas, que podem ter defeitos", key: Key::UpdateBeta, kind: Kind::Toggle },
-            Row { icon: "\u{E72C}", title: "Procurar agora", desc: "O resultado aparece num aviso perto do relógio", key: Key::UpdateNow, kind: Kind::Button("Procurar") },
-            Row { icon: "\u{E72E}", title: "Privacidade", desc: "A consulta mostra o seu IP ao GitHub, como abrir qualquer site; nada mais é enviado", key: Key::About, kind: Kind::Info },
+            Row {
+                icon: "\u{E895}",
+                title: "Procurar atualizações",
+                desc: "Ao abrir e uma vez por dia, nas releases do Taskbeat no GitHub",
+                key: Key::UpdateCheck,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E896}",
+                title: "Instalar sozinho, sem perguntar",
+                desc: "Baixa, confere a assinatura, instala e reabre o Taskbeat; desligado, pergunta antes",
+                key: Key::UpdateAuto,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{EBE8}",
+                title: "Receber versões de teste",
+                desc: "Também avisa dos betas, que podem ter defeitos",
+                key: Key::UpdateBeta,
+                kind: Kind::Toggle,
+            },
+            Row {
+                icon: "\u{E72C}",
+                title: "Procurar agora",
+                desc: "O resultado aparece num aviso perto do relógio",
+                key: Key::UpdateNow,
+                kind: Kind::Button("Procurar"),
+            },
+            Row {
+                icon: "\u{E72E}",
+                title: "Privacidade",
+                desc: "A consulta mostra o seu IP ao GitHub, como abrir qualquer site; nada mais é enviado",
+                key: Key::About,
+                kind: Kind::Info,
+            },
             Section("Sobre"),
-            Row { icon: "\u{E8A5}", title: "Licenças", desc: "Licença MIT e bibliotecas de código aberto usadas", key: Key::Licenses, kind: Kind::Button("Ver licenças") },
-            Row { icon: "\u{E946}", title: "Taskbeat", desc: "Feito em Rust · WASAPI loopback · System Media Transport Controls", key: Key::About, kind: Kind::Info },
-
+            Row {
+                icon: "\u{E8A5}",
+                title: "Licenças",
+                desc: "Licença MIT e bibliotecas de código aberto usadas",
+                key: Key::Licenses,
+                kind: Kind::Button("Ver licenças"),
+            },
+            Row {
+                icon: "\u{E946}",
+                title: "Taskbeat",
+                desc: "Feito em Rust · WASAPI loopback · System Media Transport Controls",
+                key: Key::About,
+                kind: Kind::Info,
+            },
         ],
     },
 ];
@@ -557,7 +1100,8 @@ const SHUFFLE_V: &[ShuffleRepeat] = &[ShuffleRepeat::Always, ShuffleRepeat::When
 const OSD_MATERIAL_V: &[OsdMaterial] = &[OsdMaterial::Solid, OsdMaterial::Acrylic, OsdMaterial::Accent];
 const OSD_ICON_V: &[OsdIcon] = &[OsdIcon::Letter, OsdIcon::Lock, OsdIcon::Keyboard];
 const OSD_ANIM_V: &[OsdAnim] = &[OsdAnim::Slide, OsdAnim::Zoom, OsdAnim::Fade];
-const CARD_ANIM_V: &[CardAnim] = &[CardAnim::Smooth, CardAnim::Slide, CardAnim::Rise, CardAnim::Drop, CardAnim::Pop, CardAnim::Zoom, CardAnim::Fade, CardAnim::None];
+const CARD_ANIM_V: &[CardAnim] =
+    &[CardAnim::Smooth, CardAnim::Slide, CardAnim::Rise, CardAnim::Drop, CardAnim::Pop, CardAnim::Zoom, CardAnim::Fade, CardAnim::None];
 const ANIM_SPEED_V: &[AnimSpeed] = &[AnimSpeed::Fast, AnimSpeed::Normal, AnimSpeed::Slow];
 const PALETTE_V: &[Palette] = &[Palette::Album, Palette::Accent, Palette::Rainbow, Palette::Neon, Palette::Mono];
 const SIZE_V: &[Size3] = &[Size3::Small, Size3::Normal, Size3::Large];
@@ -772,7 +1316,16 @@ fn set(c: &mut Config, key: Key, v: i32) {
         Key::ArtworkDim => c.artwork_dim = v,
         Key::BarShape => c.bar_shape = pick(BAR_SHAPE_V, i),
         Key::Look => c.look = pick(LOOK_V, i),
-        Key::Autostart | Key::Reset | Key::About | Key::OsdTest | Key::Licenses | Key::LauncherApps | Key::ResetPos | Key::Advanced | Key::BrowserExt | Key::UpdateNow => {}
+        Key::Autostart
+        | Key::Reset
+        | Key::About
+        | Key::OsdTest
+        | Key::Licenses
+        | Key::LauncherApps
+        | Key::ResetPos
+        | Key::Advanced
+        | Key::BrowserExt
+        | Key::UpdateNow => {}
         Key::Lyrics(k) => lyrics_page::set(c, k, v),
         Key::UpdateCheck => c.update_check = v != 0,
         Key::UpdateAuto => c.update_auto = v != 0,
@@ -808,12 +1361,16 @@ fn requirement(c: &Config, key: Key) -> Option<&'static str> {
     const UPDATES: &str = "Ligue \"Procurar atualizações\" para usar esta opção";
     let osd_on = c.caps_lock_osd || c.num_lock_osd;
     match key {
-        AlwaysShow | ShowArtist | SecondLine | Indicator | TaskbarProgress | TrackAnim | TaskbarControls | TaskbarShuffle | TaskbarPlay | WidgetControls | WidgetControlsRgb | WidgetSides | WidgetSidesAlpha | WidgetDivider | CoverShape | CoverSize | TextSize | Marquee | TitleWidth | WidgetPill | WidgetShape | WidgetTint | WidgetOpacity | WidgetIntensity | WidgetGlow | WidgetBorder
+        AlwaysShow | ShowArtist | SecondLine | Indicator | TaskbarProgress | TrackAnim | TaskbarControls | TaskbarShuffle | TaskbarPlay | WidgetControls
+        | WidgetControlsRgb | WidgetSides | WidgetSidesAlpha | WidgetDivider | CoverShape | CoverSize | TextSize | Marquee | TitleWidth | WidgetPill
+        | WidgetShape | WidgetTint | WidgetOpacity | WidgetIntensity | WidgetGlow | WidgetBorder
             if !c.show_media =>
         {
             Some(MEDIA)
         }
-        TaskbarShuffle | TaskbarPlay | WidgetDivider | WidgetControls | WidgetControlsRgb | WidgetSides | WidgetSidesAlpha if !c.taskbar_controls => Some(CONTROLS),
+        TaskbarShuffle | TaskbarPlay | WidgetDivider | WidgetControls | WidgetControlsRgb | WidgetSides | WidgetSidesAlpha if !c.taskbar_controls => {
+            Some(CONTROLS)
+        }
         WidgetControlsRgb if c.widget_controls != ControlColor::Custom => Some(CUSTOM),
         CardControlsRgb if c.card_controls != ControlColor::Custom => Some(CUSTOM),
         WidgetShape | WidgetTint | WidgetOpacity | WidgetIntensity | WidgetGlow | WidgetBorder if !c.widget_pill => Some(PILL),
@@ -822,7 +1379,12 @@ fn requirement(c: &Config, key: Key) -> Option<&'static str> {
         SecondLine if !c.show_artist => Some(ARTIST),
         PopupSecs if !c.next_track_popup => Some(POPUP),
         LauncherPlace | LauncherApps if !c.card_launchers => Some(LAUNCH),
-        OsdShowOff | OsdTest | OsdPos | OsdOffX | OsdOffY | OsdShape | OsdSize | OsdTheme | OsdDuration | OsdSwitch | OsdMaterial | OsdOpacity | OsdBlur | OsdIcon | OsdAnim if !osd_on => Some(OSD),
+        OsdShowOff | OsdTest | OsdPos | OsdOffX | OsdOffY | OsdShape | OsdSize | OsdTheme | OsdDuration | OsdSwitch | OsdMaterial | OsdOpacity | OsdBlur
+        | OsdIcon | OsdAnim
+            if !osd_on =>
+        {
+            Some(OSD)
+        }
         OsdBlur if c.osd_material != crate::config::OsdMaterial::Acrylic => Some(BLUR),
         Style | Palette | Bars | Width | Sens | OnlyMedia | Peaks | BarShape if !c.show_visualizer => Some(VIZ),
         BarShape if c.style == crate::config::Style::Wave => Some(WAVE),
@@ -877,7 +1439,6 @@ fn value_label(kind: Kind, key: Key, v: i32) -> String {
     }
 }
 
-
 // ---------------------------------------------------------------- estado da janela
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -920,7 +1481,6 @@ fn chip_label(c: Chip) -> &'static str {
     }
 }
 
-
 /// Quanto dura a demonstração que a prévia faz quando a opção muda (s).
 fn demo_secs(key: Key, cfg: &Config) -> f32 {
     use lyrics_page::LK;
@@ -944,7 +1504,6 @@ struct Cached<K> {
     h: usize,
     px: Vec<u32>,
 }
-
 
 /// O que obriga a redesenhar a coluna de opções inteira (a rolagem não entra:
 /// a camada é copiada na posição da rolagem; mudanças numa linha redesenham só ela).
@@ -981,7 +1540,6 @@ struct RowAnim {
     hover: f32,
 }
 
-
 /// Parte fixa da prévia: fundo da janela em volta, moldura do palco, "papel
 /// de parede" e barra de tarefas simulada.
 #[derive(Clone, Copy, PartialEq)]
@@ -1010,7 +1568,6 @@ struct HeroSig {
 
 /// Retângulo do cartão dentro da prévia, desfoque e fundo usados no acrílico.
 type BackdropKey = (i32, i32, i32, i32, i32, HeroKey);
-
 
 #[derive(Clone, PartialEq, Hash)]
 struct LayoutKey {
@@ -1056,7 +1613,6 @@ struct Tip {
     y: f32,
     since: Instant,
 }
-
 
 /// Uma linha da coluna: título de grupo ou opção (página, item).
 #[derive(Clone, PartialEq)]
@@ -1275,8 +1831,6 @@ pub fn close() {
     }
 }
 
-
-
 /// Tema da janela com Mica (o instalador usa).
 pub(crate) fn apply_theme(hwnd: HWND, dark: bool) -> bool {
     // SAFETY: cada atributo aponta para um local de 4 bytes (um `BOOL` e dois enums
@@ -1320,7 +1874,6 @@ fn perf_log() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("TASKBEAT_PERF").is_some())
 }
-
 
 pub fn open(shared: Arc<Shared>, icon: HICON) {
     // Chamado no meio de outra chamada da própria janela: ela já existe, e uma
@@ -1369,7 +1922,8 @@ pub fn open(shared: Arc<Shared>, icon: HICON) {
         // (para ver ao vivo sem fechar o Taskbeat que está rodando).
         let hidden = ALONE.with(|a| a.get()) && std::env::var_os("TASKBEAT_SETTINGS_SHOW").is_none();
         let ex = if hidden { WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE } else { WINDOW_EX_STYLE(0) };
-        let Ok(hwnd) = CreateWindowExW(ex, class, &HSTRING::from(tr("Taskbeat — Configurações")), STYLE, sx, sy, ww, wh, None, None, Some(hinst), None) else {
+        let Ok(hwnd) = CreateWindowExW(ex, class, &HSTRING::from(tr("Taskbeat — Configurações")), STYLE, sx, sy, ww, wh, None, None, Some(hinst), None)
+        else {
             return;
         };
         let dpi = GetDpiForWindow(hwnd).max(96);
@@ -1407,10 +1961,12 @@ pub fn open(shared: Arc<Shared>, icon: HICON) {
         apply_look(hwnd, ui.caption_color());
         // O `apply_look` e o `Ui::new` não atendem mensagens desta thread, então
         // ninguém está com a tela na mão; se estiver, a janela nova some.
-        let stored = UI.with(|u| u.try_borrow_mut().is_ok_and(|mut g| {
-            *g = Some(ui);
-            true
-        }));
+        let stored = UI.with(|u| {
+            u.try_borrow_mut().is_ok_and(|mut g| {
+                *g = Some(ui);
+                true
+            })
+        });
         if !stored {
             let _ = DestroyWindow(hwnd);
             return;
@@ -1456,7 +2012,6 @@ fn window_size(dpi: u32, w: f32, h: f32) -> (i32, i32) {
     }
     (rc.right - rc.left, rc.bottom - rc.top)
 }
-
 
 impl Ui {
     fn new(shared: Arc<Shared>, hwnd: HWND, scale: f32, page: usize, text: TextRenderer, pacer: Option<Pacer>) -> Ui {
@@ -1540,7 +2095,13 @@ struct RowL {
 
 impl RowL {
     fn shifted(&self, dx: f32, dy: f32) -> RowL {
-        RowL { card: self.card.offset(dx, dy), ctl: self.ctl.offset(dx, dy), segs: self.segs.iter().map(|r| r.offset(dx, dy)).collect(), group: self.group.offset(dx, dy), ..self.clone() }
+        RowL {
+            card: self.card.offset(dx, dy),
+            ctl: self.ctl.offset(dx, dy),
+            segs: self.segs.iter().map(|r| r.offset(dx, dy)).collect(),
+            group: self.group.offset(dx, dy),
+            ..self.clone()
+        }
     }
 
     /// Área que a linha redesenha sozinha: a dela, com a borda e a sombra do
@@ -2013,7 +2574,14 @@ impl Ui {
                 let tw = self.text.mask(tr(t), font, (400.0 * s) as i32, (24.0 * s) as i32, Align::Left).used_width();
                 let cw = (tw + if sk.look() == Look::Estudio { 24.0 } else { 32.0 } * s).round();
                 tabs.push(RectF::new(tx, ty, cw, th));
-                tx += cw + if sk.look() == Look::Palco { 8.0 * s } else if sk.look() == Look::Estudio { 6.0 * s } else { 0.0 };
+                tx += cw
+                    + if sk.look() == Look::Palco {
+                        8.0 * s
+                    } else if sk.look() == Look::Estudio {
+                        6.0 * s
+                    } else {
+                        0.0
+                    };
             }
             // Abas que não cabem: diminui o respiro entre elas.
             let over = tx - x1;
@@ -2081,7 +2649,17 @@ impl Ui {
                     if hidden {
                         let card = RectF::new(x0, y.round(), x1 - x0, 0.0);
                         group.push(rows.len());
-                        rows.push(RowL { item: *i, page: *p, card, ctl: RectF::default(), segs: Vec::new(), group: card, first: false, last: false, hidden: true });
+                        rows.push(RowL {
+                            item: *i,
+                            page: *p,
+                            card,
+                            ctl: RectF::default(),
+                            segs: Vec::new(),
+                            group: card,
+                            first: false,
+                            last: false,
+                            hidden: true,
+                        });
                         continue;
                     }
                     let apps = if matches!(kind, Kind::AppList) { self.shared.launchers.lock().unwrap().len().max(1) } else { 0 };
@@ -2109,7 +2687,10 @@ impl Ui {
                             RectF::new(right - tw, cy - th / 2.0, tw, th)
                         }
                         Kind::Choice(opts) => {
-                            let widest = opts.iter().map(|o| self.text.mask(tr(o), Font::Body, (400.0 * s) as i32, (20.0 * s) as i32, Align::Left).used_width()).fold(0.0f32, f32::max);
+                            let widest = opts
+                                .iter()
+                                .map(|o| self.text.mask(tr(o), Font::Body, (400.0 * s) as i32, (20.0 * s) as i32, Align::Left).used_width())
+                                .fold(0.0f32, f32::max);
                             let cw = (widest + 60.0 * s).clamp(200.0 * s, 320.0 * s).round();
                             RectF::new(right - cw, (cy - ch / 2.0).round(), cw, ch)
                         }
@@ -2124,7 +2705,11 @@ impl Ui {
                             let inset = if sk.look() == Look::Estudio { 0.0 } else { 3.0 * s };
                             let widths: Vec<f32> = opts
                                 .iter()
-                                .map(|o| (self.text.mask(tr(o), Font::BodyStrong, (300.0 * s) as i32, (20.0 * s) as i32, Align::Left).used_width() + 30.0 * s).max(64.0 * s).round())
+                                .map(|o| {
+                                    (self.text.mask(tr(o), Font::BodyStrong, (300.0 * s) as i32, (20.0 * s) as i32, Align::Left).used_width() + 30.0 * s)
+                                        .max(64.0 * s)
+                                        .round()
+                                })
                                 .collect();
                             let total: f32 = widths.iter().sum::<f32>() + 2.0 * inset;
                             let r = RectF::new((right - total).round(), (cy - ch / 2.0).round(), total.round(), ch.round());
@@ -2375,7 +2960,9 @@ impl Ui {
                 Kind::AppList => self.app_list_sig(ri, cfg),
                 Kind::Color => self.picker_sig(ri, cfg, key),
                 // Redesenha quando a extensão conecta ou desconecta.
-                Kind::Button(_) if key == Key::BrowserExt => crate::webext::connected().join(",").bytes().fold(1u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64)),
+                Kind::Button(_) if key == Key::BrowserExt => {
+                    crate::webext::connected().join(",").bytes().fold(1u64, |h, b| h.wrapping_mul(31).wrapping_add(b as u64))
+                }
                 _ => 0,
             },
         }
@@ -2823,7 +3410,8 @@ impl Ui {
         }
         draw_logo(cv, RectF::new(22.0 * s, 20.0 * s, 34.0 * s, 34.0 * s));
         self.label(cv, "Taskbeat", Font::Display, 66.0 * s, 17.0 * s, 170.0 * s, 24.0 * s, WHITE, 1.0);
-        let (sub, font) = if sk.look() == Look::Estudio { (tr("Configurações").to_uppercase(), Font::Label) } else { (tr("Configurações").to_string(), Font::Caption) };
+        let (sub, font) =
+            if sk.look() == Look::Estudio { (tr("Configurações").to_uppercase(), Font::Label) } else { (tr("Configurações").to_string(), Font::Caption) };
         self.label(cv, &sub, font, 67.0 * s, 37.0 * s, 170.0 * s, 18.0 * s, WHITE, 0.5);
         let hot = matches!(self.hover, Some(Hit::Search | Hit::SearchClear));
         let q = self.search.clone();
@@ -2919,7 +3507,10 @@ impl Ui {
             (tr(PAGES[self.page].name).to_string(), tr(PAGES[self.page].subtitle).to_string())
         } else {
             let n = l.rows.len();
-            (format!("{} “{}”", tr("Resultados para"), self.search.trim()), if n == 0 { tr("Nada encontrado. Tente outra palavra").to_string() } else { format!("{n} · {}", tr("Esc volta")) })
+            (
+                format!("{} “{}”", tr("Resultados para"), self.search.trim()),
+                if n == 0 { tr("Nada encontrado. Tente outra palavra").to_string() } else { format!("{n} · {}", tr("Esc volta")) },
+            )
         };
         let tfont = if sk.look() == Look::Ilha { Font::Hero } else { Font::Heading };
         self.label(cv, &title, tfont, x0, l.title_y, tw, 40.0 * s, WHITE, 1.0);
@@ -3064,7 +3655,13 @@ impl Ui {
             let b = r.segs[k];
             let chosen = c == rgb;
             if chosen || hover == Some(k) {
-                cv.stroke_round(b.inset(-3.0 * s), b.w / 2.0 + 3.0 * s, (if chosen { 2.0 } else { 1.0 }) * s, if chosen { self.accent } else { fg }, if chosen { 1.0 } else { 0.4 });
+                cv.stroke_round(
+                    b.inset(-3.0 * s),
+                    b.w / 2.0 + 3.0 * s,
+                    (if chosen { 2.0 } else { 1.0 }) * s,
+                    if chosen { self.accent } else { fg },
+                    if chosen { 1.0 } else { 0.4 },
+                );
             }
             cv.fill_circle(b.cx(), b.cy(), b.w / 2.0, rgb_f(c), 1.0);
             cv.stroke_round(b, b.w / 2.0, s, fg, 0.18);
@@ -3310,7 +3907,11 @@ impl Ui {
             }
             if glassy {
                 // Retângulos de cor de bordas macias (janelas atrás do vidro).
-                for (cx, cy, rw, rh, col) in [(0.30f32, 0.42f32, 0.14f32, 0.20f32, [0.98, 0.45, 0.55]), (0.66, 0.30, 0.12, 0.16, [1.0, 0.78, 0.35]), (0.58, 0.68, 0.16, 0.14, [0.30, 0.80, 0.95])] {
+                for (cx, cy, rw, rh, col) in [
+                    (0.30f32, 0.42f32, 0.14f32, 0.20f32, [0.98, 0.45, 0.55]),
+                    (0.66, 0.30, 0.12, 0.16, [1.0, 0.78, 0.35]),
+                    (0.58, 0.68, 0.16, 0.14, [0.30, 0.80, 0.95]),
+                ] {
                     let dx = ((u - cx).abs() - rw).max(0.0) / 0.09;
                     let dy = ((v - cy).abs() - rh).max(0.0) / 0.09;
                     c = lerp3(c, col, (-(dx * dx + dy * dy)).exp() * 0.16 * k);
@@ -3636,7 +4237,8 @@ impl Ui {
                 let tt = if on { (sc.t % (total + 1.2)).min(total - 0.6) } else { total * 0.4 };
                 let th = ui::card_theme(cfg, &sc.colors, &sc.media);
                 let mut sub = SubCanvas::new(rc.cx() - uw / 2.0, rc.y + 12.0 * s, uw, uh);
-                let backdrop = ui::card_wants_backdrop(cfg).then(|| self.preview_backdrop(ui::upnext_card(s).offset(sub.x, sub.y), ui::glass_blur_px(cfg, s))).flatten();
+                let backdrop =
+                    ui::card_wants_backdrop(cfg).then(|| self.preview_backdrop(ui::upnext_card(s).offset(sub.x, sub.y), ui::glass_blur_px(cfg, s))).flatten();
                 ui::draw_upnext(&mut sub.canvas(), &mut self.preview_text, cfg, &sc.colors, &sc.media, &th, s, tt, total, backdrop.as_deref());
                 if on {
                     sub.commit(cv);
@@ -3679,11 +4281,17 @@ impl Ui {
                 if playing { ((0.42 + 0.36 * ((t * 5.0 + i * 0.9).sin() * (t * 2.3 + i * 0.4).cos())) * gain).clamp(0.04, 1.0) } else { 0.0 }
             })
             .collect();
-        let peaks: Vec<f32> = values.iter().enumerate().map(|(i, v)| if playing { (v + 0.10 + 0.06 * (t * 1.7 + i as f32).sin()).min(1.0) } else { 0.0 }).collect();
+        let peaks: Vec<f32> =
+            values.iter().enumerate().map(|(i, v)| if playing { (v + 0.10 + 0.06 * (t * 1.7 + i as f32).sin()).min(1.0) } else { 0.0 }).collect();
         let theme = ui::widget_theme(cfg, &sc.colors, &sc.media);
         let bar_apps = self.shown_launchers(cfg);
         // "Animar troca de música" acabado de ligar: a música anterior dá lugar à atual.
-        let old = (self.demo_key() == Some(Key::TrackAnim) && cfg.track_anim).then(|| MediaInfo { title: "Neon Skyline".into(), artist: "Taskbeat".into(), art: None, ..sc.media.clone() });
+        let old = (self.demo_key() == Some(Key::TrackAnim) && cfg.track_anim).then(|| MediaInfo {
+            title: "Neon Skyline".into(),
+            artist: "Taskbeat".into(),
+            art: None,
+            ..sc.media.clone()
+        });
         let p = self.demo.map(|(_, t0)| ((t0.elapsed().as_secs_f32() - 0.2) / 0.42).clamp(0.0, 1.0)).unwrap_or(1.0);
         let mut sub = SubCanvas::new(wr.x, wr.y, wr.w, wr.h);
         let f = ui::WidgetFrame {
@@ -3720,7 +4328,20 @@ impl Ui {
         let viz = cfg.card_viz.then_some(if sc.pb.playing { BARS } else { &[0.0; 6][..] });
         let empty_mixer = crate::shared::MixerState::default();
         let it = Interact { fx: self.icons.fx(cfg.icon_anim), ..Default::default() };
-        let f = ui::CardFrame { cfg, colors: &sc.colors, media: &m2, theme: th, it, pb: sc.pb, s, backdrop: backdrop.as_deref(), hint: None, launchers: &launchers, viz, mixer: Some(&empty_mixer) };
+        let f = ui::CardFrame {
+            cfg,
+            colors: &sc.colors,
+            media: &m2,
+            theme: th,
+            it,
+            pb: sc.pb,
+            s,
+            backdrop: backdrop.as_deref(),
+            hint: None,
+            launchers: &launchers,
+            viz,
+            mixer: Some(&empty_mixer),
+        };
         ui::draw_card(&mut sub.canvas(), &mut self.preview_text, l, &f);
         let demo = match self.demo {
             Some((Key::CardAnim | Key::AnimSpeed, t0)) if self.demo_key().is_some() => Some(t0.elapsed().as_secs_f32()),
@@ -3779,7 +4400,19 @@ impl Ui {
         let mut px = vec![0u32; w * h];
         match osd_phase(cfg, sc.t, names.len()) {
             None => {
-                ui::draw_osd(&mut Canvas::new(w, h, &mut px), &mut self.preview_text, cfg, &sc.colors, &th, s, tr("Caps Lock"), false, true, 1.0, backdrop.as_deref());
+                ui::draw_osd(
+                    &mut Canvas::new(w, h, &mut px),
+                    &mut self.preview_text,
+                    cfg,
+                    &sc.colors,
+                    &th,
+                    s,
+                    tr("Caps Lock"),
+                    false,
+                    true,
+                    1.0,
+                    backdrop.as_deref(),
+                );
                 cv.composite(osd.x as i32, osd.y as i32, &px, w, h, 0.32);
                 self.preview_caption(cv, osd.cx(), card.cy(), 0.5, tr("Desligado"), s);
             }
@@ -3827,7 +4460,15 @@ impl Ui {
         let mk = RectF::new(map.x + x * k, map.y + y * k, (cw * k).max(10.0 * s), (ch * k).max(4.0 * s));
         cv.fill_round(mk, (mk.h / 2.0).min(3.0 * s), self.accent, 1.0);
         let label = tr("Onde aparece");
-        ui::text_center(cv, &mut self.preview_text, label, Font::Caption, RectF::new(map.x - 20.0 * s, map.bottom() + 4.0 * s, map.w + 40.0 * s, 18.0 * s), line, 0.8);
+        ui::text_center(
+            cv,
+            &mut self.preview_text,
+            label,
+            Font::Caption,
+            RectF::new(map.x - 20.0 * s, map.bottom() + 4.0 * s, map.w + 40.0 * s, 18.0 * s),
+            line,
+            0.8,
+        );
     }
 
     /// Letra na prévia: a janela (apagada se desligada), a telinha com o lugar
@@ -3893,7 +4534,15 @@ impl Ui {
         cv.fill_round(mk, (mk.h * 0.25).min(4.0 * s), self.accent, 1.0);
         let names = ["Principal", "Segundo monitor", "Terceiro monitor", "Quarto monitor"];
         let label = format!("{} · {}", tr("Onde fica"), tr(names[(cfg.lyrics.monitor.max(0) as usize).min(3)]));
-        ui::text_center(cv, &mut self.preview_text, &label, Font::Caption, RectF::new(map.x - 40.0 * s, map.bottom() + 4.0 * s, map.w + 80.0 * s, 18.0 * s), line, 0.8);
+        ui::text_center(
+            cv,
+            &mut self.preview_text,
+            &label,
+            Font::Caption,
+            RectF::new(map.x - 40.0 * s, map.bottom() + 4.0 * s, map.w + 80.0 * s, 18.0 * s),
+            line,
+            0.8,
+        );
     }
 
     /// Recado curto sobre a prévia (pílula com texto), centrado na vertical em
@@ -3967,7 +4616,8 @@ fn union(a: RectF, b: RectF) -> RectF {
 /// Texto do "Avançado": os títulos das linhas que ele guarda.
 fn adv_summary(page: usize, item: usize) -> String {
     let items = &PAGES[page].items[item + 1..];
-    let titles: Vec<&str> = items.iter().take_while(|i| matches!(i, Row { .. })).filter_map(|i| if let Row { title, .. } = i { Some(tr(title)) } else { None }).collect();
+    let titles: Vec<&str> =
+        items.iter().take_while(|i| matches!(i, Row { .. })).filter_map(|i| if let Row { title, .. } = i { Some(tr(title)) } else { None }).collect();
     titles.join(", ")
 }
 
@@ -3978,7 +4628,6 @@ struct Scene {
     colors: Colors,
     t: f32,
 }
-
 
 /// Altura (px lógicos) da linha do seletor de cor aberto.
 const PICKER_H: f32 = 268.0;
@@ -4055,13 +4704,17 @@ impl SubCanvas {
     }
 }
 
-
 // ---------------------------------------------------------------- interação
 
 enum Action {
     None,
     Redraw,
-    Menu { ri: usize, names: &'static [&'static str], current: i32, at: RECT },
+    Menu {
+        ri: usize,
+        names: &'static [&'static str],
+        current: i32,
+        at: RECT,
+    },
     /// Abre algo pelo shell (o navegador, o Bloco de Notas).
     Open(fn()),
 }
@@ -4236,11 +4889,13 @@ fn activate(u: &mut Ui, hit: Hit) -> Action {
                     u.schedule();
                     Action::Redraw
                 }
-                Kind::Button(_) if key == Key::Licenses => {
-                    Action::Open(crate::licenses::open)
-                }
+                Kind::Button(_) if key == Key::Licenses => Action::Open(crate::licenses::open),
                 Kind::Button(_) if key == Key::BrowserExt => {
-                    if ext_connected() { Action::Redraw } else { Action::Open(crate::webext::open_install_page) }
+                    if ext_connected() {
+                        Action::Redraw
+                    } else {
+                        Action::Open(crate::webext::open_install_page)
+                    }
                 }
                 Kind::Button(_) if key == Key::OsdTest => {
                     u.shared.osd_test.store(true, Ordering::Relaxed);
@@ -4463,7 +5118,8 @@ impl Ui {
     #[allow(clippy::needless_range_loop)]
     fn warm_step(&mut self) -> bool {
         // Todas as (página, aba), na ordem.
-        let all: Vec<(usize, usize)> = (0..PAGES.len()).flat_map(|p| (0..if uses_tabs(p) { sections(&PAGES[p]).len() } else { 1 }).map(move |t| (p, t))).collect();
+        let all: Vec<(usize, usize)> =
+            (0..PAGES.len()).flat_map(|p| (0..if uses_tabs(p) { sections(&PAGES[p]).len() } else { 1 }).map(move |t| (p, t))).collect();
         let (k, r0) = match self.warm_pos {
             Some((p, t, r)) => (all.iter().position(|x| *x == (p, t)).unwrap_or(0), r),
             None => match (0..all.len()).find(|k| self.warmed & (1u64 << (*k).min(63)) == 0) {
@@ -4474,7 +5130,8 @@ impl Ui {
         let (p, t) = all[k];
         let t0 = Instant::now();
         // Guarda o que está na tela e monta a página/aba a pré-carregar.
-        let saved = (self.page, self.tabs, std::mem::take(&mut self.search), std::mem::take(&mut self.anims), self.view.take(), self.layout.take(), self.layout_gen);
+        let saved =
+            (self.page, self.tabs, std::mem::take(&mut self.search), std::mem::take(&mut self.anims), self.view.take(), self.layout.take(), self.layout_gen);
         self.page = p;
         self.tabs[p] = t;
         let (w, h) = self.client();
@@ -4672,7 +5329,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                             let t1 = Instant::now();
                             let _ = BitBlt(hdc, dx, dy, dw, dh, Some(surf.dc()), dx, dy, SRCCOPY);
                             if perf_log() {
-                                crate::audio::log::info(&format!("PERF paint {dw}x{dh} page={} scroll={:.0} paint={:.2}ms blit={:.2}ms", u.page, u.scroll, (t1 - t0).as_secs_f64() * 1e3, t1.elapsed().as_secs_f64() * 1e3));
+                                crate::audio::log::info(&format!(
+                                    "PERF paint {dw}x{dh} page={} scroll={:.0} paint={:.2}ms blit={:.2}ms",
+                                    u.page,
+                                    u.scroll,
+                                    (t1 - t0).as_secs_f64() * 1e3,
+                                    t1.elapsed().as_secs_f64() * 1e3
+                                ));
                             }
                         }
                         u.surface = Some(surf);
@@ -4731,12 +5394,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let mut drag_changed = false;
                 with_ui(|u| {
                     if !u.tracking {
-                        let mut tme = TRACKMOUSEEVENT {
-                            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                            dwFlags: TME_LEAVE,
-                            hwndTrack: hwnd,
-                            dwHoverTime: 0,
-                        };
+                        let mut tme =
+                            TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                         let _ = TrackMouseEvent(&mut tme);
                         u.tracking = true;
                     }
@@ -4898,7 +5557,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     // O menu roda um loop modal: nada de `borrow` aberto aqui.
                     Action::Menu { ri, names, current, at } => {
                         let (dark, accent) = with_ui(|u| (true, u.accent)).unwrap_or((true, [0.6, 0.8, 1.0]));
-                        let entries: Vec<menu::Entry> = names.iter().enumerate().map(|(k, n)| menu::Entry::radio(k as u32 + 1, tr(n), k as i32 == current)).collect();
+                        let entries: Vec<menu::Entry> =
+                            names.iter().enumerate().map(|(k, n)| menu::Entry::radio(k as u32 + 1, tr(n), k as i32 == current)).collect();
                         let opts = menu::Options { dark, accent, min_width: 0.0, style: with_ui(|u| crate::look::Style::of(&u.cfg())).unwrap_or_default() };
                         let pick = menu::popup(hwnd, entries, menu::Anchor::Below(at), opts, &mut |_| None);
                         if let Some(id) = pick {
@@ -5061,7 +5721,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -5361,7 +6020,10 @@ mod tests {
                 for item in &page.items[a..b] {
                     let Row { key, kind, title, .. } = item else { continue };
                     let key = *key;
-                    if matches!(kind, Kind::Info | Kind::Button(_) | Kind::Expander | Kind::Link(_)) || not_visual.contains(&key) || !seen.insert((key, preview)) {
+                    if matches!(kind, Kind::Info | Kind::Button(_) | Kind::Expander | Kind::Link(_))
+                        || not_visual.contains(&key)
+                        || !seen.insert((key, preview))
+                    {
                         continue;
                     }
                     let mut base = Config::default();
@@ -5379,7 +6041,8 @@ mod tests {
                         Kind::AppList => vec![-1],
                         _ => vec![],
                     };
-                    let preview = if pi == HOME { row_preview(pi, a + page.items[a..b].iter().position(|x| std::ptr::eq(x, item)).unwrap_or(0)) } else { preview };
+                    let preview =
+                        if pi == HOME { row_preview(pi, a + page.items[a..b].iter().position(|x| std::ptr::eq(x, item)).unwrap_or(0)) } else { preview };
                     let shots = |u: &mut Ui, c: &Config, demo: bool| {
                         // Direto na memória: nada é gravado no disco nem avisado a outras janelas.
                         *u.shared.config.lock().unwrap() = c.clone();

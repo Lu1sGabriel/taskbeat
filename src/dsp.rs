@@ -64,9 +64,7 @@ pub struct Analyzer {
 impl Analyzer {
     pub fn new(bands: usize, sample_rate: u32) -> Self {
         let fft = RealFftPlanner::<f32>::new().plan_fft_forward(FFT_SIZE);
-        let window: Vec<f32> = (0..FFT_SIZE)
-            .map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (FFT_SIZE - 1) as f32).cos())
-            .collect();
+        let window: Vec<f32> = (0..FFT_SIZE).map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / (FFT_SIZE - 1) as f32).cos()).collect();
         let window_gain = window.iter().sum::<f32>();
         let mut a = Self {
             input: fft.make_input_vec(),
@@ -118,11 +116,7 @@ impl Analyzer {
         for ((dst, &s), &w) in self.input.iter_mut().zip(samples).zip(&self.window) {
             *dst = s * w;
         }
-        if self
-            .fft
-            .process_with_scratch(&mut self.input, &mut self.spectrum, &mut self.scratch)
-            .is_err()
-        {
+        if self.fft.process_with_scratch(&mut self.input, &mut self.spectrum, &mut self.scratch).is_err() {
             return;
         }
         // `2/window_gain` vai ao quadrado junto com o módulo (o `norm_sqr`).
@@ -219,7 +213,11 @@ mod tests {
             let s: Vec<f32> = (0..FFT_SIZE)
                 .map(|i| {
                     let t = i as f32 / sr as f32;
-                    let sines: f32 = [55.0f32, 110.0, 440.0, 1000.0, 5000.0, 9000.0].iter().enumerate().map(|(k, f)| (std::f32::consts::TAU * f * t).sin() * 0.3 / (1.0 + k as f32)).sum();
+                    let sines: f32 = [55.0f32, 110.0, 440.0, 1000.0, 5000.0, 9000.0]
+                        .iter()
+                        .enumerate()
+                        .map(|(k, f)| (std::f32::consts::TAU * f * t).sin() * 0.3 / (1.0 + k as f32))
+                        .sum();
                     // Um pouco de ruído (todos os bins têm alguma coisa).
                     let noise = ((i as f32 * 12.9898).sin() * 43_758.547).fract() * 0.01;
                     sines + noise
@@ -262,7 +260,13 @@ mod tests {
             let s: Vec<f32> = (0..FFT_SIZE)
                 .map(|i| {
                     let onda = (std::f32::consts::TAU * f * i as f32 / sr as f32).sin();
-                    amp * if f > 0.0 { onda } else if i % 2 == 0 { 1.0 } else { -1.0 }
+                    amp * if f > 0.0 {
+                        onda
+                    } else if i % 2 == 0 {
+                        1.0
+                    } else {
+                        -1.0
+                    }
                 })
                 .collect();
             for _ in 0..500 {

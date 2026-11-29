@@ -35,8 +35,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern, TreeScope_Descendants, UIA_ClassNamePropertyId,
-    UIA_InvokePatternId,
+    CUIAutomation8, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern, TreeScope_Descendants, UIA_ClassNamePropertyId, UIA_InvokePatternId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow};
 
@@ -354,7 +353,12 @@ impl Worker {
             self.miss = Some((aumid.into(), Instant::now()));
             return None;
         };
-        log::info(&format!("botões da página do player ({aumid}): aleatório={} repetir={} em {:?}", found.shuffle.is_some(), found.repeat.is_some(), t0.elapsed()));
+        log::info(&format!(
+            "botões da página do player ({aumid}): aleatório={} repetir={} em {:?}",
+            found.shuffle.is_some(),
+            found.repeat.is_some(),
+            t0.elapsed()
+        ));
         self.miss = None;
         self.found = Some(found);
         self.found.as_ref()
@@ -481,7 +485,15 @@ fn grab(hwnd: HWND, r: windows::Win32::Foundation::RECT, print: bool) -> Option<
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
         let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
@@ -545,11 +557,11 @@ fn covered_above(hwnd: HWND, r: windows::Win32::Foundation::RECT) -> bool {
 /// Os pixels do retângulo `r` (tela) tirados do retrato da janela inteira
 /// (funciona com ela coberta; não minimizada).
 fn button_pixels_full(hwnd: HWND, r: windows::Win32::Foundation::RECT) -> Option<Vec<u32>> {
+    use crate::win::guard::{Dc, Select, WindowDc};
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
-    use crate::win::guard::{Dc, Select, WindowDc};
     let mut wr = RECT::default();
     // SAFETY: `wr` é local; para uma janela que fechou, vem um erro.
     unsafe { GetWindowRect(hwnd, &mut wr) }.ok()?;
@@ -561,7 +573,15 @@ fn button_pixels_full(hwnd: HWND, r: windows::Win32::Foundation::RECT) -> Option
     let screen = WindowDc::get_dc(None)?;
     let dc = Dc::compatible(Some(screen.get()))?;
     let bmi = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: ww, biHeight: -wh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: ww,
+            biHeight: -wh,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
@@ -669,7 +689,23 @@ pub fn repeat_state(name: &str) -> Option<u8> {
     if n.is_empty() {
         return None;
     }
-    const OFF: &[&str] = &["off", "desativada", "desativado", "desactivada", "desactivado", "désactivée", "désactivé", "disattivata", "disattivato", "aus", "deaktiviert", "uit", "wyłączone", "kapalı", "выкл"];
+    const OFF: &[&str] = &[
+        "off",
+        "desativada",
+        "desativado",
+        "desactivada",
+        "desactivado",
+        "désactivée",
+        "désactivé",
+        "disattivata",
+        "disattivato",
+        "aus",
+        "deaktiviert",
+        "uit",
+        "wyłączone",
+        "kapalı",
+        "выкл",
+    ];
     const ONE: &[&str] = &["one", "uma", "um", "una", "uno", "eine", "einen", "eins", "einzeln", "un", "une", "één", "jeden", "1"];
     let words: Vec<&str> = n.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     if words.iter().any(|w| OFF.contains(w)) {
@@ -759,7 +795,9 @@ mod tests {
         let aumid = s.SourceAppUserModelId().unwrap().to_string();
         let title = s.TryGetMediaPropertiesAsync().and_then(|op| op.join()).and_then(|p| p.Title()).map(|t| t.to_string()).unwrap_or_default();
         // SAFETY: o COM foi iniciado acima nesta thread e não é desfeito antes de a `uia` cair.
-        let uia = unsafe { windows::Win32::System::Com::CoCreateInstance::<_, super::IUIAutomation>(&super::CUIAutomation8, None, super::CLSCTX_INPROC_SERVER) }.unwrap();
+        let uia =
+            unsafe { windows::Win32::System::Com::CoCreateInstance::<_, super::IUIAutomation>(&super::CUIAutomation8, None, super::CLSCTX_INPROC_SERVER) }
+                .unwrap();
         let mut w = super::Worker { uia, found: None, miss: None, assumed: None, shuffle_on: None, shuffle_read: None, shuffle_assumed: None };
         for _ in 0..3 {
             let t = std::time::Instant::now();
@@ -851,17 +889,35 @@ mod probe {
             let uia: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).unwrap();
             let root = uia.GetRootElement().unwrap();
             let cond = uia.CreatePropertyCondition(UIA_NamePropertyId, &VARIANT::from("YouTube Music")).unwrap();
-            let Ok(win) = root.FindFirst(TreeScope_Children, &cond) else { println!("sem janela"); return };
+            let Ok(win) = root.FindFirst(TreeScope_Children, &cond) else {
+                println!("sem janela");
+                return;
+            };
             let walker = uia.RawViewWalker().unwrap();
             for class in [super::SHUFFLE_CLASS, super::REPEAT_CLASS] {
                 let c = uia.CreatePropertyCondition(UIA_ClassNamePropertyId, &VARIANT::from(class)).unwrap();
-                let Ok(g) = win.FindFirst(TreeScope_Descendants, &c) else { println!("[{class}] não achado"); continue };
+                let Ok(g) = win.FindFirst(TreeScope_Descendants, &c) else {
+                    println!("[{class}] não achado");
+                    continue;
+                };
                 let mut stack = vec![(g, 0)];
                 while let Some((e, depth)) = stack.pop() {
                     let s = |id| e.GetCurrentPropertyValue(id).map(|v| v.to_string()).unwrap_or_default();
                     let legacy = e.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId).ok();
-                    let (lstate, lrole, ldesc, lval) = legacy.map(|l| (l.CurrentState().unwrap_or(0), l.CurrentRole().unwrap_or(0), l.CurrentDescription().map(|b| b.to_string()).unwrap_or_default(), l.CurrentValue().map(|b| b.to_string()).unwrap_or_default())).unwrap_or_default();
-                    let toggle = e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId).ok().map(|t| t.CurrentToggleState().map(|x| x.0).unwrap_or(-1));
+                    let (lstate, lrole, ldesc, lval) = legacy
+                        .map(|l| {
+                            (
+                                l.CurrentState().unwrap_or(0),
+                                l.CurrentRole().unwrap_or(0),
+                                l.CurrentDescription().map(|b| b.to_string()).unwrap_or_default(),
+                                l.CurrentValue().map(|b| b.to_string()).unwrap_or_default(),
+                            )
+                        })
+                        .unwrap_or_default();
+                    let toggle = e
+                        .GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                        .ok()
+                        .map(|t| t.CurrentToggleState().map(|x| x.0).unwrap_or(-1));
                     println!(
                         "{}- nome='{}' classe='{}' aria='{}' estado=0x{lstate:x} papel={lrole} desc='{ldesc}' valor='{lval}' toggle={toggle:?} status='{}' full='{}' auto='{}'",
                         "  ".repeat(depth),

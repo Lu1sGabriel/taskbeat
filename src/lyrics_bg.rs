@@ -24,8 +24,8 @@ const DOWN: usize = 12;
 /// e os degradês escuros deixam de virar faixas.
 const BAYER: [u32; 64] = {
     const M: [u8; 64] = [
-        0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55,
-        23, 61, 29, 53, 21,
+        0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41,
+        51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21,
     ];
     let mut out = [0u32; 64];
     let mut i = 0;
@@ -293,7 +293,16 @@ pub fn fill(cv: &mut Canvas, art: Option<&Image>, t: Option<f64>, mix: f32) {
             // Os rascunhos passam para a próxima música.
             let (prev, scratch) = cell.take().map(|c| (c.src, c.scratch)).unzip();
             let scratch = scratch.unwrap_or_default();
-            *cell = Some(Cache { art: id, src: source(art), prev, field: (0, 0, u32::MAX, Vec::new()), rows: Vec::new(), xs: Vec::new(), dither: Vec::new(), scratch });
+            *cell = Some(Cache {
+                art: id,
+                src: source(art),
+                prev,
+                field: (0, 0, u32::MAX, Vec::new()),
+                rows: Vec::new(),
+                xs: Vec::new(),
+                dither: Vec::new(),
+                scratch,
+            });
         }
         let c = cell.as_mut().unwrap();
         if mix >= 1.0 {
@@ -432,5 +441,4 @@ mod tests {
         assert!((passo - 0.11 / 60.0).abs() < 1e-5, "{passo}");
         assert!((0.0..std::f32::consts::TAU).contains(&turn(-3.0, 0.5)));
     }
-
 }

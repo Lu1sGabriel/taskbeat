@@ -7,8 +7,8 @@
 //!   de áudio ficam sem o som do sistema.
 //! - `TASKBEAT_FORCE_LEGACY=1` força os caminhos antigos (para testar no CI).
 
-use objc2::rc::Retained;
 use super::Msg;
+use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{ClassType, MainThreadMarker, Message};
 use objc2_app_kit::{NSApplication, NSColor, NSView};

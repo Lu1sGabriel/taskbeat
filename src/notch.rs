@@ -439,7 +439,13 @@ fn art(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, radius: f32, m: &MediaI
         }
         None => {
             cv.fill_round(r, radius, th.fg, 0.14 * alpha);
-            let font = if r.w > 48.0 * s { Font::IconXl } else if r.w > 26.0 * s { Font::Icon } else { Font::IconSmall };
+            let font = if r.w > 48.0 * s {
+                Font::IconXl
+            } else if r.w > 26.0 * s {
+                Font::Icon
+            } else {
+                Font::IconSmall
+            };
             ui::glyph(cv, tr, r, G_MUSIC, font, th.fg, 0.85 * alpha);
         }
     }
@@ -453,7 +459,19 @@ fn right_wing(cv: &mut Canvas, r: RectF, f: &NotchFrame, alpha: f32, s: f32, px:
             px.resize((r.w.ceil() * r.h.ceil()) as usize, 0);
             {
                 let mut layer = Canvas::new(r.w.ceil() as usize, r.h.ceil() as usize, px);
-                crate::render::draw(&mut layer, RectF::new(0.0, 0.0, r.w, r.h), &Frame { style: f.cfg.style, values, peaks, show_peaks: f.cfg.show_peaks, colors: f.colors, scale: s, square: f.cfg.bar_shape == crate::config::BarShape::Square });
+                crate::render::draw(
+                    &mut layer,
+                    RectF::new(0.0, 0.0, r.w, r.h),
+                    &Frame {
+                        style: f.cfg.style,
+                        values,
+                        peaks,
+                        show_peaks: f.cfg.show_peaks,
+                        colors: f.colors,
+                        scale: s,
+                        square: f.cfg.bar_shape == crate::config::BarShape::Square,
+                    },
+                );
             }
             cv.composite(r.x.round() as i32, r.y.round() as i32, px, r.w.ceil() as usize, r.h.ceil() as usize, alpha);
         }
@@ -530,7 +548,18 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
         ui::play_button(cv, tr, l.play, l.play_size, cfg.play_shape, th, &f.it, f.pb.playing, m.can_toggle, s);
         ui::ctrl_glyph(cv, tr, l.next, G_NEXT, Font::IconLg, th.fg, dim(m.can_next), &f.it, Hit::Next, s);
         if m.can_repeat || always {
-            ui::toggle_glyph(cv, tr, l.repeat, if f.pb.repeat == 1 { G_REPEAT_ONE } else { G_REPEAT_ALL }, f.pb.repeat != 0, m.can_repeat, th, s, &f.it, Hit::Repeat);
+            ui::toggle_glyph(
+                cv,
+                tr,
+                l.repeat,
+                if f.pb.repeat == 1 { G_REPEAT_ONE } else { G_REPEAT_ALL },
+                f.pb.repeat != 0,
+                m.can_repeat,
+                th,
+                s,
+                &f.it,
+                Hit::Repeat,
+            );
         }
     } else {
         // Durante a animação: só os ícones, esmaecendo (sem sombra do play).
@@ -667,14 +696,35 @@ fn draw_peek(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
 /// Prévia da ilha sobre uma tela de mentira (papel de parede, barra de menus e
 /// notch de hardware): usada na tela de configurações e nas capturas.
 #[cfg(test)]
-pub fn preview(tr: &mut TextRenderer, s: f32, g: Geom, cfg: &Config, colors: &Colors, media: &MediaInfo, open: f32, peek: f32, time: f32) -> (usize, usize, Vec<u32>) {
+pub fn preview(
+    tr: &mut TextRenderer,
+    s: f32,
+    g: Geom,
+    cfg: &Config,
+    colors: &Colors,
+    media: &MediaInfo,
+    open: f32,
+    peek: f32,
+    time: f32,
+) -> (usize, usize, Vec<u32>) {
     preview_sized(tr, s, g, cfg, colors, media, open, peek, time, None)
 }
 
 /// Como `preview`, numa imagem de tamanho fixo (`size` em pixels) com a ilha
 /// centralizada no topo: as prévias das configurações aparecem 1:1, sem
 /// reamostrar (nítidas em telas Retina).
-pub fn preview_sized(tr: &mut TextRenderer, s: f32, g: Geom, cfg: &Config, colors: &Colors, media: &MediaInfo, open: f32, peek: f32, time: f32, size: Option<(usize, usize)>) -> (usize, usize, Vec<u32>) {
+pub fn preview_sized(
+    tr: &mut TextRenderer,
+    s: f32,
+    g: Geom,
+    cfg: &Config,
+    colors: &Colors,
+    media: &MediaInfo,
+    open: f32,
+    peek: f32,
+    time: f32,
+    size: Option<(usize, usize)>,
+) -> (usize, usize, Vec<u32>) {
     let l = NLayout::build(s, g, cfg, true);
     let viz_v: Vec<f32> = (0..cfg.bars).map(|i| 0.35 + 0.6 * ((i as f32 * 1.7 + time * 3.0).sin() * 0.5 + 0.5)).collect();
     let peaks: Vec<f32> = viz_v.iter().map(|v| (v + 0.12).min(1.0)).collect();
@@ -744,7 +794,13 @@ mod tests {
         let cfg = Config::default();
         let l = NLayout::build(S, g, &cfg, true);
         let media = ui::sample_media();
-        let colors = Colors { palette: crate::config::Palette::Album, accent: [0.0, 0.48, 1.0], accent_light: [0.25, 0.6, 1.0], light_taskbar: false, album: media.art.as_ref().map(|a| a.vibrant) };
+        let colors = Colors {
+            palette: crate::config::Palette::Album,
+            accent: [0.0, 0.48, 1.0],
+            accent_light: [0.25, 0.6, 1.0],
+            light_taskbar: false,
+            album: media.art.as_ref().map(|a| a.vibrant),
+        };
         let mut tr = TextRenderer::new();
         tr.set_scale(S);
         let f = NotchFrame {
@@ -815,7 +871,13 @@ mod tests {
         let g = Geom { notch_w: 196.0 * S, notch_h: 32.0 * S };
         let l = NLayout::build(S, g, cfg, true);
         let media = ui::sample_media();
-        let colors = Colors { palette: crate::config::Palette::Album, accent: [0.0, 0.48, 1.0], accent_light: [0.25, 0.6, 1.0], light_taskbar: false, album: media.art.as_ref().map(|a| a.vibrant) };
+        let colors = Colors {
+            palette: crate::config::Palette::Album,
+            accent: [0.0, 0.48, 1.0],
+            accent_light: [0.25, 0.6, 1.0],
+            light_taskbar: false,
+            album: media.art.as_ref().map(|a| a.vibrant),
+        };
         let f = NotchFrame {
             cfg,
             colors: &colors,
@@ -940,12 +1002,19 @@ mod tests {
         tr.set_scale(S);
         let cfg = Config { lyrics: crate::lyrics::config::LyricsConfig { show: true, ..Default::default() }, ..Config::default().with_mac_defaults() };
         let g = Geom { notch_w: 196.0 * S, notch_h: 32.0 * S };
-        let apps: Vec<Launcher> = ["Spotify", "Música", "Deezer", "TIDAL"].iter().map(|n| Launcher { name: n.to_string(), id: n.to_string(), icon: None }).collect();
+        let apps: Vec<Launcher> =
+            ["Spotify", "Música", "Deezer", "TIDAL"].iter().map(|n| Launcher { name: n.to_string(), id: n.to_string(), icon: None }).collect();
         let l = NLayout::build(S, g, &cfg, true).with_lyrics_button().with_launchers(apps.len());
         assert!(l.lyrics.is_some_and(|b| b.x >= l.repeat.right()), "botão da letra por cima do repetir");
         assert!(l.launch.iter().all(|r| r.bottom() <= l.open.bottom()), "atalhos fora do card");
         let media = ui::sample_media();
-        let colors = Colors { palette: crate::config::Palette::Album, accent: [0.0, 0.48, 1.0], accent_light: [0.25, 0.6, 1.0], light_taskbar: false, album: media.art.as_ref().map(|a| a.vibrant) };
+        let colors = Colors {
+            palette: crate::config::Palette::Album,
+            accent: [0.0, 0.48, 1.0],
+            accent_light: [0.25, 0.6, 1.0],
+            light_taskbar: false,
+            album: media.art.as_ref().map(|a| a.vibrant),
+        };
         let f = NotchFrame {
             cfg: &cfg,
             colors: &colors,
@@ -988,7 +1057,13 @@ mod tests {
         tr.set_scale(S);
         let app = Launcher { name: "Spotify".into(), id: "com.spotify.client".into(), icon: Some(fake_icon()) };
         let media = ui::sample_media();
-        let colors = Colors { palette: crate::config::Palette::Album, accent: [0.0, 0.48, 1.0], accent_light: [0.25, 0.6, 1.0], light_taskbar: false, album: media.art.as_ref().map(|a| a.vibrant) };
+        let colors = Colors {
+            palette: crate::config::Palette::Album,
+            accent: [0.0, 0.48, 1.0],
+            accent_light: [0.25, 0.6, 1.0],
+            light_taskbar: false,
+            album: media.art.as_ref().map(|a| a.vibrant),
+        };
         let viz_v: Vec<f32> = (0..6).map(|i| 0.35 + 0.6 * ((i as f32 * 1.7 + 3.9).sin() * 0.5 + 0.5)).collect();
         let notch = Geom { notch_w: 196.0 * S, notch_h: 32.0 * S };
         let flat = Geom { notch_w: 0.0, notch_h: 24.0 * S };

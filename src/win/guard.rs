@@ -180,7 +180,15 @@ mod tests {
         // SAFETY: `dc` vive até o fim do teste; a chamada só devolve o bitmap que está nele.
         let before = unsafe { GetCurrentObject(dc.get(), OBJ_BITMAP) };
         let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: 4, biHeight: -4, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: 4,
+                biHeight: -4,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let mut bits = std::ptr::null_mut();

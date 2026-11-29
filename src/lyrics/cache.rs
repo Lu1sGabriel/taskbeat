@@ -45,7 +45,8 @@ pub fn user_dir() -> Option<PathBuf> {
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
-        let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local").join("share")))?;
+        let base =
+            std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local").join("share")))?;
         Some(base.join("taskbeat").join("lyrics"))
     }
 }
@@ -174,8 +175,11 @@ impl Cache {
     /// Com mais de `MAX_FILES` arquivos, apaga os mais antigos (fica com 80%).
     pub fn prune(&self) {
         let Ok(rd) = std::fs::read_dir(&self.dir) else { return };
-        let mut files: Vec<(SystemTime, PathBuf)> =
-            rd.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).filter(|(_, p)| p.extension().is_some_and(|x| x == "lrc")).collect();
+        let mut files: Vec<(SystemTime, PathBuf)> = rd
+            .flatten()
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+            .filter(|(_, p)| p.extension().is_some_and(|x| x == "lrc"))
+            .collect();
         if files.len() <= MAX_FILES {
             return;
         }

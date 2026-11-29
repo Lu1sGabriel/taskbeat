@@ -24,8 +24,8 @@ use dbus::blocking::stdintf::org_freedesktop_dbus::Properties;
 use dbus::message::MessageType;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Condvar, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
@@ -704,11 +704,7 @@ impl State {
                 return Some(c.bus.clone());
             }
         }
-        self.players
-            .iter()
-            .filter(|p| !p.title.is_empty() || p.status == "Paused")
-            .max_by_key(|p| (p.status == "Paused", p.active))
-            .map(|p| p.bus.clone())
+        self.players.iter().filter(|p| !p.title.is_empty() || p.status == "Paused").max_by_key(|p| (p.status == "Paused", p.active)).map(|p| p.bus.clone())
     }
 
     fn publish_current(&mut self) {

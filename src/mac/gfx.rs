@@ -4,11 +4,12 @@
 
 use crate::render::Image;
 use objc2_core_foundation::{CFData, CFRetained, CGFloat, CGPoint, CGRect, CGSize};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGContext, CGDataProvider, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo,
+    CGInterpolationQuality, kCGColorSpaceSRGB,
+};
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use objc2_core_graphics::{
-    CGBitmapContextCreate, CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGContext, CGDataProvider, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGInterpolationQuality, kCGColorSpaceSRGB,
-};
 
 /// BGRA em little-endian com alfa pré-multiplicado na frente: é o `u32` do app.
 const BGRA: u32 = CGImageByteOrderInfo::Order32Little.0 | CGImageAlphaInfo::PremultipliedFirst.0;
@@ -62,7 +63,21 @@ pub fn to_cgimage(px: Vec<u32>, w: usize, h: usize) -> Option<CFRetained<CGImage
     // SAFETY: o `decode` pode ser nulo, e as `h` linhas de `w * 4` bytes são
     // exatamente os `size` bytes do provider. A imagem retém o provider e o espaço,
     // que aqui caem no fim da função.
-    unsafe { CGImage::new(w, h, 8, 32, w * 4, Some(&space), CGBitmapInfo(BGRA), Some(&provider), std::ptr::null(), false, CGColorRenderingIntent::RenderingIntentDefault) }
+    unsafe {
+        CGImage::new(
+            w,
+            h,
+            8,
+            32,
+            w * 4,
+            Some(&space),
+            CGBitmapInfo(BGRA),
+            Some(&provider),
+            std::ptr::null(),
+            false,
+            CGColorRenderingIntent::RenderingIntentDefault,
+        )
+    }
 }
 
 /// O quadrado do meio de `img` (corta as sobras, como "aspect fill"), com lado
@@ -247,7 +262,8 @@ mod tests {
     fn area_768(img: &CGImage) -> Image {
         let (iw, ih) = (CGImage::width(Some(img)), CGImage::height(Some(img)));
         let side = iw.min(ih);
-        let rect = CGRect::new(CGPoint::new(((side as f64 - iw as f64) / 2.0).floor(), ((side as f64 - ih as f64) / 2.0).floor()), CGSize::new(iw as f64, ih as f64));
+        let rect =
+            CGRect::new(CGPoint::new(((side as f64 - iw as f64) / 2.0).floor(), ((side as f64 - ih as f64) / 2.0).floor()), CGSize::new(iw as f64, ih as f64));
         let big = Image::plain(side, side, draw_px(side, side, |ctx| CGContext::draw_image(Some(ctx), rect, Some(img))).unwrap());
         let n = side.min(768);
         Image::new(n, n, big.resampled(crate::render::RectF::new(0.0, 0.0, side as f32, side as f32), n, n).px.clone())
@@ -292,7 +308,13 @@ mod tests {
                 let m = v.iter().sum::<f64>() / v.len() as f64;
                 (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / v.len() as f64).sqrt()
             };
-            println!("capa {name} ({}x{} guardada): anéis que cabem (contraste, maior é melhor) {:.1}; anéis finos demais (moiré, menor é melhor) {:.1}; desenho {ms:.1} ms", img.w, img.h, sd(0.0, 10.0), sd(34.0, 70.0));
+            println!(
+                "capa {name} ({}x{} guardada): anéis que cabem (contraste, maior é melhor) {:.1}; anéis finos demais (moiré, menor é melhor) {:.1}; desenho {ms:.1} ms",
+                img.w,
+                img.h,
+                sd(0.0, 10.0),
+                sd(34.0, 70.0)
+            );
             let zoom: Vec<u32> = (0..D * 4 * D * 4).map(|i| px[(i / (D * 4)) / 4 * D + (i % (D * 4)) / 4]).collect();
             crate::png::save(&dir.join(format!("cover-{name}.png")), D * 4, D * 4, &zoom);
         }

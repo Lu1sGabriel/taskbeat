@@ -3,9 +3,9 @@
 
 use crate::i18n::tr;
 use crate::menu::{self, Entry, Header};
-use crate::shared::MediaCmd;
 use crate::render::{Canvas, RectF};
 use crate::settings;
+use crate::shared::MediaCmd;
 use crate::shared::Shared;
 use crate::system;
 use std::ffi::c_void;

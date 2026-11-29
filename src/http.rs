@@ -195,7 +195,9 @@ mod imp {
         }
         match code & 0xFFFF {
             ERROR_WINHTTP_NAME_NOT_RESOLVED => HttpError::Net(NetKind::Resolve, detail),
-            ERROR_WINHTTP_CANNOT_CONNECT | ERROR_WINHTTP_AUTODETECTION_FAILED | ERROR_WINHTTP_UNABLE_TO_DOWNLOAD_SCRIPT => HttpError::Net(NetKind::Connect, detail),
+            ERROR_WINHTTP_CANNOT_CONNECT | ERROR_WINHTTP_AUTODETECTION_FAILED | ERROR_WINHTTP_UNABLE_TO_DOWNLOAD_SCRIPT => {
+                HttpError::Net(NetKind::Connect, detail)
+            }
             ERROR_WINHTTP_TIMEOUT => HttpError::Net(NetKind::Timeout, detail),
             ERROR_WINHTTP_CONNECTION_ERROR => HttpError::Net(NetKind::Dropped, detail),
             ERROR_WINHTTP_SECURE_FAILURE
@@ -219,7 +221,9 @@ mod imp {
         let mut idx = 0u32;
         // SAFETY: o `req` emprestado está aberto. Com `WINHTTP_QUERY_FLAG_NUMBER` a API escreve um u32, e o
         // `len` diz que é só isso que cabe em `v`; os três são desta pilha.
-        unsafe { WinHttpQueryHeaders(req.0, info | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut v as *mut u32 as *mut _), &mut len, &mut idx).ok().map(|_| v) }
+        unsafe {
+            WinHttpQueryHeaders(req.0, info | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut v as *mut u32 as *mut _), &mut len, &mut idx).ok().map(|_| v)
+        }
     }
 
     pub fn get(u: &Url, ua: &str, headers: &[(&str, &str)], max: usize, t: Timeouts) -> Result<Response, HttpError> {
@@ -233,7 +237,10 @@ mod imp {
             let _ = WinHttpSetOption(Some(session.0), WINHTTP_OPTION_DECOMPRESSION, Some(&flags));
             let conn = open(WinHttpConnect(session.0, &HSTRING::from(u.host), u.port, 0), "WinHttpConnect")?;
             let secure = if u.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-            let req = open(WinHttpOpenRequest(conn.0, w!("GET"), &HSTRING::from(u.path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), secure), "WinHttpOpenRequest")?;
+            let req = open(
+                WinHttpOpenRequest(conn.0, w!("GET"), &HSTRING::from(u.path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), secure),
+                "WinHttpOpenRequest",
+            )?;
             let extra: String = headers.iter().map(|(n, v)| format!("{n}: {v}\r\n")).collect();
             let extra: Vec<u16> = extra.encode_utf16().collect();
             WinHttpSendRequest(req.0, (!extra.is_empty()).then_some(&extra[..]), None, 0, 0, 0).map_err(|e| classify("envio", e))?;
@@ -305,7 +312,14 @@ mod imp {
         }
         // Lê com limite, sem guardar o corpo inteiro antes de conferir o tamanho
         // (o `--max-filesize` vale para o que chega, não para o descomprimido).
-        let mut child = cmd.arg("--").arg(&url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| HttpError::Internal(format!("curl: {e}")))?;
+        let mut child = cmd
+            .arg("--")
+            .arg(&url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| HttpError::Internal(format!("curl: {e}")))?;
         let mut body = Vec::new();
         let read = child.stdout.take().map_or(Ok(0), |s| s.take(max as u64 + 1).read_to_end(&mut body));
         if body.len() > max || read.is_err() {
