@@ -1302,6 +1302,11 @@ fn perf_log() -> bool {
 
 
 pub fn open(shared: Arc<Shared>, icon: HICON) {
+    // Chamado no meio de outra chamada da própria janela: ela já existe, e uma
+    // segunda não teria onde ficar.
+    if UI.with(|u| u.try_borrow().is_err()) {
+        return;
+    }
     if let Some(h) = ui_hwnd() {
         unsafe {
             if IsIconic(h).as_bool() {
@@ -1374,7 +1379,16 @@ pub fn open(shared: Arc<Shared>, icon: HICON) {
             ui.search = q;
         }
         apply_look(hwnd, ui.caption_color());
-        UI.with(|u| *u.borrow_mut() = Some(ui));
+        // O `apply_look` e o `Ui::new` não atendem mensagens desta thread, então
+        // ninguém está com a tela na mão; se estiver, a janela nova some.
+        let stored = UI.with(|u| u.try_borrow_mut().is_ok_and(|mut g| {
+            *g = Some(ui);
+            true
+        }));
+        if !stored {
+            let _ = DestroyWindow(hwnd);
+            return;
+        }
         // Abre maximizada (ao restaurar, volta ao tamanho padrão, centralizada).
         // A 1ª chamada de ShowWindow do processo pode herdar o modo de exibição do
         // atalho/linha de comando (ex.: oculto); a 2ª garante que a janela apareça.
@@ -4014,6 +4028,8 @@ enum Action {
     None,
     Redraw,
     Menu { ri: usize, names: &'static [&'static str], current: i32, at: RECT },
+    /// Abre algo pelo shell (o navegador, o Bloco de Notas).
+    Open(fn()),
 }
 
 impl Ui {
@@ -4185,14 +4201,10 @@ fn activate(u: &mut Ui, hit: Hit) -> Action {
                     Action::Redraw
                 }
                 Kind::Button(_) if key == Key::Licenses => {
-                    crate::licenses::open();
-                    Action::Redraw
+                    Action::Open(crate::licenses::open)
                 }
                 Kind::Button(_) if key == Key::BrowserExt => {
-                    if !ext_connected() {
-                        crate::webext::open_install_page();
-                    }
-                    Action::Redraw
+                    if ext_connected() { Action::Redraw } else { Action::Open(crate::webext::open_install_page) }
                 }
                 Kind::Button(_) if key == Key::OsdTest => {
                     u.shared.osd_test.store(true, Ordering::Relaxed);
@@ -4831,6 +4843,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 match action {
                     Action::Redraw => invalidate(hwnd),
                     Action::None => {}
+                    // O `ShellExecuteW` pode atender mensagens desta thread (uma
+                    // extensão do shell numa STA): nada de `borrow` aberto aqui.
+                    Action::Open(f) => {
+                        invalidate(hwnd);
+                        f();
+                    }
                     // O menu roda um loop modal: nada de `borrow` aberto aqui.
                     Action::Menu { ri, names, current, at } => {
                         let (dark, accent) = with_ui(|u| (true, u.accent)).unwrap_or((true, [0.6, 0.8, 1.0]));
@@ -4998,6 +5016,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Um pedido para abrir que chega com a tela na mão (uma extensão do shell
+    /// atendendo mensagens no meio de um clique) não cria uma segunda janela.
+    #[test]
+    fn abrir_no_meio_de_outra_chamada_nao_faz_nada() {
+        let shared = Arc::new(Shared::new(Config::default()));
+        UI.with(|u| {
+            let _na_mao = u.borrow_mut();
+            open(shared, HICON::default());
+        });
+        assert!(ui_hwnd().is_none());
+    }
 
     #[test]
     fn every_label_is_translated() {
