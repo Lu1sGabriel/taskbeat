@@ -971,7 +971,7 @@ impl Config {
         }
     }
 
-    fn sanitize(&mut self) {
+    pub(crate) fn sanitize(&mut self) {
         // NaN e infinito passam pelo `clamp` (B6): voltam para o padrão.
         if !self.sensitivity_db.is_finite() {
             self.sensitivity_db = 0.0;

@@ -169,33 +169,80 @@ const EVENT_WAIT_MS: u32 = 500;
 const QUIET_AFTER: Duration = Duration::from_secs(2);
 /// O atraso máximo das barras quando o som volta depois de um silêncio.
 const QUIET_POLL: Duration = Duration::from_millis(100);
-/// Abaixo disto (−86 dBFS, sob o piso das barras) é silêncio.
-const QUIET_LEVEL: f32 = 5e-5;
 
-/// Há quanto tempo só vem silêncio.
+/// De quanto em quanto tempo ler no silêncio sem perder nada: metade do buffer,
+/// no máximo `QUIET_POLL`. Um buffer que estoura no loopback do sistema fica com
+/// o áudio **mais velho** (perde e atrasa a volta do som).
+fn rest_poll(buffer: Duration) -> Duration {
+    QUIET_POLL.min(buffer / 2)
+}
+
+/// Até este pico é silêncio, com a sensibilidade escolhida nas opções.
+fn quiet_peak(shared: &Shared) -> f32 {
+    crate::dsp::quiet_peak(shared.config.lock().unwrap().sensitivity_db)
+}
+
+/// O que uma leitura trouxe.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Heard {
+    /// Nenhum pacote.
+    Nothing,
+    /// Pacotes, todos abaixo do piso das barras.
+    Silence,
+    Sound,
+}
+
+/// Sem nenhum pacote por este tempo, não é silêncio: é um Windows em que eles
+/// não vêm sem som (o que a doc descreve).
+const NO_PACKETS: Duration = Duration::from_millis(250);
+
+/// Há quanto tempo só vêm pacotes de silêncio.
 #[derive(Default)]
-struct Quiet(Option<Instant>);
+struct Quiet {
+    since: Option<Instant>,
+    /// Último pacote (de som ou de silêncio).
+    packet: Option<Instant>,
+}
 
 impl Quiet {
-    fn heard(&mut self, sound: bool) {
-        if sound {
-            self.0 = None;
-        } else {
-            self.0.get_or_insert_with(Instant::now);
+    /// Uma leitura vazia sozinha é só a borda do período (medido: até 1 em 16
+    /// com o evento batendo). Muitas seguidas, sem pacote por `NO_PACKETS`, tiram
+    /// do descanso: ali a espera por evento já dorme 500 ms e volta na hora, e
+    /// ler a cada 100 ms seria pior.
+    fn heard(&mut self, h: Heard) {
+        match h {
+            Heard::Sound => self.since = None,
+            Heard::Silence => {
+                self.since.get_or_insert_with(Instant::now);
+            }
+            Heard::Nothing => {
+                if self.packet.is_none_or(|t| t.elapsed() > NO_PACKETS) {
+                    self.since = None;
+                }
+                return;
+            }
         }
+        self.packet = Some(Instant::now());
     }
 
-    /// Só silêncio faz tempo: dá para ler devagar.
+    /// Só pacotes de silêncio faz tempo: dá para ler devagar.
     fn resting(&self) -> bool {
-        self.0.is_some_and(|t| t.elapsed() > QUIET_AFTER)
+        self.since.is_some_and(|t| t.elapsed() > QUIET_AFTER)
     }
 }
 
-/// Modo compartilhado com evento: a doc do `IAudioClient::Initialize` pede
-/// `hnsBufferDuration = 0` e `hnsPeriodicity = 0` (o Windows usa o período
-/// dele). `fallback` é a duração de antes (100 ms), para quem recusar o 0.
+/// Captura por processo: a duração pedida é ignorada (sempre 10 ms; medido com
+/// 0, 100 e 200 ms), então vai o 0 que a doc pede, com a de antes (100 ms) para
+/// quem o recusar. Lendo a cada `QUIET_POLL` ficam os ~30 ms **mais novos**: a
+/// volta do som aparece na primeira leitura.
 const EVENT_BUFFER: i64 = 0;
 const FALLBACK_BUFFER: i64 = 1_000_000;
+
+/// Loopback do sistema: 200 ms, com e sem evento, para a leitura a cada
+/// `QUIET_POLL` não perder nada (o `Initialize` aceita a duração com o evento,
+/// embora a doc peça 0: com 0 vêm 22 ms, e lendo a cada 100 ms sai só 22% do
+/// áudio). O evento segue batendo a cada período.
+const SYSTEM_BUFFER: i64 = 2_000_000;
 
 /// Captura do processo pronta para começar.
 struct Started {
@@ -251,9 +298,10 @@ fn process_capture(shared: &Shared, app: &str, pid: u32, st: Started) -> Result<
         let result = (|| {
             shared.sample_rate.store(PROCESS_RATE, Ordering::Relaxed);
             st.client.Start()?;
-            log::info(&format!("captura só do player: {app} (pid {pid}), {PROCESS_RATE} Hz"));
+            log::info(&format!("captura só do player: {app} (pid {pid}), {PROCESS_RATE} Hz, buffer de {} quadros", st.client.GetBufferSize().unwrap_or(0)));
             let mut last_check = Instant::now();
             let mut quiet = Quiet::default();
+            let mut peak = quiet_peak(shared);
             loop {
                 if !shared.is_running() {
                     return Ok(());
@@ -267,6 +315,7 @@ fn process_capture(shared: &Shared, app: &str, pid: u32, st: Started) -> Result<
                 crate::stats::wake("audio-player");
                 if last_check.elapsed() > Duration::from_millis(1000) {
                     last_check = Instant::now();
+                    peak = quiet_peak(shared);
                     let cfg_on = shared.wants_audio() && shared.player_only();
                     if !cfg_on || media_app(shared) != app {
                         return Ok(());
@@ -276,7 +325,7 @@ fn process_capture(shared: &Shared, app: &str, pid: u32, st: Started) -> Result<
                         return Ok(());
                     }
                 }
-                quiet.heard(drain(&st.capture, shared, 2, 8, SampleKind::F32)?);
+                quiet.heard(drain(&st.capture, shared, 2, 8, SampleKind::F32, peak)?);
             }
         })();
         let _ = st.client.Stop();
@@ -326,13 +375,13 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
         let block_align = fmt.nBlockAlign as usize;
 
         // Com evento (Windows 10 1703+): acorda só quando chega pacote. Sem ele,
-        // ou se o Windows recusar: 100 ms de buffer e leitura a cada 10 ms.
+        // ou se o Windows recusar: leitura a cada 10 ms.
         if crate::system::windows_build() >= LOOPBACK_EVENT_BUILD {
             match windows::Win32::System::Threading::CreateEventW(None, false, false, None) {
                 Ok(h) => {
                     let h = windows::core::Owned::new(h);
                     let init = client
-                        .Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK, EVENT_BUFFER, 0, fmt_ptr, None)
+                        .Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK, SYSTEM_BUFFER, 0, fmt_ptr, None)
                         .and_then(|()| client.SetEventHandle(*h));
                     match init {
                         Ok(()) => event = Some(h),
@@ -352,23 +401,33 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
                 Err(e) => log::info(&format!("loopback: evento indisponível ({e})")),
             }
         }
-        let init = if event.is_some() { Ok(()) } else { client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, FALLBACK_BUFFER, 0, fmt_ptr, None) };
+        let init = if event.is_some() { Ok(()) } else { client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, SYSTEM_BUFFER, 0, fmt_ptr, None) };
         CoTaskMemFree(Some(fmt_ptr as _));
         init?;
 
         let capture: IAudioCaptureClient = client.GetService()?;
         shared.sample_rate.store(rate, Ordering::Relaxed);
+        // Sem o tamanho, vale o que foi pedido.
+        let frames = client.GetBufferSize().unwrap_or(rate / 5);
+        let buffer = Duration::from_millis(frames as u64 * 1000 / rate.max(1) as u64);
+        let rest = rest_poll(buffer);
         client.Start()?;
-        log::info(&format!("loopback iniciado: {rate} Hz, {channels} canais, {kind:?}, {}", if event.is_some() { "com evento" } else { "a cada 10 ms" }));
+        log::info(&format!(
+            "loopback iniciado: {rate} Hz, {channels} canais, {kind:?}, {}, buffer de {frames} quadros ({} ms), em silêncio lê a cada {} ms",
+            if event.is_some() { "com evento" } else { "a cada 10 ms" },
+            buffer.as_millis(),
+            rest.as_millis()
+        ));
 
         let mut last_device_check = Instant::now();
         let mut quiet = Quiet::default();
+        let mut peak = quiet_peak(shared);
         let result = loop {
             if !shared.is_running() {
                 break Ok(());
             }
             match &event {
-                _ if quiet.resting() => std::thread::park_timeout(QUIET_POLL),
+                _ if quiet.resting() => std::thread::park_timeout(rest),
                 Some(h) => {
                     let _ = windows::Win32::System::Threading::WaitForSingleObject(**h, EVENT_WAIT_MS);
                 }
@@ -378,6 +437,7 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
 
             if last_device_check.elapsed() > Duration::from_millis(1500) {
                 last_device_check = Instant::now();
+                peak = quiet_peak(shared);
                 let (viz, only) = (shared.wants_audio(), shared.player_only());
                 if !viz {
                     break Ok(()); // desligaram o visualizador (ou fecharam o card): solta o dispositivo
@@ -396,8 +456,8 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
                 }
             }
 
-            match drain(&capture, shared, channels, block_align, kind) {
-                Ok(sound) => quiet.heard(sound),
+            match drain(&capture, shared, channels, block_align, kind, peak) {
+                Ok(h) => quiet.heard(h),
                 Err(e) => break Err(e),
             }
         };
@@ -406,20 +466,21 @@ fn capture(shared: &Shared, player: Option<&str>) -> Result<()> {
     }
 }
 
-/// Passa o que chegou para o anel. `true`: veio algum som (não só silêncio).
+/// Passa o que chegou para o anel e diz o que foi.
 unsafe fn drain(
     capture: &IAudioCaptureClient,
     shared: &Shared,
     channels: usize,
     block_align: usize,
     kind: SampleKind,
-) -> Result<bool> {
-    let mut sound = false;
+    quiet_peak: f32,
+) -> Result<Heard> {
+    let mut heard = Heard::Nothing;
     unsafe {
         loop {
             let packet = capture.GetNextPacketSize()?;
             if packet == 0 {
-                return Ok(sound);
+                return Ok(heard);
             }
             let mut data: *mut u8 = std::ptr::null_mut();
             let mut frames: u32 = 0;
@@ -427,6 +488,9 @@ unsafe fn drain(
             capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
             let frames_n = frames as usize;
             let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || data.is_null();
+            if heard == Heard::Nothing {
+                heard = Heard::Silence;
+            }
             {
                 let mut ring = shared.audio.lock().unwrap();
                 if silent {
@@ -442,7 +506,9 @@ unsafe fn drain(
                             acc += read_sample(frame, c, kind);
                         }
                         let v = acc / channels as f32;
-                        sound |= v.abs() > QUIET_LEVEL;
+                        if v.abs() > quiet_peak {
+                            heard = Heard::Sound;
+                        }
                         ring.push(v);
                     }
                 }
@@ -615,20 +681,181 @@ pub mod log {
 
 #[cfg(test)]
 mod tests {
-    /// Só depois de um tempo em silêncio a leitura fica lenta; qualquer som
-    /// volta ao normal na hora.
+    /// O que o loopback do sistema traz agora (rode sem nada tocando): leituras
+    /// vazias por evento e a distribuição dos picos por leitura.
+    /// `cargo test --release piso_do_sistema -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn piso_do_sistema() {
+        use super::*;
+        let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+        unsafe {
+            let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+            let c: IAudioClient = en.GetDefaultAudioEndpoint(eRender, eConsole).unwrap().Activate(CLSCTX_ALL, None).unwrap();
+            let f = c.GetMixFormat().unwrap();
+            let (rate, ch, ba) = ((*f).nSamplesPerSec, (*f).nChannels as usize, (*f).nBlockAlign as usize);
+            c.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK, SYSTEM_BUFFER, 0, f, None).unwrap();
+            CoTaskMemFree(Some(f as _));
+            let ev = windows::core::Owned::new(windows::Win32::System::Threading::CreateEventW(None, false, false, None).unwrap());
+            c.SetEventHandle(*ev).unwrap();
+            let cap: IAudioCaptureClient = c.GetService().unwrap();
+            c.Start().unwrap();
+            let (mut empty, mut reads, mut flag_silent) = (0, 0, 0);
+            let mut peaks: Vec<f32> = Vec::new();
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_secs(8) {
+                windows::Win32::System::Threading::WaitForSingleObject(*ev, 500);
+                reads += 1;
+                let mut n = 0;
+                let mut peak = 0.0f32;
+                while cap.GetNextPacketSize().unwrap() > 0 {
+                    let (mut d, mut fr, mut fl) = (std::ptr::null_mut(), 0u32, 0u32);
+                    cap.GetBuffer(&mut d, &mut fr, &mut fl, None, None).unwrap();
+                    if fl & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
+                        flag_silent += 1;
+                    } else {
+                        let b = std::slice::from_raw_parts(d, fr as usize * ba);
+                        for k in 0..fr as usize {
+                            let fm = &b[k * ba..(k + 1) * ba];
+                            let m: f32 = (0..ch).map(|c| read_sample(fm, c, SampleKind::F32)).sum::<f32>() / ch as f32;
+                            peak = peak.max(m.abs());
+                        }
+                    }
+                    n += 1;
+                    cap.ReleaseBuffer(fr).unwrap();
+                }
+                if n == 0 { empty += 1 } else { peaks.push(peak) }
+            }
+            let _ = c.Stop();
+            peaks.sort_by(f32::total_cmp);
+            let at = |q: f32| peaks.get(((peaks.len() as f32 - 1.0) * q) as usize).copied().unwrap_or(-1.0);
+            let over = |v: f32| peaks.iter().filter(|p| **p > v).count();
+            println!("{rate} Hz {ch} canais: {reads} leituras, {empty} vazias, {flag_silent} pacotes marcados silêncio");
+            println!("pico por leitura: mín {:e} p50 {:e} p90 {:e} p99 {:e} máx {:e}", at(0.0), at(0.5), at(0.9), at(0.99), at(1.0));
+            println!("acima de 4e-7: {}, de 1e-6: {}, de 1e-5: {}, de 5e-5: {} (de {})", over(4e-7), over(1e-6), over(1e-5), over(5e-5), peaks.len());
+        }
+    }
+
+    /// Quanto cabe no buffer e quanto se perde lendo a cada 100 ms, com cada
+    /// duração pedida (precisa de um dispositivo; com som tocando é melhor):
+    /// `cargo test --release tamanho_do_buffer -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn tamanho_do_buffer() {
+        use super::*;
+        windows_core::link!("kernel32.dll" "system" fn QueryPerformanceCounter(v: *mut i64) -> i32);
+        windows_core::link!("kernel32.dll" "system" fn QueryPerformanceFrequency(v: *mut i64) -> i32);
+        let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+        let run = |name: &str, client: &IAudioClient, flags: u32, dur: i64, fmt: *const WAVEFORMATEX, rate: u32| unsafe {
+            if let Err(e) = client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, dur, 0, fmt, None) {
+                println!("{name} pedido {} ms: Initialize {e}", dur / 10_000);
+                return;
+            }
+            let ev = windows::core::Owned::new(windows::Win32::System::Threading::CreateEventW(None, false, false, None).unwrap());
+            let set = if flags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK != 0 { client.SetEventHandle(*ev) } else { Ok(()) };
+            let size = client.GetBufferSize();
+            let cap: IAudioCaptureClient = client.GetService().unwrap();
+            client.Start().unwrap();
+            let t0 = Instant::now();
+            let (mut frames_total, mut gaps, mut empty, mut silent) = (0u64, 0, 0, 0);
+            let mut first = true;
+            let mut old: Vec<(f64, f64, usize)> = Vec::new();
+            for _ in 0..30 {
+                std::thread::sleep(Duration::from_millis(100));
+                let mut n = 0;
+                let mut ages: Vec<u64> = Vec::new();
+                while cap.GetNextPacketSize().unwrap_or(0) > 0 {
+                    let (mut d, mut f, mut fl) = (std::ptr::null_mut(), 0u32, 0u32);
+                    let mut qpc = 0u64;
+                    cap.GetBuffer(&mut d, &mut f, &mut fl, None, Some(&mut qpc)).unwrap();
+                    ages.push(qpc);
+                    if fl & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY.0 as u32 != 0 && !first {
+                        gaps += 1;
+                    }
+                    if fl & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
+                        silent += 1;
+                    }
+                    first = false;
+                    frames_total += f as u64;
+                    n += 1;
+                    cap.ReleaseBuffer(f).unwrap();
+                }
+                empty += (n == 0) as u32;
+                // Idade (ms) do primeiro e do último pacote lidos, pelo relógio
+                // do sistema (o `qpc` vem em 100 ns).
+                let (mut c, mut f) = (0i64, 0i64);
+                let _ = QueryPerformanceCounter(&mut c);
+                let _ = QueryPerformanceFrequency(&mut f);
+                let now = (c as f64 / f as f64 * 1e3).max(0.0);
+                if let (Some(a), Some(b)) = (ages.first(), ages.last()) {
+                    old.push((now - *a as f64 / 1e4, now - *b as f64 / 1e4, ages.len()));
+                }
+            }
+            let got = frames_total as f64 / rate as f64 / t0.elapsed().as_secs_f64() * 100.0;
+            println!("{name} pedido {} ms: SetEventHandle {set:?}, GetBufferSize {:?} ({:.1} ms), leu {got:.1}% do áudio, {gaps} buracos, {silent} pacotes marcados silêncio, {empty}/30 leituras vazias", dur / 10_000, size.as_ref().ok(), size.as_ref().map_or(-1.0, |s| *s as f64 / rate as f64 * 1000.0));
+            println!("    idade do 1º e do último pacote em cada leitura (ms), pacotes: {:?}", old.iter().skip(5).take(4).map(|(a, b, n)| (a.round(), b.round(), n)).collect::<Vec<_>>());
+            let _ = client.Stop();
+        };
+        unsafe {
+            let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+            let dev = en.GetDefaultAudioEndpoint(eRender, eConsole).unwrap();
+            let lb = AUDCLNT_STREAMFLAGS_LOOPBACK;
+            for (ev, dur) in [(AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0i64), (AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 2_000_000), (0, 1_000_000), (0, 2_000_000)] {
+                let c: IAudioClient = dev.Activate(CLSCTX_ALL, None).unwrap();
+                let f = c.GetMixFormat().unwrap();
+                let rate = (*f).nSamplesPerSec;
+                run(if ev != 0 { "sistema, evento" } else { "sistema, sem evento" }, &c, lb | ev, dur, f, rate);
+                CoTaskMemFree(Some(f as _));
+            }
+            let fmt = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_IEEE_FLOAT, nChannels: 2, nSamplesPerSec: PROCESS_RATE, nAvgBytesPerSec: PROCESS_RATE * 8, nBlockAlign: 8, wBitsPerSample: 32, cbSize: 0 };
+            let fl = lb | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+            for dur in [0i64, 1_000_000, 2_000_000] {
+                run("processo, evento", &process_client(std::process::id()).unwrap(), fl, dur, &fmt, PROCESS_RATE);
+            }
+        }
+    }
+
+    /// Só depois de um tempo de pacotes em silêncio a leitura fica lenta; um som,
+    /// ou os pacotes pararem de vir, volta ao normal na hora.
     #[test]
     fn silencio_longo_le_devagar() {
         use super::*;
+        let atras = |d: Duration| Some(crate::clock::back(Instant::now(), d));
+        let velho = QUIET_AFTER + Duration::from_millis(50);
         let mut q = Quiet::default();
         assert!(!q.resting());
-        q.heard(false);
+        q.heard(Heard::Silence);
         assert!(!q.resting(), "acabou de silenciar");
-        q.0 = Some(crate::clock::back(Instant::now(), QUIET_AFTER + Duration::from_millis(50)));
-        q.heard(false);
+        q.since = atras(velho);
+        q.heard(Heard::Silence);
         assert!(q.resting(), "o começo do silêncio não é empurrado");
-        q.heard(true);
+        // Uma leitura vazia entre pacotes é só a borda do período.
+        q.heard(Heard::Nothing);
+        assert!(q.resting());
+        q.heard(Heard::Sound);
         assert!(!q.resting());
+        // Sem pacote faz tempo: não é silêncio, e volta a esperar o evento.
+        q.since = atras(velho);
+        q.packet = atras(NO_PACKETS + Duration::from_millis(50));
+        q.heard(Heard::Nothing);
+        assert!(!q.resting(), "os pacotes pararam de vir");
+        // Um Windows que nunca manda pacote sem som nunca descansa.
+        let mut q = Quiet::default();
+        for _ in 0..5 {
+            q.heard(Heard::Nothing);
+        }
+        assert_eq!(q.since, None);
+    }
+
+    /// O intervalo em silêncio nunca passa da metade do buffer.
+    #[test]
+    fn intervalo_em_silencio_cabe_no_buffer() {
+        use super::*;
+        let ms = Duration::from_millis;
+        assert_eq!(rest_poll(ms(200)), ms(100));
+        assert_eq!(rest_poll(ms(1000)), QUIET_POLL);
+        assert_eq!(rest_poll(ms(100)), ms(50));
+        assert_eq!(rest_poll(ms(22)), ms(11));
     }
 
     use super::*;

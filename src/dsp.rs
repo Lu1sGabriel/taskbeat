@@ -10,6 +10,29 @@ const F_MIN: f32 = 40.0;
 const F_MAX: f32 = 16_000.0;
 /// Faixa dinâmica (dB) mapeada para 0..1.
 const RANGE_DB: f32 = 48.0;
+/// Menor referência do AGC (dBFS): limita o quanto o ruído é amplificado.
+const REF_MIN_DB: f32 = -38.0;
+/// Folga do topo da escala acima da referência (dB).
+const HEADROOM_DB: f32 = 2.0;
+
+/// Inclinação para compensar o espectro "rosa" da música (dB por oitava).
+const TILT_DB: f32 = 3.0;
+
+/// O maior pico (0..1) que não desenha barra nenhuma com esta sensibilidade: com
+/// a referência do AGC no mínimo e a inclinação do agudo mais alto, e contando
+/// que um pico `p` dá no máximo `2p` numa banda (a janela). Com 0 dB, 8e-6 (−102
+/// dBFS); com +24, 5e-7 (−126). O resíduo do silêncio de um dispositivo de
+/// verdade foi medido em 1e-6: um limiar fixo pela sensibilidade máxima nunca
+/// descansaria nele.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn quiet_peak(sensitivity_db: f32) -> f32 {
+    // Só a captura do Windows usa; a config já chega limitada, e um valor que
+    // não seja número vira o mais cauteloso.
+    let sens = if sensitivity_db.is_finite() { sensitivity_db } else { 24.0 };
+    let floor = REF_MIN_DB + HEADROOM_DB - sens - RANGE_DB;
+    let tilt = TILT_DB * (F_MAX / 1000.0).log2();
+    10f32.powf((floor - tilt - 6.1) / 20.0)
+}
 
 struct Band {
     lo: f32,
@@ -131,7 +154,7 @@ impl Analyzer {
                 let i1 = (b.hi.ceil() as usize).min(self.pows.len() - 1);
                 10.0 * self.pows[i0..=i1].iter().copied().fold(0.0, f32::max).max(1e-18).log10()
             };
-            let tilt = 3.0 * (b.center_hz / 1000.0).log2();
+            let tilt = TILT_DB * (b.center_hz / 1000.0).log2();
             let db = db + tilt;
             dbs[i] = db;
             frame_max_db = frame_max_db.max(db);
@@ -144,8 +167,8 @@ impl Analyzer {
         } else {
             self.ref_db -= 4.0 * dt;
         }
-        self.ref_db = self.ref_db.clamp(-38.0, 6.0);
-        let top = self.ref_db + 2.0 - sensitivity_db;
+        self.ref_db = self.ref_db.clamp(REF_MIN_DB, 6.0);
+        let top = self.ref_db + HEADROOM_DB - sensitivity_db;
         let floor = top - RANGE_DB;
 
         for (t, &db) in self.targets.iter_mut().zip(&dbs) {
@@ -221,6 +244,46 @@ mod tests {
                 assert!((db - a.dbs[i]).abs() < 0.1, "{bands} bandas, {sr} Hz, banda {i}: {db} x {}", a.dbs[i]);
             }
         }
+    }
+
+    /// O limiar de silêncio da captura fica sob o piso das barras em toda a
+    /// faixa de sensibilidade que a config deixa passar.
+    #[test]
+    fn limiar_de_silencio_fica_sob_o_piso() {
+        let limite = |v: f32| {
+            let mut c = crate::config::Config { sensitivity_db: v, ..Default::default() };
+            c.sanitize();
+            c.sensitivity_db
+        };
+        // Altura da barra mais alta com o AGC já no chão.
+        let altura = |amp: f32, f: f32, sens: f32| {
+            let sr = 48_000;
+            let mut a = Analyzer::new(64, sr);
+            let s: Vec<f32> = (0..FFT_SIZE)
+                .map(|i| {
+                    let onda = (std::f32::consts::TAU * f * i as f32 / sr as f32).sin();
+                    amp * if f > 0.0 { onda } else if i % 2 == 0 { 1.0 } else { -1.0 }
+                })
+                .collect();
+            for _ in 0..500 {
+                a.update(&s, 0.016, sens);
+            }
+            a.values.iter().copied().fold(0.0, f32::max)
+        };
+        for sens in [limite(-1000.0), 0.0, limite(1000.0)] {
+            let p = quiet_peak(sens);
+            for f in [0.0, 60.0, 1000.0, 8000.0, 14_000.0, 15_900.0] {
+                assert_eq!(altura(p, f, sens), 0.0, "{sens} dB, {f} Hz, pico {p:e}");
+            }
+            // Não é um teste vazio: pouco acima, aparece.
+            assert!(altura(4.0 * p, 14_000.0, sens) > 0.0, "{sens} dB, pico {p:e}");
+        }
+        // O limiar antigo (5e-5) ficava acima do piso já no padrão.
+        assert!(quiet_peak(0.0) < 5e-5);
+        assert!(altura(5e-5, 14_000.0, 0.0) > 0.0);
+        // E o resíduo medido num dispositivo de verdade (~1e-6) descansa no padrão.
+        assert!(quiet_peak(0.0) > 2e-6);
+        assert_eq!(quiet_peak(f32::NAN), quiet_peak(24.0));
     }
 
     /// Silêncio não dá infinito nem NaN (o piso em potência é 1e-18).

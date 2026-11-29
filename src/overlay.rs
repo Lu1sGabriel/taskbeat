@@ -403,12 +403,13 @@ impl Surface {
         r0
     }
 
-    fn present(&self, hwnd: HWND, x: i32, y: i32, alpha: f32) {
-        self.present_rows(hwnd, x, y, alpha, 0, self.h);
+    /// `false`: o Windows recusou (o quadro não apareceu).
+    fn present(&self, hwnd: HWND, x: i32, y: i32, alpha: f32) -> bool {
+        self.present_rows(hwnd, x, y, alpha, 0, self.h)
     }
 
     /// Mostra as linhas `row0..row0 + rows` da superfície com o topo em (x, y).
-    fn present_rows(&self, hwnd: HWND, x: i32, y: i32, alpha: f32, row0: i32, rows: i32) {
+    fn present_rows(&self, hwnd: HWND, x: i32, y: i32, alpha: f32, row0: i32, rows: i32) -> bool {
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
@@ -419,7 +420,7 @@ impl Surface {
         let size = SIZE { cx: self.w, cy: rows.clamp(1, self.h) };
         let src = POINT { x: 0, y: row0.clamp(0, self.h - 1) };
         unsafe {
-            let _ = UpdateLayeredWindow(hwnd, None, Some(&pos), Some(&size), Some(self.dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
+            UpdateLayeredWindow(hwnd, None, Some(&pos), Some(&size), Some(self.dc), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA).is_ok()
         }
     }
 }
@@ -1546,7 +1547,9 @@ impl Overlay {
             self.maybe_trim(now);
             return;
         }
-        self.last_sig = Some(sig);
+        // Só vale depois de um quadro que apareceu: um que falhe (sem superfície,
+        // ou o Windows recusando) é tentado de novo no próximo tique.
+        self.last_sig = None;
 
         self.text.set_scale(p.scale);
         Surface::ensure(&mut self.surface, p.w, p.h);
@@ -1577,7 +1580,9 @@ impl Overlay {
         }
         let fade = self.fade.clamp(0.0, 1.0);
         let t_present = t_draw.map(|_| Instant::now());
-        surface.present(self.hwnd, p.x, p.y, fade * fade * (3.0 - 2.0 * fade));
+        if surface.present(self.hwnd, p.x, p.y, fade * fade * (3.0 - 2.0 * fade)) {
+            self.last_sig = Some(sig);
+        }
         if let (Some(a), Some(b)) = (t_draw, t_present) {
             crate::stats::frame("widget", b - a, b.elapsed());
         }
@@ -2508,6 +2513,22 @@ mod present_cost {
 #[cfg(test)]
 mod tests {
     use super::mix_arrange;
+
+    /// O `present` diz quando o quadro não apareceu (é o que segura a
+    /// assinatura do widget): uma janela que não existe, e uma em camadas.
+    #[test]
+    fn present_diz_se_apareceu() {
+        use super::*;
+        let s = Surface::new(8, 8).unwrap();
+        assert!(!s.present(HWND(std::ptr::null_mut()), 0, 0, 1.0), "sem janela");
+        let h = create_window(w!("TaskbeatPresentTest"), Some(passive_proc), WS_EX_NOACTIVATE).unwrap();
+        assert!(s.present(h, -6000, -6000, 1.0));
+        unsafe {
+            let _ = DestroyWindow(h);
+        }
+        assert!(!s.present(h, -6000, -6000, 1.0), "janela destruída");
+    }
+
     use crate::shared::MixApp;
 
     fn app(key: &str, system: bool) -> MixApp {
