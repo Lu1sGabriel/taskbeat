@@ -74,3 +74,7 @@ script apaga o arquivo.
   baixando uma vez; o do runtime bate com o do plano), e `--runtime-file`
   para o appimagetool não baixar o runtime "continuous".
 - `.github/pull_request_template.md` com o checklist da seção 0.3 do plano.
+
+## 2.0 (branch `m2a`, etapa 2a, M2)
+
+- `rust-toolchain.toml`: 1.100.1 (27/11/2026).

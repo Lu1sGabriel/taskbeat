@@ -32,3 +32,13 @@
 **Pendente:**
 - V13 (o `prune()` só na partida e a chave `#key` ignorada no `get`): M2.
 - O `lyrics_bg` ainda aloca 3 buffers por quadro (D15): M2.
+
+## 2.0 (branch `m2a`, etapa 2a, M2)
+
+- **PR-27:** os três buffers do fundo animado (`lyrics_bg.rs`) ficam no `Cache`
+  (nenhuma alocação por quadro), e a raiz da distância só é tirada no anel da
+  suavização (D15).
+- **PR-28** (A6, V13): `lyrics/http_win.rs` saiu; a letra usa o `http::get_with`
+  do app, com os prazos curtos dela e o `retry_after` do 429 (só no Windows:
+  o `curl` não expõe o cabeçalho). O limite de tamanho vale durante a leitura
+  também no `curl`. O cache confere a linha `#key` no `get` e poda ao gravar.

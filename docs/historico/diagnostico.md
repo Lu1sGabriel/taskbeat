@@ -43,3 +43,15 @@ ilha anima, e então desenha); o primeiro bloco do `stats.log` com a abertura
 
 **Pendente:** a medição da 1.4.2 no Windows (ver `docs/medicoes/1.4.2.md`) e
 no Mac.
+
+## 2.0 (branch `m2a`, etapa 2a, M2)
+
+- `src/alloc_count.rs` (só `cfg(test)`): alocador contador **por thread**, sem
+  panic. Tetos em teste: ilha fechada, card aberto e widget parados.
+- **PR-27** `perf(render)`: `blurred` com soma deslizante em inteiro (8.8) e
+  `resampled` com pesos num array só e rascunhos reaproveitados, os dois
+  conferidos a ±1 por canal contra a implementação antiga; `blur_custo` e
+  `resample_custo` são os benches novos. FFT em potência (`norm_sqr`,
+  `10·log10`), igual à antiga até 0,1 dB por banda (teste).
+- `tools/measure.ps1`: o host do Native Messaging (aberto pelo navegador, com
+  a extensão) não conta mais como "há um Taskbeat aberto".

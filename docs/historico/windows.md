@@ -21,3 +21,80 @@
 **Não verificado:** se o binário publicado da 1.4.2 foi compilado com rustc
 ≥ 1.97 (o CI usava `rustup update stable`, sem registro da versão no
 artefato).
+
+## 2.0 (branch `m2a`, etapa 2a, M2)
+
+**PR-20 `refactor(windows): guardas RAII para GDI, COM e LocalFree`** (V3, V4, V5)
+- `src/win/guard.rs` só com o que o `windows::core::Owned<T>` não cobre: `Dc`,
+  `WindowDc`, `Select` e `ComInit`, todas `!Send`, com teste de que o `Select`
+  devolve o objeto antigo e de que o `RPC_E_CHANGED_MODE` não é balanceado.
+- `ComInit` em todas as threads de produção, inclusive as que já soltavam à
+  mão (`audio`, `launchers`). No atualizador ele fica na thread inteira
+  (`update::run`): a guarda dentro do `after_start` soltaria o COM antes do
+  `ShellExecute` do aviso.
+- `webplayer.rs`: o `?` do `CreateDIBSection` não pula mais `DeleteDC` e
+  `ReleaseDC`; uma janela sem área e um `bits` nulo saem antes.
+- `webext.rs`: descritor de segurança em `Owned<HLOCAL>` vivo até o fim do
+  `serve()`; `ready` e o evento do `accept` em `Owned<HANDLE>`; um evento por
+  direção no `Pipe`, e o `Mutex` cobre também o `Write::write`.
+- `tray.rs`: o `LoadIconW(IDI_APPLICATION)` de reserva é compartilhado e não
+  recebe mais `DestroyIcon`.
+
+**PR-22 `perf(windows): menos despertares parado`** (D5, D7, V6, V7, A3)
+- Loopback do sistema por evento a partir da build 15063
+  (`system::windows_build`, `RtlGetVersion`), com `hnsBufferDuration = 0` e
+  espera de 500 ms; se o `Initialize` falhar, um `IAudioClient` novo e a
+  leitura a cada 10 ms de antes. A captura por processo tenta o 0 e cai para
+  os 100 ms.
+- **O D5 não saía só com isso.** Medido na build 26300, o evento bate a cada
+  10 ms também no silêncio, no loopback do sistema e na captura por processo
+  (a padrão, que manda silêncio com o player pausado): 100 despertares/s
+  contra 94 do `sleep`. Depois de 2 s só de silêncio (`Quiet`, abaixo de −86
+  dBFS) a leitura é a cada 100 ms: pausado, 105,5 → 15,5 despertares/s.
+- `src/win/wait.rs`: `co_wait` (`CoWaitForMultipleHandles`) e `Event`. A
+  `mixer-names` e o `Watch` dos apps seguem em STA e agora atendem as
+  mensagens enquanto esperam. **Medido:** na build 26300 o
+  `COWAIT_DISPATCH_WINDOW_MESSAGES` sozinho dá `CO_E_NOT_SUPPORTED` numa STA
+  comum (a doc diz que vale); com `DISPATCH_CALLS` junto ele funciona, e um
+  teste confere que a mensagem da janela é atendida.
+- `keep_on_top` só com aviso (`WM_WINDOWPOSCHANGED` com mudança de ordem ou
+  `EVENT_SYSTEM_FOREGROUND`) ou a cada 2 s; o hwnd da barra fica guardado por
+  até 2 s (`IsWindow` e `TaskbarCreated` o descartam antes).
+- `mixer.rs`: `Names::prune` a cada leitura (V6).
+- `vsync.rs`: factory guardada; procura a saída de novo com `IsCurrent()`
+  falso, 2 s depois de um erro e a cada 30 s sem saída (V7).
+
+**PR-21 `fix(windows): assinaturas do SMTC e redesenho a cada 2 s`** (V1, V2, D6)
+- Uma assinatura que falha remove as que deram certo; a sessão é comparada por
+  `same_session` (QI de `IUnknown` com `.ok()`). **Medido** com o player de
+  teste: `GetSessions` e `GetCurrentSession` devolvem a mesma instância entre
+  leituras (5 de 5).
+- `media_version` só sobe com mudança de verdade. A posição tem
+  `position_version`, que sobe quando sai mais de 0,15 s do que os leitores
+  somam. A comparação é com a **âncora** deles, não com a leitura anterior:
+  com a velocidade em 1,1x cada leitura erra pouco e a soma passaria batida.
+- **Coisas que pegavam carona no redesenho de 2 s** e ganharam um gatilho
+  próprio: refazer a linha da letra no salto, soltar o play otimista e o seek
+  da letra (timer `T_SETTLE`, 2,1 s) e conferir o aleatório/repetir da página
+  quando os botões são ligados nas opções.
+
+- As cores do sistema (a cada 30 s) só redesenham se mudaram: pausado ou parado
+  são **0** redesenhos por minuto (eram 30 a 32).
+
+**Correções da revisão:** a letra acompanha o volume e o mixer com a música
+pausada; a capa grande da tela cheia é pedida quando a extensão conta a música;
+aleatório e repetir na `WidgetSig`; posição na `HeroSig`.
+
+**Descartado na revisão:** o laço dos apps girando com zero coisas para vigiar
+e um `co_wait` com erro (exige duas falhas independentes e improváveis).
+
+**Pendente:** o app fechou sozinho uma vez no cenário `card` da **base**
+(`release/2.0`), sem crash registrado e sem repetir; causa não encontrada. Por
+imagem, o widget na frente da barra com o menu Iniciar aberto não foi conferido
+(a ordem Z lida pelo sistema é igual à da base).
+
+**PR-23 (Windows):** o cache de máscaras de texto (`src/text_cache.rs`) não
+aloca na consulta; teste de alocação por thread (`src/alloc_count.rs`).
+
+**PR-28 (Windows):** `exe_icon` por `SHDefExtractIconW`; o locale do
+`CreateTextFormat` é o do usuário (`GetUserDefaultLocaleName`).

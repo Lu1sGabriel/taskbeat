@@ -49,6 +49,38 @@ feito, por área, em `docs/historico/`.
   preserva os offsets. O `to_lowercase` só serve para comparar.
 - Textos novos nas 4 línguas (PT é a chave da tabela em `i18n.rs`).
 
+## Windows: recursos e COM
+
+- **Guardas:** `windows::core::Owned<T>` para `HBITMAP`, `HGDIOBJ`, `HICON`,
+  `HANDLE` e `HLOCAL`; o `src/win/guard.rs` só para o que ele não cobre (`Dc`,
+  `WindowDc`, `Select`, `ComInit`, todas `!Send`). Ordem de declaração (o Rust
+  solta na inversa): `WindowDc`, `Dc`, `Owned<HBITMAP>`, `Select`. O `Select`
+  cai primeiro e devolve o objeto antigo: um bitmap ainda selecionado num DC
+  faz o `DeleteObject` falhar e vazar calado.
+- Ícone compartilhado (`LoadIcon`, `LR_SHARED`) nunca vai para `Owned<HICON>`
+  nem recebe `DestroyIcon`.
+- **`ComInit`** balanceia o `S_FALSE`; `RPC_E_CHANGED_MODE` não recebe
+  `CoUninitialize`. Declare antes dos objetos COM da thread.
+- **O shell nunca em MTA:** threads que o usam ficam em STA e esperam com
+  `win::wait::co_wait` (`CoWaitForMultipleHandles`, que atende as mensagens;
+  o `COWAIT_DISPATCH_WINDOW_MESSAGES` só vale junto com o `DISPATCH_CALLS`);
+  com zero handles ele não serve, use um `wait::Event`.
+- **Sessão do SMTC:** comparar com `same_session` (`cast().ok()`, nunca o
+  `PartialEq` do windows-rs, que dá `unwrap`). Uma assinatura falhada remove
+  as que deram certo.
+
+- **Versão compartilhada:** `media_version` só sobe com mudança visível. Nada
+  de pegar carona nele como relógio: o que tem prazo (play otimista, seek)
+  precisa do próprio timer, e a posição usa o `position_version`.
+
+## Mac
+
+- `osascript`/`curl` sempre com `stdin` nulo e as saídas em pipe, prazo e
+  `wait()` depois do `kill()` (sem `Stdio` explícito o `spawn` herda as três).
+- Thread própria com objetos do Cocoa: `autoreleasepool` em volta do corpo do
+  laço. Um `NSTimer` invalidado não volta: guardar `Option<Retained<NSTimer>>`
+  e recriar.
+
 ## Plataformas
 
 - **Mac:** nada de `runModal` dentro de um bloco da fila principal (congela a
@@ -80,3 +112,6 @@ feito, por área, em `docs/historico/`.
   base em `docs/medicoes/`.
 - Ponto de medição novo: `crate::stats::frame`/`wake`, lendo o relógio só
   dentro de `stats::enabled()`, para desligado custar um `if`.
+- **Alocação por quadro** (teste): `alloc_count::count`, um `GlobalAlloc`
+  contador só em `cfg(test)`, por **thread** (`thread_local`, sem panic
+  dentro do alocador). O widget e a ilha parados têm um teto em teste.

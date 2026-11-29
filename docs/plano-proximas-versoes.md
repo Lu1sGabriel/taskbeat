@@ -86,13 +86,13 @@ auditoria e deve ser confirmado ao abrir o PR.
 
 | # | Onde | Problema | Correção |
 |---|---|---|---|
-| V1 | `media.rs:506` (Windows) | Se só uma das três assinaturas WinRT falhar, os tokens que deram certo nunca são removidos, e o app reassina a cada poll. Os handlers se acumulam. | Remover os tokens `Ok` quando alguma falhar. |
-| V2 | `media.rs:481` | A assinatura é indexada pelo AUMID. Um player que reinicia ganha uma `Session` nova, que não é assinada, e só resta o poll de 2 s. | Comparar também a identidade do objeto. |
-| V3 | `webplayer.rs:530` | `CreateDIBSection(...).ok()?` sai sem `DeleteDC` nem `ReleaseDC`. | **Guardas RAII** para HDC, HBITMAP e HICON, num módulo `win::gdi` usado em todo o projeto. |
+| V1 | `media.rs:507` (Windows) | Se só uma das três assinaturas WinRT falhar, os tokens que deram certo nunca são removidos, e o app reassina a cada poll. Os handlers se acumulam. | Remover os tokens `Ok` quando alguma falhar. |
+| V2 | `media.rs:482` | A assinatura é indexada pelo AUMID. Um player que reinicia ganha uma `Session` nova, que não é assinada, e só resta o poll de 2 s. | Comparar também a identidade do objeto. |
+| V3 | `webplayer.rs:533` | `CreateDIBSection(...).ok()?` sai sem `DeleteDC` nem `ReleaseDC`. | **Guardas RAII** para HDC, HBITMAP e HICON, num módulo `win::gdi` usado em todo o projeto. |
 | V4 | `webext.rs:506` | O `PSECURITY_DESCRIPTOR` nunca recebe `LocalFree`, e cada read/write do pipe cria e fecha um evento. | `LocalFree`; um evento reaproveitado por direção. |
 | V5 | `lyrics_overlay.rs:550,904` e outras threads | `CoInitializeEx` sem `CoUninitialize` em threads que são recriadas. | Guarda RAII `ComInit`. |
 | V6 | `mixer.rs:332-361,554` | `Names.done` e `asked` (chaves `pid:{pid}`) crescem o dia todo. | Podar contra as sessões vivas. |
-| V7 | `vsync.rs:159` | O `IDXGIOutput` fica em cache para sempre. Depois de trocar de GPU ou de dock, cai em `DwmFlush` permanentemente. | Recriar o output quando `WaitForVBlank` falhar. |
+| V7 | `vsync.rs:159` | O `IDXGIOutput` fica em cache para sempre. Depois de trocar de GPU ou de dock, cai em `DwmFlush` permanentemente. | Recriar quando a factory não é mais a atual (`IsCurrent`) ou a cada 30 s sem saída; só no `Err` não basta. |
 | V8 | `mac/launchers.rs:87`, `mac/media.rs:618`, `mac/gfx.rs:92` | Chamadas do AppKit e do Foundation em `std::thread` sem `autoreleasepool`. As threads não terminam, então o pool implícito nunca esvazia. | `objc2::rc::autoreleasepool(|_| …)` em cada iteração. |
 | V9 | `mac/text.rs:167,210` | O cache de texto é limitado por número de entradas, não por bytes, e a letra em tela cheia chega a dezenas de MB. | Orçamento em bytes. |
 | V10 | `linux/audio.rs:209-215` | Quando o contexto do Pulse falha, `p.stream` é zerado sem `pa_stream_unref`: perde um stream a cada reinício do PipeWire. | Limpar os callbacks e dar `unref` antes de zerar. |
@@ -114,7 +114,7 @@ auditoria e deve ser confirmado ao abrir o PR.
 | D6 | `media.rs:129` | `media_version` sobe a cada poll de 2 s mesmo sem mudança, então o widget e o card são **redesenhados inteiros a cada 2 s**. | Subir só quando mudou; ter uma versão separada para a posição. |
 | D7 | `overlay.rs:1535`, `taskbar.rs:74,374` | `keep_on_top` faz `FindWindowW` e percorre até 256 janelas a cada tick. | Guardar o hwnd e checar só em `WM_WINDOWPOSCHANGED` ou na ativação. |
 | D8 | `text.rs:367,391`, `mac/text.rs:205`, `linux/text.rs:277` | Toda consulta ao cache de texto aloca uma `String`, mesmo quando acerta. | Chave por hash `u64`, ou `Rc<str>` com lookup via `Borrow`. |
-| D9 | `notch.rs:731`, `linux/island.rs:532` | `format!("{:?}", self.it)` a cada quadro, só para fazer um hash. | `#[derive(Hash)]`. |
+| D9 | `mac/notch.rs:734`, `linux/island.rs:538` | `format!("{:?}", self.it)` a cada quadro, só para fazer um hash. | Guardar o último `Interact` e comparar (o `derive(Hash)` não compila: tem `f32`). |
 | D10 | `notch.rs:451` | `vec!` a cada quadro para as barras. | Buffer de rascunho guardado na struct. |
 | D11 | `linux/x11.rs:213-225` | Um `Vec` novo por quadro e `put_image` pelo socket, sem MIT-SHM. Esse também é o caminho do GNOME. | Buffer reaproveitado; feature `shm` do x11rb. |
 | D12 | `linux/wayland.rs:323`, `island.rs:634` | `set_input` faz um commit próprio: 2 commits por quadro durante as animações. | Definir a região dentro de `present`. |
@@ -135,12 +135,12 @@ auditoria e deve ser confirmado ao abrir o PR.
 |---|---|---|---|
 | A1 | `overlay.rs:446`, `menu.rs:554` | O acrílico é feito com `GetDC(NULL)` + `BitBlt` da tela: força o DWM a ler a GPU, sai preto em conteúdo com DRM e não acompanha o que está atrás. | Janela não-layered com `DWMWA_SYSTEMBACKDROP_TYPE` (acrílico do sistema, Win11 22H2+), mantendo o `BitBlt` como reserva no Win10. É a maior mudança desta etapa: fazer junto com o item 4. |
 | A2 | `appicon.rs:302` | `PrivateExtractIconsW`, que a documentação diz não ser para uso geral. | `IShellItemImageFactory` (já usado em `shell_item_icon`) ou `SHDefExtractIconW`. |
-| A3 | `launchers.rs:216`, `mixer.rs:342` | Threads STA que não bombeiam mensagens. | MTA, ou `CoWaitForMultipleHandles`. |
+| A3 | `launchers.rs:216`, `mixer.rs:342` | Threads STA que não bombeiam mensagens. | Manter STA e usar `CoWaitForMultipleHandles` (nunca MTA para o shell). |
 | A4 | `overlay.rs:1029` | `GWLP_HWNDPARENT` apontando para a barra, que é de outro processo (o Explorer). | Documentar o porquê e conferir o retorno, ou só `HWND_TOPMOST`. |
-| A5 | `text.rs:252` | `CreateTextFormat(..., "pt-br")` fixo. | O locale da i18n, que afeta o fallback de glifos CJK. |
+| A5 | `text.rs:252` | `CreateTextFormat(..., "pt-br")` fixo. | `GetUserDefaultLocaleName` (a i18n não tem CJK). |
 | A6 | `http.rs:103`, `lyrics/http_win.rs` | Código WinHTTP duplicado, e o segundo não confere `Content-Length`. | Um `http::get` só, com limite. |
 | A7 | `mac/launchers.rs:250` | `open -b` cria um processo. | `NSWorkspace openApplicationAtURL:configuration:completionHandler:`. |
-| A8 | `mac/compat.rs:95` | `#[allow(deprecated)] activateIgnoringOtherApps`. | `activate()` no macOS 14+, mantendo o antigo atrás de checagem de versão (já está quase assim; só conferir). |
+| A8 | `mac/compat.rs:95` | `#[allow(deprecated)] activateIgnoringOtherApps`. | Já está certo (conferido em `mac/compat.rs:103-112`); nada a fazer. |
 | A9 | `linux/mod.rs:81`, `system.rs:21` | `signal()` com handler que chama `OnceLock::get_or_init`, o que não é seguro num sinal. | `sigaction` e criar o pipe antes de instalar o handler. |
 | A10 | `linux/system.rs:63` | Cores do portal lidas uma vez, com D-Bus bloqueante de 600 ms na thread do UI. | Assinar `SettingChanged` numa thread de fundo. |
 

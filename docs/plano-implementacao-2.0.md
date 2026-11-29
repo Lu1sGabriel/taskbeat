@@ -87,13 +87,12 @@ Estes são os contratos que vários PRs compartilham. Definir cedo evita que cad
 PR invente o seu.
 
 ```rust
-// src/win/guard.rs (PR-20). RAII para os recursos do Win32.
+// src/win/guard.rs (PR-20). RAII para o que `windows::core::Owned<T>` não cobre
+// (ele já libera HBITMAP, HGDIOBJ, HICON, HANDLE e HLOCAL).
 pub struct Dc(HDC);              // Drop: DeleteDC
-pub struct WindowDc(HWND, HDC);  // Drop: ReleaseDC
-pub struct Gdi<T: Into<HGDIOBJ> + Copy>(T); // Drop: DeleteObject
-pub struct Icon(HICON);          // Drop: DestroyIcon
+pub struct WindowDc(HWND, HDC);  // Drop: ReleaseDC (mesma thread: !Send)
+pub struct Select(HDC, HGDIOBJ); // Drop: SelectObject do objeto antigo
 pub struct ComInit;              // new(): CoInitializeEx; Drop: CoUninitialize
-pub struct Local<T>(*mut T);     // Drop: LocalFree
 ```
 
 ```rust
@@ -298,44 +297,55 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
 
 **PR-20 `refactor(windows): guardas RAII para GDI, COM e LocalFree`** — M · V3, V4, V5
 - Novo `src/win/guard.rs` (interface acima), aplicado em:
-  - `webplayer.rs:530` (o `?` que vazava);
+  - `webplayer.rs:533` (o `?` que vazava);
   - `webext.rs:506` (`LocalFree`), com um evento reaproveitado por direção em
     `Pipe::io`;
-  - todas as threads com `CoInitializeEx`: `lyrics_overlay.rs:550,904`,
-    `overlay.rs:240`, `media.rs:71`, `taskbar.rs:238,275` e `mixer.rs:44`.
+  - todas as threads de produção com `CoInitializeEx`:
+    `lyrics_overlay.rs:552,906`, `overlay.rs:241`, `media.rs:71`,
+    `taskbar.rs:238,275`, `mixer.rs:44,343`, `webplayer.rs:58`,
+    `update/popup.rs:674`, `update/win.rs:19`, `main.rs:157,196` e
+    `setup.rs:461,902`;
+  - `tray.rs:81-82,113`: o ícone compartilhado de reserva não recebe
+    `DestroyIcon`.
 - Trocar os pares manuais `CreateCompatibleDC`/`DeleteDC` nos módulos que
   tocar, sem caçar todos de uma vez.
 - **Teste:** no soak, os handles GDI ficam estáveis.
 
 **PR-21 `fix(windows): assinaturas do SMTC e redesenho a cada 2 s`** — M · V1, V2, D6
-- `media.rs:506`: se alguma das três assinaturas falha, remover as que deram
+- `media.rs:507`: se alguma das três assinaturas falha, remover as que deram
   certo.
-- `media.rs:481`: guardar a `Session` assinada e comparar pela identidade COM,
-  não só pelo AUMID.
-- `media.rs:129`: `media_version` só sobe quando `changed`. A posição ganha um
-  `position_version` próprio, e só a barra de progresso (o *partial present* que
-  já existe) o consulta.
+- `media.rs:482`: a `Session` já é guardada; comparar pela identidade COM com
+  `same_session` (`cast().ok()`, nunca o `PartialEq` com `unwrap`), não só
+  pelo AUMID.
+- `media.rs:130`: `media_version` só sobe quando `changed`. A posição ganha um
+  `position_version` próprio, lido pela barra de progresso (o *partial present*
+  que já existe), pelo widget e pela letra (senão um seek deixa de corrigir a
+  posição).
 - **Medição:** redesenhos por minuto com música pausada; o alvo é 0.
 
 **PR-22 `perf(windows): menos despertares parado`** — M · D5, D7, V6, V7, A3
-- `audio.rs:300`: loopback com `AUDCLNT_STREAMFLAGS_EVENTCALLBACK` e
-  `WaitForSingleObject(evento, 200 ms)`, no lugar do `sleep(10ms)`.
+- `audio.rs:280-301`: loopback com `AUDCLNT_STREAMFLAGS_EVENTCALLBACK` e
+  espera de 500 ms, no lugar do `sleep(10ms)`. Só a partir da build 15063
+  (antes disso, o `sleep`), e com `hnsBufferDuration = 0`.
 - `taskbar.rs:74,374`, `overlay.rs:1535`: o hwnd da barra em cache, e o
   `keep_on_top` só em `WM_WINDOWPOSCHANGED`, na ativação ou num timer de 2 s.
 - `mixer.rs:332-361`: podar `done` e `asked` contra as sessões vivas a cada
   refresh.
-- `vsync.rs:159`: se `WaitForVBlank` falhar, descartar o `IDXGIOutput` e
-  recriar.
-- `launchers.rs:216` e `mixer.rs:342`: MTA (`COINIT_MULTITHREADED`). Conferir
-  antes que as APIs usadas aceitam MTA; o shell às vezes exige STA, e nesse caso
-  usar `CoWaitForMultipleHandles`.
+- `vsync.rs:121-177`: recriar quando a factory deixa de ser a atual
+  (`IsCurrent`) ou a cada 30 s enquanto não há saída (um `(mon, None)` ficava
+  em cache para sempre).
+- `launchers.rs:216` e `mixer.rs:343`: manter STA (os objetos do shell falham
+  ou degradam numa MTA) e esperar com
+  `CoWaitForMultipleHandles(COWAIT_DISPATCH_WINDOW_MESSAGES)`, com um evento de
+  acordar quando não há handles.
 - **Medição:** despertares por segundo parado, antes e depois.
 
 **PR-23 `perf: chaves de cache sem alocar e hash sem format!`** — M · D8, D9, D10
 - `text.rs:367,391`, `mac/text.rs:205` e `linux/text.rs:277`: a chave do cache
   vira `(u64 /* hash FxHash-like do texto */, font, w, h, align)`, e o texto
   real fica no valor para conferir colisões.
-- `notch.rs:731` e `linux/island.rs:532`: `#[derive(Hash)]` em `Interact`.
+- `mac/notch.rs:734` e `linux/island.rs:538`: guardar o último `Interact` e
+  comparar com `!=` (o `derive(Hash)` não compila: tem `f32`).
 - `notch.rs:451`: um `Vec` de barras guardado na struct.
 - **Teste:** um teste de alocação (um `GlobalAlloc` contador, só em teste) que
   confirma zero alocações num quadro do widget parado.
@@ -349,12 +359,14 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
   Com backoff de 3 s a 30 s enquanto não acha nada.
 - `mac/media.rs:659`: `osascript` com `spawn` e `wait` com timeout de 3 s, mais
   `kill`.
-- **Timers:** `setTolerance(0.1–0.25)`. O OSD é invalidado com
-  `caps_lock_osd = false`, e a letra quando a janela não está visível.
+- **Timers:** tolerância de 10% só na ilha (a fixa passaria do intervalo do
+  OSD e da letra). O OSD é invalidado com `caps_lock_osd = false` e recriado
+  no `config_changed` (um timer invalidado não volta), e a letra pausa com a
+  janela escondida.
 - `mac/media.rs:436`: comparar a capa base64 por hash e tamanho, sem clonar.
 - `mac/audio.rs:313`: `AudioObjectAddPropertyListenerBlock` no dispositivo
   padrão.
-- `mac/volume.rs:321`: juntar as gravações de volume (no máximo uma a cada 30
+- `mac/volume.rs:40` (`Volume::set_level`): juntar as gravações de volume (no máximo uma a cada 30
   ms).
 - `mac/settings.rs:645`: `refresh()` pula quando `!isVisible`.
 - **Medição:** processos criados por hora parado; o alvo é 0.
@@ -393,22 +405,24 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
   canal).
 - `render.rs:126` `resampled`: pesos num array plano e buffers de rascunho
   reaproveitados. Antes, confirmar com o `stats` se o destino anima.
-- `lyrics_bg.rs:132`: os três buffers dentro do `Cache`, e a distância comparada
+- `lyrics_bg.rs:139`: os três buffers dentro do `Cache`, e a distância comparada
   ao quadrado.
-- `dsp.rs:105`: `norm_sqr` com `5·log10` no lugar de `norm` com `20·log10`.
+- `dsp.rs:105`: `norm_sqr` com `10·log10` no lugar de `norm` com `20·log10`
+  (o fator `2/window_gain` vai ao quadrado e o piso é `1e-18`).
 - **Testes:**
   - os benches existentes (`fundo_custo`), com o antes e o depois no PR;
   - comparar a saída pixel a pixel com a implementação antiga, com tolerância
     de ±1 por canal.
 
 **PR-28 `refactor: APIs desaconselhadas e código duplicado`** — M · A2, A5, A6, A7, A8, V13
-- `appicon.rs:302`: `SHDefExtractIconW`, ou o `IShellItemImageFactory` que já
-  existe.
-- `text.rs:252`: o locale do `CreateTextFormat` vem da i18n.
+- `appicon.rs:302`: `SHDefExtractIconW` (serve na thread MTA e na STA).
+- `text.rs:252`: o locale do `CreateTextFormat` vem do
+  `GetUserDefaultLocaleName` (a i18n não tem CJK).
 - `lyrics/http_win.rs`: removido; tudo passa pelo `http::get`, com limite de
   tamanho.
-- `mac/launchers.rs:250`: `NSWorkspace openApplicationAtURL:configuration:completionHandler:`.
-- `mac/compat.rs:95`: conferir a checagem de versão do `activate()`.
+- `mac/launchers.rs:73-85`: `NSWorkspace openApplicationAtURL:configuration:completionHandler:`.
+- `mac/compat.rs:103-112`: a checagem de versão do `activate()` já está certa
+  (nada a fazer).
 - `lyrics/cache.rs`: `prune()` também ao gravar; `get` confere a linha `#key`.
 
 ### Rust idiomático e seguro

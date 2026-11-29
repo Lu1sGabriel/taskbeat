@@ -49,3 +49,31 @@ com um monitor de verdade ficaram para uma máquina com compositor.
 
 **Pendente (M2):** V10, V11 (o `curl` morto sem `wait()`), V12, D11 a D14, A9
 e A10.
+
+## 2.0 (branch `m2a`, etapa 2a, M2)
+
+**PR-26 `perf(linux): X11 com SHM, menos commits e laços que não giram`**
+(D11-D14, V10-V12, A9, A10)
+- X11 com MIT-SHM: dois segmentos em rodízio, liberados pelo `ShmCompletion`;
+  o attach é conferido, e **qualquer** erro (inclusive um assíncrono da
+  extensão) volta ao `put_image`, com o buffer reaproveitado.
+- Wayland: a área de clique vai no `commit` do quadro; sem quadro em 100 ms,
+  vai sozinha.
+- D-Bus: `Err` do `read_write`, `POLLHUP`, `POLLERR`, `POLLNVAL` ou descritor
+  negativo contam como queda; conexão nova com backoff de 1 a 30 s, na mídia e
+  na bandeja (que pede de novo o nome de instância única).
+- PulseAudio: um evento de tempo só, 400 ms gravando e 2 s parado, adiantado
+  por `audio::poke` (música, card, opções); cache pid→ancestral de 10 s;
+  `pa_stream_unref` no `on_context_state`; `monitors` refeito a cada leitura.
+- `wait()` depois de cada `kill`; o `xdg-open` esperado numa thread.
+- Sinais: `sigaction`, e o tratador só escreve no pipe de acordar (criado
+  antes). O portal fica numa thread de fundo, com `SettingChanged`; `ReadOne`,
+  e `Read` com erro.
+
+**Correções da revisão:** a lista de monitores troca só no fim; o SHM desligado
+solta os segmentos no servidor; um `ShmCompletion` sozinho não roda o laço.
+
+**Em execução (WSL):** o D-Bus morto (199% → 0,1% de CPU), o SHM no Xvfb e o
+`SIGTERM` limpo. **Não verificado:** PipeWire, o portal e o XWayland do GNOME.
+
+**Pendente:** a ilha parada redesenha a 62 quadros/s sem player (já era assim).

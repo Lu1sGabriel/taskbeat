@@ -29,3 +29,41 @@ testes); a reentrância dos ticks da letra e do aviso em tempo de execução.
 
 **Pendente:** a tolerância e o invalidate dos timers (D4) ficam para o PR-24,
 que mexe nas mesmas linhas.
+
+## 2.0 (branch `m2a`, etapa 2a, M2)
+
+**PR-24 `perf(mac): fim do osascript a cada 3 s e timers o dia todo`** (D1, D4, D19-D22)
+- A reserva por AppleScript só consulta com o Spotify ou a Música abertos
+  (`NSRunningApplication`, sem abrir processo). O plano pedia "ou o adaptador
+  nunca publicou"; como o script só lê esses dois apps, consultar com os dois
+  fechados só abriria processos. Abertos e sem resposta: 3 a 30 s.
+- `osascript` com prazo de 3 s: `stdin` nulo, saídas em pipe, `kill` e sempre
+  `wait`.
+- A ilha tem 10% de tolerância no timer; o do OSD existe só com a opção ligada
+  (recriado no `config_changed`); o da letra para com a janela escondida (a
+  música nova a acorda, `lyrics::media_changed`).
+- Volume: no máximo uma gravação a cada 30 ms, com a última garantida no
+  soltar do botão ou no próximo tique. A saída padrão é avisada pelo
+  `AudioObjectAddPropertyListenerBlock`.
+- Capa comparada por hash e tamanho; `refresh()` das configurações pula com a
+  janela escondida (e roda ao reabrir).
+
+**PR-25 `perf(mac): quadro sem cópias e sem acumular memória`** (D2, D3, V8, V9)
+- `to_cgimage` recebe o `Vec` e o entrega ao `CGDataProvider` com callback de
+  liberação; sRGB guardado por thread; confere `px.len() >= w*h`.
+- O fundo animado em tela cheia, sozinho, anda a 12 quadros/s (`BG_FPS`).
+  Compor só o texto sobre o último fundo pediria outra camada: ficou a taxa.
+- `autoreleasepool` nos laços de `launchers` e `media` e no
+  `decode_with_nsimage`. Cache de texto com orçamento de 16 MB.
+
+**PR-28 (Mac):** abrir app pelo `NSWorkspace`, sem o `open -b`.
+
+**Correções da revisão:** prazo de 120 s para o `osascript` fora da thread de
+mídia (o pedido de permissão ficava na tela e o comando se perdia); a reserva
+volta a 3 s quando um player abre ou a pessoa mexe (parado: até 10 s; sem
+resposta: até 30 s); o tique da letra não desenha com o ticker andando; letra
+e OSD entregam o buffer sem clonar; a última gravação do volume vai em 30 ms;
+a troca de saída só conta como vista depois de uma leitura que deu certo.
+
+**Não verificado:** tudo em execução (só o CI compila e testa): processos por
+hora, memória, timers, o diálogo de Automação e o Core Audio.
