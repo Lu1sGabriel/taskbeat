@@ -119,30 +119,43 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
 
 /// Cliente de áudio que capta só o processo `pid` e os filhos dele.
 fn process_client(pid: u32) -> Result<IAudioClient> {
-    let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
+    // No heap: num prazo esgotado a ativação continua por conta do Windows, e o
+    // que ela lê não pode estar na pilha desta função.
+    let params = Box::into_raw(Box::new(AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
             ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS { TargetProcessId: pid, ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE },
         },
-    };
+    }));
     // O PROPVARIANT do crate libera o conteúdo ao sair de escopo: aqui ele só
-    // aponta para `params` (na pilha), então não pode ser liberado.
+    // aponta para `params`, que não veio do `CoTaskMemAlloc`.
     let mut pv = std::mem::ManuallyDrop::new(PROPVARIANT::default());
     unsafe {
         let inner = &mut *pv.Anonymous.Anonymous;
         inner.vt = VT_BLOB;
-        inner.Anonymous.blob = BLOB { cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32, pBlobData: &mut params as *mut _ as *mut u8 };
+        inner.Anonymous.blob = BLOB { cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32, pBlobData: params.cast() };
     }
     let signal = Arc::new((Mutex::new(false), Condvar::new()));
     let handler: IActivateAudioInterfaceCompletionHandler = Activated(signal.clone()).into();
-    let op = unsafe { ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &IAudioClient::IID, Some(&*pv), &handler)? };
+    let started = unsafe { ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &IAudioClient::IID, Some(&*pv), &handler) };
+    let op = match started {
+        Ok(op) => op,
+        Err(e) => {
+            // Não começou: ninguém mais lê os parâmetros.
+            drop(unsafe { Box::from_raw(params) });
+            return Err(e);
+        }
+    };
     {
         let (done, cv) = &*signal;
         let (guard, _) = cv.wait_timeout_while(done.lock().unwrap(), Duration::from_secs(5), |d| !*d).unwrap();
         if !*guard {
+            // Vazam de propósito (16 bytes): a ativação ainda pode lê-los.
             return Err(windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "captura por processo não respondeu"));
         }
     }
+    // Terminou: ninguém mais lê os parâmetros.
+    drop(unsafe { Box::from_raw(params) });
     let mut hr = windows::core::HRESULT(0);
     let mut unk: Option<windows::core::IUnknown> = None;
     unsafe { op.GetActivateResult(&mut hr, &mut unk)? };
@@ -244,18 +257,20 @@ const FALLBACK_BUFFER: i64 = 1_000_000;
 /// áudio). O evento segue batendo a cada período.
 const SYSTEM_BUFFER: i64 = 2_000_000;
 
-/// Captura do processo pronta para começar.
+/// Captura do processo pronta para começar. A ordem dos campos é a da soltura:
+/// o evento só fecha depois do cliente, que o sinaliza.
 struct Started {
-    client: IAudioClient,
     capture: IAudioCaptureClient,
-    event: windows::Win32::Foundation::HANDLE,
+    client: IAudioClient,
+    event: windows::core::Owned<windows::Win32::Foundation::HANDLE>,
 }
 
 /// Prepara a captura só do processo `pid` (e filhos).
 fn start_process_capture(pid: u32) -> Result<Started> {
-    use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::CreateEventW;
     unsafe {
+        // Antes do cliente, para cair depois dele (o cliente sinaliza o evento).
+        let event = windows::core::Owned::new(CreateEventW(None, false, false, None)?);
         let mut client = process_client(pid)?;
         // A captura por processo não informa o formato do mix: pedimos float
         // estéreo e o Windows converte.
@@ -276,15 +291,9 @@ fn start_process_capture(pid: u32) -> Result<Started> {
             client = process_client(pid)?;
             client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, FALLBACK_BUFFER, 0, &fmt, None)?;
         }
-        let event = CreateEventW(None, false, false, None)?;
-        let ready = client.SetEventHandle(event).and_then(|_| client.GetService::<IAudioCaptureClient>());
-        match ready {
-            Ok(capture) => Ok(Started { client, capture, event }),
-            Err(e) => {
-                let _ = CloseHandle(event);
-                Err(e)
-            }
-        }
+        client.SetEventHandle(*event)?;
+        let capture = client.GetService::<IAudioCaptureClient>()?;
+        Ok(Started { capture, client, event })
     }
 }
 
@@ -310,7 +319,7 @@ fn process_capture(shared: &Shared, app: &str, pid: u32, st: Started) -> Result<
                 if quiet.resting() {
                     std::thread::park_timeout(QUIET_POLL);
                 } else {
-                    let _ = WaitForSingleObject(st.event, EVENT_WAIT_MS);
+                    let _ = WaitForSingleObject(*st.event, EVENT_WAIT_MS);
                 }
                 crate::stats::wake("audio-player");
                 if last_check.elapsed() > Duration::from_millis(1000) {
@@ -332,7 +341,6 @@ fn process_capture(shared: &Shared, app: &str, pid: u32, st: Started) -> Result<
         if let Some(h) = proc {
             let _ = CloseHandle(h);
         }
-        let _ = CloseHandle(st.event);
         result
     }
 }

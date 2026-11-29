@@ -469,9 +469,11 @@ fn user_and_session() -> Option<(String, u32)> {
     unsafe {
         let mut token = HANDLE::default();
         OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
-        let mut buf = vec![0u8; 256];
+        // `u64`: o `TOKEN_USER` tem um ponteiro, e um `Vec<u8>` não garante o
+        // alinhamento dele.
+        let mut buf = vec![0u64; 32];
         let mut len = 0u32;
-        let user = GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr() as _), buf.len() as u32, &mut len).ok().and_then(|()| {
+        let user = GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr() as _), size_of_val(&buf[..]) as u32, &mut len).ok().and_then(|()| {
             let tu = &*(buf.as_ptr() as *const TOKEN_USER);
             let mut s = PWSTR::null();
             ConvertSidToStringSidW(tu.User.Sid, &mut s).ok()?;

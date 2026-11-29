@@ -9,6 +9,7 @@
 //!
 //! Sem animação a thread fica bloqueada num evento: 0% de CPU.
 
+use crate::win::wait::Event;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
@@ -35,15 +36,11 @@ struct Inner {
     pending: AtomicBool,
     monitor: AtomicIsize,
     /// Acorda a thread (ativação ou parada).
-    wake: HANDLE,
+    wake: Event,
     /// Sinalizado a cada quadro (alvo `Event`).
-    tick: HANDLE,
+    tick: Event,
     post: Option<(isize, u32)>,
 }
-
-// HANDLE/HWND são só números para o sistema; o acesso é por chamadas thread-safe.
-unsafe impl Send for Inner {}
-unsafe impl Sync for Inner {}
 
 pub struct Pacer {
     inner: Arc<Inner>,
@@ -52,31 +49,27 @@ pub struct Pacer {
 
 impl Pacer {
     pub fn new(target: Target) -> Option<Pacer> {
-        unsafe {
-            let wake = CreateEventW(None, false, false, None).ok()?;
-            let tick = CreateEventW(None, false, false, None).ok()?;
-            let post = match target {
-                Target::Event => None,
-                Target::Post(h, m) => Some((h.0 as isize, m)),
-            };
-            let inner = Arc::new(Inner {
-                active: AtomicBool::new(false),
-                stop: AtomicBool::new(false),
-                pending: AtomicBool::new(false),
-                monitor: AtomicIsize::new(0),
-                wake,
-                tick,
-                post,
-            });
-            let i2 = inner.clone();
-            let thread = std::thread::Builder::new().name("vsync".into()).spawn(move || run(&i2)).ok()?;
-            Some(Pacer { inner, thread: Some(thread) })
-        }
+        let post = match target {
+            Target::Event => None,
+            Target::Post(h, m) => Some((h.0 as isize, m)),
+        };
+        let inner = Arc::new(Inner {
+            active: AtomicBool::new(false),
+            stop: AtomicBool::new(false),
+            pending: AtomicBool::new(false),
+            monitor: AtomicIsize::new(0),
+            wake: Event::new()?,
+            tick: Event::new()?,
+            post,
+        });
+        let i2 = inner.clone();
+        let thread = std::thread::Builder::new().name("vsync".into()).spawn(move || run(&i2)).ok()?;
+        Some(Pacer { inner, thread: Some(thread) })
     }
 
     /// Evento sinalizado a cada quadro (alvo `Event`).
     pub fn event(&self) -> HANDLE {
-        self.inner.tick
+        self.inner.tick.handle()
     }
 
     pub fn active(&self) -> bool {
@@ -85,9 +78,7 @@ impl Pacer {
 
     pub fn set_active(&self, on: bool) {
         if self.inner.active.swap(on, Ordering::Relaxed) != on && on {
-            unsafe {
-                let _ = SetEvent(self.inner.wake);
-            }
+            self.inner.wake.set();
         }
     }
 
@@ -105,15 +96,9 @@ impl Pacer {
 impl Drop for Pacer {
     fn drop(&mut self) {
         self.inner.stop.store(true, Ordering::Relaxed);
-        unsafe {
-            let _ = SetEvent(self.inner.wake);
-        }
+        self.inner.wake.set();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
-        }
-        unsafe {
-            let _ = CloseHandle(self.inner.wake);
-            let _ = CloseHandle(self.inner.tick);
         }
     }
 }
@@ -192,7 +177,7 @@ fn run(inner: &Inner) {
         }
         if !inner.active.load(Ordering::Relaxed) {
             unsafe {
-                WaitForSingleObject(inner.wake, INFINITE);
+                WaitForSingleObject(inner.wake.handle(), INFINITE);
             }
             last = Instant::now();
             continue;
@@ -223,7 +208,7 @@ fn run(inner: &Inner) {
         // ritmo em ~60 fps em vez de girar em falso.
         if t0.elapsed() < Duration::from_millis(2) {
             unsafe {
-                WaitForSingleObject(inner.wake, 15);
+                WaitForSingleObject(inner.wake.handle(), 15);
             }
         }
         crate::stats::wake("vsync");
@@ -237,9 +222,7 @@ fn run(inner: &Inner) {
             continue;
         }
         match inner.post {
-            None => unsafe {
-                let _ = SetEvent(inner.tick);
-            },
+            None => inner.tick.set(),
             Some((h, msg)) => {
                 if !inner.pending.swap(true, Ordering::Relaxed) {
                     let ok = unsafe { PostMessageW(Some(HWND(h as *mut _)), msg, WPARAM(0), LPARAM(0)).is_ok() };

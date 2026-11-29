@@ -12,7 +12,7 @@ use crate::shared::Shared;
 use block2::RcBlock;
 use objc2::AllocAnyThread;
 use objc2_core_audio::*;
-use objc2_core_audio_types::{AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp};
+use objc2_core_audio_types::{AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp};
 use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFRetained, CFString, CFType};
 use objc2_foundation::{NSArray, NSNumber, NSString, NSUUID};
 use std::ptr::NonNull;
@@ -24,8 +24,25 @@ fn addr(selector: u32, scope: u32) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress { mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain }
 }
 
+/// Tipos de propriedade do Core Audio em que qualquer sequência de bytes é um
+/// valor válido: o sistema escreve por cima deles.
+///
+/// # Safety
+/// O tipo é `Copy`, sem bytes proibidos (nada de `bool`, referência ou enum).
+pub(super) unsafe trait Plain: Copy {}
+
+// SAFETY: todo padrão de bits é um `u32`.
+unsafe impl Plain for u32 {}
+// SAFETY: todo padrão de bits é um `f32`.
+unsafe impl Plain for f32 {}
+// SAFETY: um ponteiro cru pode ter qualquer valor; usá-lo é outra história, de
+// quem o lê.
+unsafe impl Plain for *const CFString {}
+// SAFETY: só números (`f64` e `u32`), sem bytes proibidos.
+unsafe impl Plain for AudioStreamBasicDescription {}
+
 /// Lê uma propriedade de tamanho fixo.
-pub(super) fn get<T: Copy>(obj: AudioObjectID, a: AudioObjectPropertyAddress, init: T) -> Option<T> {
+pub(super) fn get<T: Plain>(obj: AudioObjectID, a: AudioObjectPropertyAddress, init: T) -> Option<T> {
     let mut v = init;
     let mut size = std::mem::size_of::<T>() as u32;
     let st = unsafe { AudioObjectGetPropertyData(obj, NonNull::from(&a), 0, std::ptr::null(), NonNull::from(&mut size), NonNull::from(&mut v).cast()) };
@@ -179,12 +196,14 @@ impl Capture {
         let block = RcBlock::new(move |_now: NonNull<AudioTimeStamp>, input: NonNull<AudioBufferList>, _t: NonNull<AudioTimeStamp>, _out: NonNull<AudioBufferList>, _ot: NonNull<AudioTimeStamp>| {
             // Thread de tempo real do Core Audio: nada aqui pode travar nem
             // entrar em pânico (um pânico fora do Rust fecha o app).
-            let list = unsafe { input.as_ref() };
-            let n = list.mNumberBuffers as usize;
+            let n = unsafe { (*input.as_ptr()).mNumberBuffers } as usize;
             if n == 0 {
                 return;
             }
-            let bufs = unsafe { std::slice::from_raw_parts(list.mBuffers.as_ptr(), n) };
+            // O `mBuffers` do tipo tem 1 elemento e o bloco traz `n`: o ponteiro sai
+            // da raiz (`input`), e não da referência a esse 1.
+            let first = unsafe { (&raw const (*input.as_ptr()).mBuffers).cast::<AudioBuffer>() };
+            let bufs = unsafe { std::slice::from_raw_parts(first, n) };
             // Buffer sem dados (o tap ainda subindo, sem permissão…): pula.
             if bufs.iter().any(|b| b.mData.is_null() || b.mDataByteSize < 4) {
                 return;

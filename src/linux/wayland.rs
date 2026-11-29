@@ -464,8 +464,16 @@ impl Window for Wl {
         }
         let Some(i) = (0..2).find(|&i| !self.st.busy[i]) else { return false };
         let pool = self.pool.as_mut().unwrap();
+        // Um quadro menor que a janela (a conta nunca deveria dar isto): a cópia
+        // leria fora dele.
+        if frame.len() < w * h {
+            return true;
+        }
         let (x0, y0, x1, y1) = union(pool.stale[i], region);
-        let (x1, y1) = (x1.min(w), y1.min(h));
+        let (x0, y0, x1, y1) = (x0.min(w), y0.min(h), x1.min(w), y1.min(h));
+        if x1 <= x0 || y1 <= y0 {
+            return true;
+        }
         let base = unsafe { pool.mem.cast::<u32>().add(i * w * h) };
         for y in y0..y1 {
             unsafe { std::ptr::copy_nonoverlapping(frame.as_ptr().add(y * w + x0), base.add(y * w + x0), x1 - x0) };

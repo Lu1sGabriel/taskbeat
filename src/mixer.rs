@@ -663,6 +663,15 @@ fn app_name(path: &str) -> String {
     file_description(path).filter(|d| !d.trim().is_empty()).unwrap_or_else(fallback)
 }
 
+/// Até `n` `u16` a partir de `p`, que aponta para dentro de `buf`. O bloco de
+/// versão vem do executável de outro programa: sem supor o alinhamento, e sem
+/// passar do fim do que foi lido.
+fn wide_at(buf: &[u8], p: *const core::ffi::c_void, n: usize) -> Vec<u16> {
+    let start = p.addr().wrapping_sub(buf.as_ptr().addr());
+    let bytes = buf.get(start..).unwrap_or_default();
+    bytes.as_chunks::<2>().0.iter().take(n).map(|b| u16::from_le_bytes(*b)).collect()
+}
+
 fn file_description(path: &str) -> Option<String> {
     unsafe {
         let name = HSTRING::from(path);
@@ -675,16 +684,19 @@ fn file_description(path: &str) -> Option<String> {
         // Primeiro idioma/código de página da tabela de traduções.
         let mut p: *mut core::ffi::c_void = std::ptr::null_mut();
         let mut len = 0u32;
-        if !VerQueryValueW(buf.as_ptr() as _, &HSTRING::from("\\VarFileInfo\\Translation"), &mut p, &mut len).as_bool() || len < 4 {
+        if !VerQueryValueW(buf.as_ptr() as _, &HSTRING::from("\\VarFileInfo\\Translation"), &mut p, &mut len).as_bool() {
             return None;
         }
-        let tr = std::slice::from_raw_parts(p as *const u16, 2);
+        // `len`: em bytes na tabela de traduções, em letras num texto.
+        let tr = wide_at(&buf, p, len as usize / 2);
+        if tr.len() < 2 {
+            return None;
+        }
         let key = format!("\\StringFileInfo\\{:04x}{:04x}\\FileDescription", tr[0], tr[1]);
         if !VerQueryValueW(buf.as_ptr() as _, &HSTRING::from(key), &mut p, &mut len).as_bool() || len == 0 {
             return None;
         }
-        let s = std::slice::from_raw_parts(p as *const u16, len as usize);
-        Some(String::from_utf16_lossy(s).trim_end_matches('\0').trim().to_string())
+        Some(String::from_utf16_lossy(&wide_at(&buf, p, len as usize)).trim_end_matches('\0').trim().to_string())
     }
 }
 
@@ -718,6 +730,19 @@ impl Mixer {
 #[cfg(test)]
 mod tests {
     use crate::audio::process::Proc;
+
+    /// O bloco de versão de um executável é lido sem supor alinhamento e sem
+    /// passar do fim, diga o que disser o tamanho dele.
+    #[test]
+    fn texto_da_versao_dentro_do_bloco() {
+        let buf: Vec<u8> = vec![0, b'A', 0, b'B', 0, b'C', 0];
+        let at = |i: usize, n| super::wide_at(&buf, buf[i..].as_ptr().cast(), n);
+        assert_eq!(at(1, 2), [b'A' as u16, b'B' as u16]);
+        assert_eq!(at(1, 900), [b'A' as u16, b'B' as u16, b'C' as u16]);
+        assert!(at(7, 4).is_empty());
+        // Um ponteiro que não é do bloco: nada.
+        assert!(super::wide_at(&buf, std::ptr::null(), 4).is_empty());
+    }
 
     /// V6: um app sem sessão de áudio sai dos nomes guardados e dos pedidos.
     #[test]

@@ -15,7 +15,7 @@ use crate::update::{Offer, State, UpdateError, Version, log};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{MainThreadOnly, sel};
+use objc2::MainThreadOnly;
 use objc2_app_kit::{NSBackingStoreType, NSButton, NSFloatingWindowLevel, NSFont, NSPanel, NSTextField, NSView, NSWindowStyleMask, NSWorkspace};
 use objc2_core_foundation::{CGPoint, CGSize};
 use objc2_foundation::{NSNotification, NSRect, NSString, NSURL};
@@ -73,9 +73,9 @@ fn label(mtm: MainThreadMarker, text: &str, wrap: bool) -> Retained<NSTextField>
     if wrap { NSTextField::wrappingLabelWithString(&s, mtm) } else { NSTextField::labelWithString(&s, mtm) }
 }
 
-fn button(mtm: MainThreadMarker, text: &'static str, action: objc2::runtime::Sel, key: &str) -> Retained<NSButton> {
+fn button(mtm: MainThreadMarker, text: &'static str, action: super::Msg, key: &str) -> Retained<NSButton> {
     let target = super::target();
-    let b = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(tr(text)), Some(&target), Some(action), mtm) };
+    let b = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(tr(text)), Some(&target), Some(action.selector()), mtm) };
     if !key.is_empty() {
         b.setKeyEquivalent(&NSString::from_str(key));
     }
@@ -95,9 +95,9 @@ fn build(mtm: MainThreadMarker, o: &Offer) -> Retained<NSPanel> {
     info.setPreferredMaxLayoutWidth(W - 2.0 * PAD);
     let info_h = info.sizeThatFits(CGSize::new(W - 2.0 * PAD, 10_000.0)).height.clamp(16.0, MAX_INFO_H);
     // Enter abre a página; Esc é "Depois".
-    let open = button(mtm, "Abrir página", sel!(updateOpen:), "\r");
-    let later = button(mtm, "Depois", sel!(updateLater:), "\u{1b}");
-    let skip = button(mtm, "Pular esta versão", sel!(updateSkip:), "");
+    let open = button(mtm, "Abrir página", super::Msg::UpdateOpen, "\r");
+    let later = button(mtm, "Depois", super::Msg::UpdateLater, "\u{1b}");
+    let skip = button(mtm, "Pular esta versão", super::Msg::UpdateSkip, "");
 
     let btn_h = open.frame().size.height.max(28.0);
     let h = PAD + btn_h + 16.0 + info_h + 8.0 + 18.0 + PAD;

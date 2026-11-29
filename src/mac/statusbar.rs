@@ -1,9 +1,9 @@
 //! Ícone na barra de menus e o menu do Taskbeat (também no botão direito da ilha).
 
-use super::{shared, system, target};
+use super::{Msg, shared, system, target};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, ProtocolObject, Sel};
-use objc2::{MainThreadMarker, MainThreadOnly, sel};
+use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSView};
 use objc2_foundation::{NSPoint, NSString};
 use std::cell::RefCell;
@@ -23,8 +23,8 @@ fn tr(s: &'static str) -> Retained<NSString> {
     NSString::from_str(crate::i18n::tr(s))
 }
 
-fn item(mtm: MainThreadMarker, title: &'static str, action: Option<Sel>, key: &str, tag: isize) -> Retained<NSMenuItem> {
-    let it = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &tr(title), action, &NSString::from_str(key)) };
+fn item(mtm: MainThreadMarker, title: &'static str, action: Option<Msg>, key: &str, tag: isize) -> Retained<NSMenuItem> {
+    let it = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &tr(title), action.map(Msg::selector), &NSString::from_str(key)) };
     if action.is_some() {
         let t = target();
         unsafe { it.setTarget(Some(&t)) };
@@ -42,17 +42,17 @@ fn build(mtm: MainThreadMarker) -> Retained<NSMenu> {
     now.setEnabled(false);
     menu.addItem(&now);
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    menu.addItem(&item(mtm, "Tocar / pausar", Some(sel!(playPause:)), "", TAG_PLAY));
-    menu.addItem(&item(mtm, "Próxima", Some(sel!(nextTrack:)), "", 0));
-    menu.addItem(&item(mtm, "Anterior", Some(sel!(previousTrack:)), "", 0));
+    menu.addItem(&item(mtm, "Tocar / pausar", Some(Msg::PlayPause), "", TAG_PLAY));
+    menu.addItem(&item(mtm, "Próxima", Some(Msg::NextTrack), "", 0));
+    menu.addItem(&item(mtm, "Anterior", Some(Msg::PreviousTrack), "", 0));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    menu.addItem(&item(mtm, "Abrir ao passar o mouse", Some(sel!(toggleOption:)), "", TAG_HOVER));
-    menu.addItem(&item(mtm, "Barras de áudio dinâmicas", Some(sel!(toggleOption:)), "", TAG_VIZ));
+    menu.addItem(&item(mtm, "Abrir ao passar o mouse", Some(Msg::ToggleOption), "", TAG_HOVER));
+    menu.addItem(&item(mtm, "Barras de áudio dinâmicas", Some(Msg::ToggleOption), "", TAG_VIZ));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    menu.addItem(&item(mtm, "Configurações…", Some(sel!(openSettings:)), ",", 0));
-    menu.addItem(&item(mtm, "Abrir ao iniciar a sessão", Some(sel!(toggleAutostart:)), "", TAG_AUTOSTART));
+    menu.addItem(&item(mtm, "Configurações…", Some(Msg::OpenSettings), ",", 0));
+    menu.addItem(&item(mtm, "Abrir ao iniciar a sessão", Some(Msg::ToggleAutostart), "", TAG_AUTOSTART));
     menu.addItem(&NSMenuItem::separatorItem(mtm));
-    menu.addItem(&item(mtm, "Sair do Taskbeat", Some(sel!(quit:)), "q", 0));
+    menu.addItem(&item(mtm, "Sair do Taskbeat", Some(Msg::Quit), "q", 0));
     menu
 }
 

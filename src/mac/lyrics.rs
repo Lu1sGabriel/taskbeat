@@ -16,7 +16,7 @@
 
 use super::compat::Ticker;
 use super::volume::Volume;
-use super::{gfx, shared, system, target};
+use super::{Msg, gfx, shared, system};
 use crate::config::Config;
 use crate::lyrics::config::{Layout, LyricsConfig, Position};
 use crate::lyrics::fetch::Fetcher;
@@ -28,7 +28,7 @@ use crate::text::TextRenderer;
 use crate::ui::{self, Hit, IconAnims, Interact, Playback};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSBackingStoreType, NSColor, NSEvent, NSPanel, NSResponder, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
@@ -338,7 +338,7 @@ impl Overlay {
     fn sync_timer(&mut self) {
         if self.visible {
             if self.timer.is_none() {
-                self.timer = Some(super::compat::common_timer(TICK, &target(), sel!(lyricsTick:), 0.02));
+                self.timer = Some(super::compat::common_timer(TICK, Msg::LyricsTick, 0.02));
             }
         } else if let Some(t) = self.timer.take() {
             t.invalidate();
@@ -358,7 +358,7 @@ impl Overlay {
             0
         };
         let view = self.view.clone();
-        self.ticker.get_or_insert_with(|| Ticker::new(&view, sel!(lyricsFrame:))).set_rate(rate);
+        self.ticker.get_or_insert_with(|| Ticker::new(&view, Msg::LyricsFrame)).set_rate(rate);
     }
 
     fn tools_target(&self) -> f32 {

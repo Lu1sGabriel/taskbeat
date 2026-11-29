@@ -4,7 +4,7 @@
 //! (acessíveis e com navegação por teclado), e prévia ao vivo da ilha no
 //! topo de cada página. Mudanças valem na hora; sliders gravam ao soltar.
 
-use super::{gfx, shared, system, target};
+use super::{Msg, gfx, shared, system, target};
 use crate::config::*;
 use crate::i18n::tr;
 use crate::notch::{self as nd, Geom};
@@ -12,7 +12,7 @@ use crate::text::TextRenderer;
 use crate::ui;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSEventType, NSFont, NSImage, NSImageScaling, NSImageView, NSLineBreakMode,
     NSPopUpButton, NSResponder, NSScrollView, NSSegmentSwitchTracking, NSSegmentedControl, NSSlider, NSSwitch, NSTabViewController, NSTabViewControllerTabStyle, NSTabViewItem, NSTextField,
@@ -601,7 +601,7 @@ fn page_view(mtm: MainThreadMarker, page: &Page, rows: &mut Vec<RowView>, previe
                     Some((Retained::into_super(sl), Some(v)))
                 }
                 Kind::Button(text) => {
-                    let b = unsafe { NSButton::buttonWithTitle_target_action(&ns(tr(text)), Some(&target), Some(sel!(button:)), mtm) };
+                    let b = unsafe { NSButton::buttonWithTitle_target_action(&ns(tr(text)), Some(&target), Some(Msg::Button.selector()), mtm) };
                     Some((Retained::into_super(b), None))
                 }
                 Kind::Info => {
@@ -618,7 +618,7 @@ fn page_view(mtm: MainThreadMarker, page: &Page, rows: &mut Vec<RowView>, previe
                 if !matches!(kind, Kind::Button(_)) {
                     unsafe {
                         c.setTarget(Some(&target));
-                        c.setAction(Some(sel!(control:)));
+                        c.setAction(Some(Msg::Control.selector()));
                     }
                 }
                 let f = c.frame();
@@ -830,9 +830,6 @@ pub fn button(sender: Option<&AnyObject>) {
         _ => {}
     }
 }
-
-/// Quadro de animação da prévia (reservado; a prévia é estática).
-pub fn frame() {}
 
 #[cfg(test)]
 mod tests {

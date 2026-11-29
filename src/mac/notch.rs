@@ -11,7 +11,7 @@
 
 use super::volume::Volume;
 use super::compat::Ticker;
-use super::{gfx, shared, statusbar, system, target};
+use super::{Msg, gfx, shared, statusbar, system};
 use crate::config::Config;
 use crate::dsp::{Analyzer, FFT_SIZE};
 use crate::notch::{self as nd, Geom, NLayout, NotchFrame};
@@ -23,7 +23,7 @@ use crate::ui::{Hit, IconAnims, Interact, Playback};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSBackingStoreType, NSColor, NSEvent, NSEventMask, NSPanel, NSResponder, NSScreen, NSTrackingArea, NSTrackingAreaOptions, NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
@@ -238,7 +238,7 @@ pub fn start(mtm: MainThreadMarker) {
     // Common modes (B12): segue com o menu aberto. Tolerância de 10% (D4): o
     // sistema junta as acordadas com outras (o OSD e a letra têm intervalos
     // menores que 0,1 s, e a tolerância deles segue menor que o intervalo).
-    let timer = super::compat::common_timer(0.5, &target(), sel!(tick:), 0.05);
+    let timer = super::compat::common_timer(0.5, Msg::IslandTick, 0.05);
 
     let mut tr = TextRenderer::new();
     tr.set_scale(s);
@@ -641,7 +641,7 @@ impl Notch {
             0
         };
         let view = self.view.clone();
-        self.ticker.get_or_insert_with(|| Ticker::new(&view, sel!(frame:))).set_rate(rate);
+        self.ticker.get_or_insert_with(|| Ticker::new(&view, Msg::IslandFrame)).set_rate(rate);
     }
 
     // ------------------------------------------------------------ quadro

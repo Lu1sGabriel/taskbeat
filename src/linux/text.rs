@@ -148,8 +148,12 @@ struct Db {
     weights: [Vec<FontRef>; 4],
 }
 
-// Os charsets são cópias nossas e nunca mudam depois de lidos.
+// SAFETY: o `FcCharSetCopy` não copia: soma uma referência (contagem atômica no
+// fontconfig), e por isso o conjunto vive depois do `FcFontSetDestroy`. Ele
+// nunca é mudado nem solto depois de lido, e a referência não é de uma thread.
 unsafe impl Send for Db {}
+// SAFETY: `&Db` só dá leitura (`FcCharSetHasChar`) de um conjunto que ninguém
+// muda.
 unsafe impl Sync for Db {}
 
 fn db() -> &'static Db {

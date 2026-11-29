@@ -25,8 +25,8 @@ mod volume;
 use crate::config::Config;
 use crate::shared::Shared;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSMenu, NSMenuDelegate, NSRunningApplication, NSWindowDelegate};
 use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSString};
 use std::cell::OnceCell;
@@ -48,6 +48,59 @@ pub(crate) fn shared() -> Arc<Shared> {
 /// Objeto que recebe as ações de menus, botões, temporizadores e do vblank.
 pub(crate) fn target() -> Retained<Target> {
     TARGET.with(|t| t.get().expect("app iniciado").clone())
+}
+
+/// Os métodos do [`Target`] que o AppKit chama por seletor, todos com um objeto
+/// (ou nenhum) de argumento: o temporizador, o vblank, o botão. Um tipo fechado,
+/// porque um seletor errado (sem o método, ou com outra assinatura) é
+/// comportamento indefinido.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Msg {
+    // ---- temporizadores e vblank
+    IslandTick,
+    IslandFrame,
+    LyricsTick,
+    LyricsFrame,
+    KeysTick,
+    KeysFrame,
+    // ---- menu e botões
+    PlayPause,
+    NextTrack,
+    PreviousTrack,
+    ToggleOption,
+    OpenSettings,
+    ToggleAutostart,
+    Quit,
+    Control,
+    Button,
+    UpdateOpen,
+    UpdateLater,
+    UpdateSkip,
+}
+
+impl Msg {
+    pub fn selector(self) -> Sel {
+        match self {
+            Msg::IslandTick => sel!(tick:),
+            Msg::IslandFrame => sel!(frame:),
+            Msg::LyricsTick => sel!(lyricsTick:),
+            Msg::LyricsFrame => sel!(lyricsFrame:),
+            Msg::KeysTick => sel!(osdTick:),
+            Msg::KeysFrame => sel!(osdFrame:),
+            Msg::PlayPause => sel!(playPause:),
+            Msg::NextTrack => sel!(nextTrack:),
+            Msg::PreviousTrack => sel!(previousTrack:),
+            Msg::ToggleOption => sel!(toggleOption:),
+            Msg::OpenSettings => sel!(openSettings:),
+            Msg::ToggleAutostart => sel!(toggleAutostart:),
+            Msg::Quit => sel!(quit:),
+            Msg::Control => sel!(control:),
+            Msg::Button => sel!(button:),
+            Msg::UpdateOpen => sel!(updateOpen:),
+            Msg::UpdateLater => sel!(updateLater:),
+            Msg::UpdateSkip => sel!(updateSkip:),
+        }
+    }
 }
 
 pub fn main() {
@@ -203,12 +256,6 @@ define_class!(
         #[unsafe(method(lyricsFrame:))]
         fn lyrics_frame(&self, _link: &AnyObject) {
             lyrics::frame();
-        }
-
-        /// Quadro do vblank da tela de configurações (prévia).
-        #[unsafe(method(settingsFrame:))]
-        fn settings_frame(&self, _link: &AnyObject) {
-            settings::frame();
         }
 
         #[unsafe(method(openSettings:))]

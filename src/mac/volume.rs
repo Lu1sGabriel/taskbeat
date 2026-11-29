@@ -1,7 +1,7 @@
 //! Volume da saída padrão (o mesmo do Controle Central): volume "virtual
 //! principal", que vale mesmo em dispositivos sem controle de volume geral.
 
-use super::audio::{default_output, get};
+use super::audio::{Plain, default_output, get};
 use objc2_core_audio::{AudioObjectID, AudioObjectPropertyAddress, AudioObjectSetPropertyData, kAudioDevicePropertyMute, kAudioObjectPropertyElementMain};
 use std::ptr::NonNull;
 use std::time::{Duration, Instant};
@@ -19,7 +19,7 @@ fn addr(sel: u32) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress { mSelector: sel, mScope: SCOPE_OUTPUT, mElement: kAudioObjectPropertyElementMain }
 }
 
-fn set<T: Copy>(dev: AudioObjectID, sel: u32, v: T) -> bool {
+fn set<T: Plain>(dev: AudioObjectID, sel: u32, v: T) -> bool {
     let a = addr(sel);
     unsafe { AudioObjectSetPropertyData(dev, NonNull::from(&a), 0, std::ptr::null(), std::mem::size_of::<T>() as u32, NonNull::from(&v).cast()) == 0 }
 }

@@ -8,14 +8,14 @@
 //! baixo do cartão, sem capturar a tela.
 
 use super::compat::Ticker;
-use super::{gfx, shared, system, target};
+use super::{Msg, gfx, shared, system};
 use crate::config::{Config, OsdAnim, OsdMaterial, OsdPosition, OsdShape};
 use crate::render::{Canvas, Colors, Image, RectF};
 use crate::text::TextRenderer;
 use crate::ui;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2::{MainThreadMarker, MainThreadOnly, sel};
+use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBackingStoreType, NSColor, NSPanel, NSScreen, NSView, NSVisualEffectBlendingMode,
     NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindowCollectionBehavior, NSWindowStyleMask,
@@ -118,7 +118,7 @@ pub fn start(mtm: MainThreadMarker) {
     // A camada é nossa (não é a que o AppKit cria para a vista): a escala da
     // tela não vem sozinha. Os pixels do quadro já estão nela.
     image.setContentsScale(s as f64);
-    let ticker = Ticker::new(&root, sel!(osdFrame:));
+    let ticker = Ticker::new(&root, Msg::KeysFrame);
     let o = Osd {
         ticker,
         mtm,
@@ -210,7 +210,7 @@ impl Osd {
             if self.timer.is_none() {
                 // Não conta como mudança a tecla que mudou com ele desligado.
                 self.caps = caps_on();
-                self.timer = Some(super::compat::common_timer(POLL, &target(), sel!(osdTick:), 0.04));
+                self.timer = Some(super::compat::common_timer(POLL, Msg::KeysTick, 0.04));
             }
         } else if let Some(t) = self.timer.take() {
             t.invalidate();

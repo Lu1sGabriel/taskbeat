@@ -471,6 +471,8 @@ fn grab(hwnd: HWND, r: windows::Win32::Foundation::RECT, print: bool) -> Option<
         };
         let old = SelectObject(dc, bmp.into());
         let ok = BitBlt(dc, 0, 0, w, h, Some(screen), r.left, r.top, SRCCOPY).is_ok();
+        // Os bits só valem depois que o GDI termina a fila desta thread.
+        let _ = GdiFlush();
         let out = (ok && !bits.is_null()).then(|| std::slice::from_raw_parts(bits as *const u32, (w * h) as usize).to_vec());
         SelectObject(dc, old);
         let _ = DeleteObject(bmp.into());
@@ -545,6 +547,8 @@ fn button_pixels_full(hwnd: HWND, r: windows::Win32::Foundation::RECT) -> Option
         }
         let _sel = Select::new(dc.get(), (*bmp).into());
         let ok = PrintWindow(hwnd, dc.get(), PRINT_WINDOW_FLAGS(2)).as_bool();
+        // Os bits só valem depois que o GDI termina a fila desta thread.
+        let _ = GdiFlush();
         let all = std::slice::from_raw_parts(bits as *const u32, (ww * wh) as usize);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         let mut out = Vec::with_capacity((w * h) as usize);

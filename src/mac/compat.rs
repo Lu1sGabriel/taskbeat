@@ -8,20 +8,23 @@
 //! - `TASKBEAT_FORCE_LEGACY=1` força os caminhos antigos (para testar no CI).
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObjectProtocol, Sel};
+use super::Msg;
+use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{ClassType, MainThreadMarker, Message};
 use objc2_app_kit::{NSApplication, NSColor, NSView};
 use objc2_foundation::{NSRunLoop, NSRunLoopCommonModes, NSTimer};
 use objc2_quartz_core::{CADisplayLink, CAFrameRateRange};
 use std::ffi::{CStr, c_void};
 
-/// Temporizador repetido em `target`/`selector` no run loop principal em
+/// Temporizador repetido que chama `msg` no `Target`, no run loop principal em
 /// **common modes**: continua com o menu da barra aberto, durante um arrasto ou
 /// com outra janela em laço modal (o `scheduledTimer…` só roda no modo
 /// padrão). Os `with` da ilha, da letra e do aviso usam `try_borrow_mut`, então
 /// um tick que chegue no meio de outro é pulado, não reentra.
-pub fn common_timer(interval: f64, target: &AnyObject, selector: Sel, tolerance: f64) -> Retained<NSTimer> {
-    let t = unsafe { NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(interval, target, selector, None, true) };
+/// Só na thread principal (fora dela o `target()` dá panic).
+pub fn common_timer(interval: f64, msg: Msg, tolerance: f64) -> Retained<NSTimer> {
+    let target = super::target();
+    let t = unsafe { NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(interval, &target, msg.selector(), None, true) };
     if tolerance > 0.0 {
         t.setTolerance(tolerance);
     }
@@ -33,18 +36,18 @@ pub fn force_legacy() -> bool {
     std::env::var_os("TASKBEAT_FORCE_LEGACY").is_some()
 }
 
-/// Quadros de animação em `target`/`selector`, no ritmo pedido (0 = parado).
+/// Quadros de animação (`msg` no `Target`), no ritmo pedido (0 = parado).
 pub struct Ticker {
     view: Retained<NSView>,
-    selector: Sel,
+    msg: Msg,
     link: Option<Retained<CADisplayLink>>,
     timer: Option<Retained<NSTimer>>,
     rate: u32,
 }
 
 impl Ticker {
-    pub fn new(view: &NSView, selector: Sel) -> Self {
-        Self { view: view.retain(), selector, link: None, timer: None, rate: 0 }
+    pub fn new(view: &NSView, msg: Msg) -> Self {
+        Self { view: view.retain(), msg, link: None, timer: None, rate: 0 }
     }
 
     fn modern(&self) -> bool {
@@ -64,7 +67,7 @@ impl Ticker {
         let target = super::target();
         if self.modern() {
             if self.link.is_none() && rate > 0 {
-                let link = unsafe { self.view.displayLinkWithTarget_selector(&target, self.selector) };
+                let link = unsafe { self.view.displayLinkWithTarget_selector(&target, self.msg.selector()) };
                 unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
                 self.link = Some(link);
             }
@@ -85,7 +88,7 @@ impl Ticker {
         }
         if rate > 0 {
             let hz = rate.min(60) as f64;
-            let t = unsafe { NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(1.0 / hz, &target, self.selector, None, true) };
+            let t = unsafe { NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(1.0 / hz, &target, self.msg.selector(), None, true) };
             t.setTolerance(0.2 / hz);
             unsafe { NSRunLoop::mainRunLoop().addTimer_forMode(&t, NSRunLoopCommonModes) };
             self.timer = Some(t);
