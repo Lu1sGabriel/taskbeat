@@ -64,13 +64,15 @@ try {
         }
         $exePath = (Resolve-Path $Exe).Path
         # Configuração limpa e sem efeitos na máquina: sem procurar atualização
-        # e sem ligar o "abrir ao iniciar a sessão".
+        # e sem ligar o "abrir ao iniciar a sessão". O LOCALAPPDATA (cache de
+        # letras, downloads) também é da pasta temporária.
         $appData = Join-Path ([IO.Path]::GetTempPath()) "taskbeat-soak-$PID"
-        New-Item -ItemType Directory -Force (Join-Path $appData 'Taskbeat') | Out-Null
+        New-Item -ItemType Directory -Force (Join-Path $appData 'Taskbeat'), (Join-Path $appData 'Local') | Out-Null
         Set-Content -Path (Join-Path $appData 'Taskbeat\config.toml') -Value "version = 5`nlogin_default_applied = true`nupdate_check = false`nshow_visualizer = true`n"
         $psi = [System.Diagnostics.ProcessStartInfo]::new($exePath)
         $psi.UseShellExecute = $false
         $psi.Environment['APPDATA'] = $appData
+        $psi.Environment['LOCALAPPDATA'] = (Join-Path $appData 'Local')
         $psi.Environment['TASKBEAT_LOG'] = (Join-Path $Out 'taskbeat.log')
         $app = [System.Diagnostics.Process]::Start($psi)
         Say "app aberto: $exePath (pid $($app.Id)), config em $appData"
@@ -139,5 +141,12 @@ try {
         Start-Sleep -Milliseconds 500
         Remove-Item (Join-Path ([IO.Path]::GetTempPath()) "taskbeat-ci-$($player.Id).wav") -ErrorAction SilentlyContinue
     }
-    if ($appData) { Remove-Item -Recurse -Force $appData -ErrorAction SilentlyContinue }
+    if ($appData) {
+        # O crash.log fica na pasta temporária, apagada logo abaixo.
+        Get-ChildItem (Join-Path $appData 'Taskbeat') -Filter 'crash.log*' -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item $_.FullName $Out -Force
+            Say "falha anotada: $($_.Name) copiado para $Out"
+        }
+        Remove-Item -Recurse -Force $appData -ErrorAction SilentlyContinue
+    }
 }

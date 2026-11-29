@@ -67,6 +67,10 @@ kill_tree() {
 cleanup() {
     [ -n "$APP" ] && [ "$ATTACH" = 0 ] && kill "$APP" 2>/dev/null
     [ -n "$PLAYER" ] && kill_tree "$PLAYER"
+    # O crash.log fica na pasta temporária, apagada logo abaixo.
+    for f in "$TMP"/state/taskbeat/crash.log* "$TMP"/home/Library/Logs/Taskbeat/crash.log*; do
+        [ -f "$f" ] && cp "$f" "$SAIDA/" && note "falha anotada: $(basename "$f") copiado para $SAIDA"
+    done
     rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -120,7 +124,7 @@ show_visualizer = true"
     else
         mkdir -p "$TMP/config/taskbeat"
         echo "$SEED" >"$TMP/config/taskbeat/config.toml"
-        XDG_CONFIG_HOME="$TMP/config" TASKBEAT_LOG="$SAIDA/taskbeat.log" "$BIN" >"$SAIDA/taskbeat.out" 2>&1 &
+        XDG_CONFIG_HOME="$TMP/config" XDG_STATE_HOME="$TMP/state" TASKBEAT_LOG="$SAIDA/taskbeat.log" "$BIN" >"$SAIDA/taskbeat.out" 2>&1 &
     fi
     APP=$!
     note "app aberto: $BIN (pid $APP)"
