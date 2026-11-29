@@ -39,10 +39,14 @@ pub fn after_start(shared: &Arc<Shared>) {
 /// oferecida (sem a chave privada, ninguém faz este aviso aparecer).
 pub fn offer(shared: &Arc<Shared>, o: Offer, manual: bool) {
     let current = Version::current();
-    if INSTALLED.lock().unwrap_or_else(|e| e.into_inner()).as_ref() == Some(&o.version) {
+    let again = INSTALLED.lock().unwrap_or_else(|e| e.into_inner()).as_ref() == Some(&o.version);
+    // Só com o executável novo no lugar: se um antivírus o tirou dali, o caminho
+    // normal oferece a página.
+    if again && install::installed_dir().is_some() {
         log(&format!("versão {} já instalada; falta abrir de novo", o.version));
         if manual {
-            popup::toast(&config(shared), not_opened(&o, &UpdateError::Launch(String::new())));
+            // Espera o "Fechar": um aviso por vez.
+            popup::open(&config(shared), not_opened(&o, &UpdateError::Launch(String::new()))).wait();
         }
         return;
     }
@@ -66,7 +70,7 @@ pub fn offer(shared: &Arc<Shared>, o: Offer, manual: bool) {
             // Já está instalada: oferecer de novo só daria erro.
             Err(e @ UpdateError::Launch(_)) => {
                 log(&format!("instalação automática: {e}"));
-                popup::toast(&cfg, not_opened(&o, &e));
+                popup::open(&cfg, not_opened(&o, &e)).wait();
                 return;
             }
             Err(e) => log(&format!("instalação automática falhou: {e}")),
