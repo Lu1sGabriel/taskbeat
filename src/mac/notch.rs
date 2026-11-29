@@ -270,8 +270,9 @@ pub fn start(mtm: MainThreadMarker) {
         cfg,
         cfg_version: sh.config_version.load(Ordering::Relaxed),
         colors,
-        media: sh.media.lock().unwrap().clone(),
+        // A versão antes da música: uma troca no meio é lida de novo.
         media_version: sh.media_version.load(Ordering::Relaxed),
+        media: sh.media.lock().unwrap().clone(),
         open: Anim::new(),
         open_target: false,
         peek: Anim::new(),

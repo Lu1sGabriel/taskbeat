@@ -173,6 +173,11 @@ fn demo(var: &str) -> bool {
 
 impl Island {
     fn new(shared: Arc<Shared>, win: Box<dyn Window>) -> Self {
+        // As versões **antes** do que elas contam: uma mudança no meio é lida de
+        // novo, em vez de ficar com a versão nova e o conteúdo velho (a ilha
+        // abria sem a música até a próxima troca).
+        let cfg_version = shared.config_version.load(Ordering::Relaxed);
+        let media_version = shared.media_version.load(Ordering::Relaxed);
         let cfg = shared.config();
         let s = win.scale();
         let mut tr = TextRenderer::new();
@@ -186,10 +191,10 @@ impl Island {
             buf: Vec::new(),
             analyzer: Analyzer::new(cfg.bars, rate),
             colors: system::colors(cfg.palette),
-            cfg_version: shared.config_version.load(Ordering::Relaxed),
+            cfg_version,
             appearance_version: 0,
             media,
-            media_version: shared.media_version.load(Ordering::Relaxed),
+            media_version,
             cfg,
             shared,
             win,
