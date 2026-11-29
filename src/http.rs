@@ -9,6 +9,43 @@
 //! - Corpo em bytes, com limite de tamanho: passou do limite, desiste.
 //! - Usa o proxy do sistema e desiste depois de alguns segundos sem resposta.
 
+/// Por que um pedido não deu certo. O texto de cada um é o detalhe técnico
+/// (registro); quem mostra algo à pessoa olha a variante.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HttpError {
+    /// Endereço ou cabeçalho recusado antes de sair qualquer pedido.
+    Invalid(String),
+    Net(NetKind, String),
+    /// A conexão segura não se completou (certificado, versão do TLS…).
+    Tls(String),
+    /// O servidor respondeu algo que não dá para ler como HTTP.
+    Protocol(String),
+    /// O corpo passou do limite pedido.
+    TooLarge,
+    /// O próprio cliente falhou (sem `curl`, sem memória…).
+    Internal(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetKind {
+    /// O nome do servidor não foi encontrado.
+    Resolve,
+    /// Nome encontrado, conexão recusada ou sem caminho até lá.
+    Connect,
+    Timeout,
+    /// A conexão caiu depois de aberta.
+    Dropped,
+}
+
+impl std::fmt::Display for HttpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HttpError::Invalid(s) | HttpError::Net(_, s) | HttpError::Tls(s) | HttpError::Protocol(s) | HttpError::Internal(s) => f.write_str(s),
+            HttpError::TooLarge => f.write_str("resposta grande demais"),
+        }
+    }
+}
+
 /// Resposta: código HTTP, corpo e o `Retry-After` (s), se o servidor mandou um
 /// em segundos (só no Windows: o `curl` daqui não expõe o cabeçalho).
 #[derive(Clone, Debug, Default)]
@@ -50,33 +87,34 @@ fn loopback(host: &str) -> bool {
 
 /// Separa `https://host[:porta]/caminho`. Recusa usuário/senha no endereço,
 /// IPv6 entre colchetes e `http://` fora do próprio PC.
-pub(crate) fn parse_url(url: &str) -> Result<Url<'_>, String> {
+pub(crate) fn parse_url(url: &str) -> Result<Url<'_>, HttpError> {
+    let bad = |what: &str| HttpError::Invalid(format!("{what}: {url}"));
     let (secure, rest) = if let Some(r) = url.strip_prefix("https://") {
         (true, r)
     } else if let Some(r) = url.strip_prefix("http://") {
         (false, r)
     } else {
-        return Err(format!("endereço sem https: {url}"));
+        return Err(bad("endereço sem https"));
     };
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (authority, path) = rest.split_at(end);
     if authority.is_empty() || authority.contains(['@', '[', ']', ' ', '\\']) {
-        return Err(format!("endereço inválido: {url}"));
+        return Err(bad("endereço inválido"));
     }
     let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) => (h, p.parse::<u16>().map_err(|_| format!("porta inválida: {url}"))?),
+        Some((h, p)) => (h, p.parse::<u16>().map_err(|_| bad("porta inválida"))?),
         None => (authority, if secure { 443 } else { 80 }),
     };
     if host.is_empty() || port == 0 {
-        return Err(format!("endereço inválido: {url}"));
+        return Err(bad("endereço inválido"));
     }
     if !secure && !loopback(host) {
-        return Err(format!("só HTTPS: {url}"));
+        return Err(bad("só HTTPS"));
     }
     let path = path.split('#').next().unwrap_or("");
     let path = if path.is_empty() { "/" } else { path };
     if path.chars().any(|c| c.is_control() || c == ' ') {
-        return Err(format!("endereço inválido: {url}"));
+        return Err(bad("endereço inválido"));
     }
     Ok(Url { secure, host, port, path })
 }
@@ -107,15 +145,15 @@ pub const TIMEOUTS_LYRICS: Timeouts = Timeouts { resolve_ms: 5_000, connect_ms: 
 
 /// GET em `url` com os cabeçalhos dados (um `User-Agent` neles substitui o
 /// padrão). Corpo maior que `max_bytes` é erro.
-pub fn get(url: &str, headers: &[(&str, &str)], max_bytes: usize) -> Result<Response, String> {
+pub fn get(url: &str, headers: &[(&str, &str)], max_bytes: usize) -> Result<Response, HttpError> {
     get_with(url, headers, max_bytes, TIMEOUTS)
 }
 
 /// Como `get`, com os prazos dados.
-pub fn get_with(url: &str, headers: &[(&str, &str)], max_bytes: usize, t: Timeouts) -> Result<Response, String> {
+pub fn get_with(url: &str, headers: &[(&str, &str)], max_bytes: usize, t: Timeouts) -> Result<Response, HttpError> {
     let u = parse_url(url)?;
     if let Some((n, _)) = headers.iter().find(|(n, v)| !header_ok(n, v)) {
-        return Err(format!("cabeçalho inválido: {n}"));
+        return Err(HttpError::Invalid(format!("cabeçalho inválido: {n}")));
     }
     let ua = headers.iter().find(|(n, _)| n.eq_ignore_ascii_case("user-agent")).map(|(_, v)| v.to_string()).unwrap_or_else(user_agent);
     let rest: Vec<(&str, &str)> = headers.iter().copied().filter(|(n, _)| !n.eq_ignore_ascii_case("user-agent")).collect();
@@ -126,7 +164,7 @@ pub fn get_with(url: &str, headers: &[(&str, &str)], max_bytes: usize, t: Timeou
 
 #[cfg(windows)]
 mod imp {
-    use super::{Response, Timeouts, Url};
+    use super::{HttpError, NetKind, Response, Timeouts, Url};
     use windows::Win32::Networking::WinHttp::*;
     use windows::core::{HSTRING, PCWSTR, w};
 
@@ -142,8 +180,35 @@ mod imp {
         }
     }
 
-    fn open(h: *mut core::ffi::c_void, what: &str) -> Result<Handle, String> {
-        if h.is_null() { Err(format!("{what}: {}", windows::core::Error::from_thread())) } else { Ok(Handle(h)) }
+    fn open(h: *mut core::ffi::c_void, what: &str) -> Result<Handle, HttpError> {
+        if h.is_null() { Err(classify(what, windows::core::Error::from_thread())) } else { Ok(Handle(h)) }
+    }
+
+    /// O código do WinHTTP vem dentro do HRESULT (`HRESULT_FROM_WIN32`).
+    pub(super) fn classify(what: &str, e: windows::core::Error) -> HttpError {
+        let detail = format!("{what}: {e}");
+        let code = e.code().0 as u32;
+        if code >> 16 != 0x8007 {
+            return HttpError::Internal(detail);
+        }
+        match code & 0xFFFF {
+            ERROR_WINHTTP_NAME_NOT_RESOLVED => HttpError::Net(NetKind::Resolve, detail),
+            ERROR_WINHTTP_CANNOT_CONNECT | ERROR_WINHTTP_AUTODETECTION_FAILED | ERROR_WINHTTP_UNABLE_TO_DOWNLOAD_SCRIPT => HttpError::Net(NetKind::Connect, detail),
+            ERROR_WINHTTP_TIMEOUT => HttpError::Net(NetKind::Timeout, detail),
+            ERROR_WINHTTP_CONNECTION_ERROR => HttpError::Net(NetKind::Dropped, detail),
+            ERROR_WINHTTP_SECURE_FAILURE
+            | ERROR_WINHTTP_SECURE_CHANNEL_ERROR
+            | ERROR_WINHTTP_SECURE_CERT_DATE_INVALID
+            | ERROR_WINHTTP_SECURE_CERT_CN_INVALID
+            | ERROR_WINHTTP_SECURE_INVALID_CA
+            | ERROR_WINHTTP_SECURE_CERT_REV_FAILED
+            | ERROR_WINHTTP_SECURE_INVALID_CERT
+            | ERROR_WINHTTP_SECURE_CERT_REVOKED
+            | ERROR_WINHTTP_SECURE_CERT_WRONG_USAGE
+            | ERROR_WINHTTP_CLIENT_AUTH_CERT_NEEDED => HttpError::Tls(detail),
+            ERROR_WINHTTP_INVALID_SERVER_RESPONSE | ERROR_WINHTTP_REDIRECT_FAILED => HttpError::Protocol(detail),
+            _ => HttpError::Internal(detail),
+        }
     }
 
     fn header_u32(req: &Handle, info: u32) -> Option<u32> {
@@ -153,7 +218,7 @@ mod imp {
         unsafe { WinHttpQueryHeaders(req.0, info | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut v as *mut u32 as *mut _), &mut len, &mut idx).ok().map(|_| v) }
     }
 
-    pub fn get(u: &Url, ua: &str, headers: &[(&str, &str)], max: usize, t: Timeouts) -> Result<Response, String> {
+    pub fn get(u: &Url, ua: &str, headers: &[(&str, &str)], max: usize, t: Timeouts) -> Result<Response, HttpError> {
         unsafe {
             let session = open(WinHttpOpen(&HSTRING::from(ua), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0), "WinHttpOpen")?;
             let _ = WinHttpSetTimeouts(session.0, t.resolve_ms, t.connect_ms, t.send_ms, t.receive_ms);
@@ -164,27 +229,27 @@ mod imp {
             let req = open(WinHttpOpenRequest(conn.0, w!("GET"), &HSTRING::from(u.path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), secure), "WinHttpOpenRequest")?;
             let extra: String = headers.iter().map(|(n, v)| format!("{n}: {v}\r\n")).collect();
             let extra: Vec<u16> = extra.encode_utf16().collect();
-            WinHttpSendRequest(req.0, (!extra.is_empty()).then_some(&extra[..]), None, 0, 0, 0).map_err(|e| format!("envio: {e}"))?;
-            WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(|e| format!("resposta: {e}"))?;
+            WinHttpSendRequest(req.0, (!extra.is_empty()).then_some(&extra[..]), None, 0, 0, 0).map_err(|e| classify("envio", e))?;
+            WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(|e| classify("resposta", e))?;
             let status = header_u32(&req, WINHTTP_QUERY_STATUS_CODE).unwrap_or(0) as u16;
             let retry_after = header_u32(&req, WINHTTP_QUERY_RETRY_AFTER).map(|v| v as u64);
             if header_u32(&req, WINHTTP_QUERY_CONTENT_LENGTH).is_some_and(|n| n as usize > max) {
-                return Err("resposta grande demais".into());
+                return Err(HttpError::TooLarge);
             }
             let mut body = Vec::new();
             loop {
                 let mut avail = 0u32;
-                WinHttpQueryDataAvailable(req.0, &mut avail).map_err(|e| format!("leitura: {e}"))?;
+                WinHttpQueryDataAvailable(req.0, &mut avail).map_err(|e| classify("leitura", e))?;
                 if avail == 0 {
                     break;
                 }
                 if body.len() + avail as usize > max {
-                    return Err("resposta grande demais".into());
+                    return Err(HttpError::TooLarge);
                 }
                 let start = body.len();
                 body.resize(start + avail as usize, 0u8);
                 let mut read = 0u32;
-                WinHttpReadData(req.0, body[start..].as_mut_ptr() as *mut _, avail, &mut read).map_err(|e| format!("leitura: {e}"))?;
+                WinHttpReadData(req.0, body[start..].as_mut_ptr() as *mut _, avail, &mut read).map_err(|e| classify("leitura", e))?;
                 body.truncate(start + read as usize);
             }
             Ok(Response { status, body, retry_after })
@@ -196,13 +261,32 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    use super::{Response, Timeouts, Url};
+    use super::{HttpError, NetKind, Response, Timeouts, Url};
     use std::io::Read;
     use std::process::{Command, Stdio};
 
+    /// O código de saída do `curl` (`None`: morto por um sinal).
+    pub(super) fn classify(code: Option<i32>, detail: String) -> HttpError {
+        match code {
+            // Resolver o servidor (6) ou o proxy (5).
+            Some(5 | 6) => HttpError::Net(NetKind::Resolve, detail),
+            Some(7) => HttpError::Net(NetKind::Connect, detail),
+            Some(28) => HttpError::Net(NetKind::Timeout, detail),
+            // Corpo pela metade, resposta vazia, falha de envio ou de recepção.
+            Some(18 | 52 | 55 | 56) => HttpError::Net(NetKind::Dropped, detail),
+            Some(35 | 51 | 53 | 54 | 58 | 59 | 60 | 66 | 77 | 80 | 82 | 83 | 90 | 91 | 98) => HttpError::Tls(detail),
+            // `--max-filesize`, quando o servidor diz o tamanho antes.
+            Some(63) => HttpError::TooLarge,
+            // Protocolo proibido, resposta estranha, redirecionamentos demais,
+            // HTTP/2 e HTTP/3, corpo que não descomprime.
+            Some(1 | 8 | 16 | 47 | 61 | 92 | 95) => HttpError::Protocol(detail),
+            _ => HttpError::Internal(detail),
+        }
+    }
+
     /// O `curl` do sistema (7.79 no macOS 12; 7.81 no Ubuntu 22.04): `%{stderr}`
     /// no `-w` manda o código HTTP para a saída de erro e o corpo fica intacto.
-    pub fn get(u: &Url, ua: &str, headers: &[(&str, &str)], max: usize, t: Timeouts) -> Result<Response, String> {
+    pub fn get(u: &Url, ua: &str, headers: &[(&str, &str)], max: usize, t: Timeouts) -> Result<Response, HttpError> {
         let url = format!("{}://{}:{}{}", if u.secure { "https" } else { "http" }, u.host, u.port, u.path);
         let proto = if u.secure { "=https" } else { "=http,https" };
         let mut cmd = Command::new("/usr/bin/curl");
@@ -214,24 +298,25 @@ mod imp {
         }
         // Lê com limite, sem guardar o corpo inteiro antes de conferir o tamanho
         // (o `--max-filesize` vale para o que chega, não para o descomprimido).
-        let mut child = cmd.arg("--").arg(&url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("curl: {e}"))?;
+        let mut child = cmd.arg("--").arg(&url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| HttpError::Internal(format!("curl: {e}")))?;
         let mut body = Vec::new();
         let read = child.stdout.take().map_or(Ok(0), |s| s.take(max as u64 + 1).read_to_end(&mut body));
         if body.len() > max || read.is_err() {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(if body.len() > max { "resposta grande demais".into() } else { "curl: leitura".into() });
+            // O corte é nosso (`kill`): o código de saída não diz nada.
+            return Err(if body.len() > max { HttpError::TooLarge } else { HttpError::Internal("curl: leitura".into()) });
         }
         let mut errs = Vec::new();
         if let Some(mut s) = child.stderr.take() {
             let _ = s.read_to_end(&mut errs);
         }
-        let exit = child.wait().map_err(|e| format!("curl: {e}"))?;
+        let exit = child.wait().map_err(|e| HttpError::Internal(format!("curl: {e}")))?;
         let err = String::from_utf8_lossy(&errs);
         let status = err.lines().last().and_then(|l| l.trim().parse::<u16>().ok()).unwrap_or(0);
         if !exit.success() || status == 0 {
             let msg = err.lines().find(|l| !l.trim().is_empty() && l.trim().parse::<u16>().is_err()).unwrap_or("falhou");
-            return Err(format!("curl: {}", msg.trim()));
+            return Err(classify(exit.code(), format!("curl: {}", msg.trim())));
         }
         Ok(Response { status, body, retry_after: None })
     }
@@ -278,6 +363,49 @@ mod tests {
         assert!(!header_ok("Accept", "a\r\nX-Evil: 1"));
         assert!(!header_ok("A:B", "c"));
         assert!(get("https://example.com", &[("X", "a\nb")], 10).is_err());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn codigos_do_curl() {
+        let c = |n| imp::classify(Some(n), "curl: x".into());
+        assert_eq!(c(6), HttpError::Net(NetKind::Resolve, "curl: x".into()));
+        assert_eq!(c(7), HttpError::Net(NetKind::Connect, "curl: x".into()));
+        assert_eq!(c(28), HttpError::Net(NetKind::Timeout, "curl: x".into()));
+        assert_eq!(c(18), HttpError::Net(NetKind::Dropped, "curl: x".into()));
+        assert_eq!(c(60), HttpError::Tls("curl: x".into()));
+        assert_eq!(c(63), HttpError::TooLarge);
+        assert_eq!(c(47), HttpError::Protocol("curl: x".into()));
+        assert_eq!(imp::classify(None, "morto".into()), HttpError::Internal("morto".into()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn codigos_do_winhttp() {
+        use windows::Win32::Networking::WinHttp::*;
+        let c = |code: u32| imp::classify("envio", windows::core::Error::from(windows::core::HRESULT::from_win32(code)));
+        assert!(matches!(c(ERROR_WINHTTP_NAME_NOT_RESOLVED), HttpError::Net(NetKind::Resolve, _)));
+        assert!(matches!(c(ERROR_WINHTTP_CANNOT_CONNECT), HttpError::Net(NetKind::Connect, _)));
+        assert!(matches!(c(ERROR_WINHTTP_TIMEOUT), HttpError::Net(NetKind::Timeout, _)));
+        assert!(matches!(c(ERROR_WINHTTP_CONNECTION_ERROR), HttpError::Net(NetKind::Dropped, _)));
+        assert!(matches!(c(ERROR_WINHTTP_SECURE_FAILURE), HttpError::Tls(_)));
+        assert!(matches!(c(ERROR_WINHTTP_INVALID_SERVER_RESPONSE), HttpError::Protocol(_)));
+        assert!(matches!(imp::classify("envio", windows::core::Error::from(windows::Win32::Foundation::E_FAIL)), HttpError::Internal(_)));
+        assert!(c(ERROR_WINHTTP_TIMEOUT).to_string().starts_with("envio: "));
+    }
+
+    /// Uma porta fechada no próprio PC, pelo cliente de verdade.
+    #[test]
+    fn porta_fechada_nao_conecta() {
+        // Uma porta livre: aberta e fechada logo em seguida.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let t = Timeouts { resolve_ms: 3_000, connect_ms: 3_000, send_ms: 3_000, receive_ms: 3_000, total_s: 10 };
+        let e = get_with(&format!("http://127.0.0.1:{port}/"), &[], 100, t).unwrap_err();
+        // Sem o curl na máquina (contêiner mínimo) não há o que conferir.
+        if cfg!(not(windows)) && !std::path::Path::new("/usr/bin/curl").exists() {
+            return;
+        }
+        assert!(matches!(e, HttpError::Net(NetKind::Connect | NetKind::Timeout, _)), "{e:?}");
     }
 
     /// Pede a última release ao GitHub de verdade (precisa de internet):

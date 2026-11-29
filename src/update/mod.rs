@@ -19,6 +19,7 @@
 //!
 //! A consulta mostra o IP ao GitHub (dito nas configurações); nada mais sai.
 
+mod error;
 #[cfg(windows)]
 pub(crate) mod install;
 #[cfg(windows)]
@@ -29,6 +30,7 @@ pub(crate) mod sig;
 mod win;
 
 use crate::shared::Shared;
+pub(crate) use error::UpdateError;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::path::PathBuf;
@@ -181,7 +183,7 @@ pub struct Asset {
 }
 
 /// Resposta da API: uma release (`/releases/latest`) ou a lista (`/releases`).
-pub fn parse_releases(json: &str) -> Result<Vec<Release>, String> {
+pub fn parse_releases(json: &str) -> Result<Vec<Release>, UpdateError> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum Body {
@@ -191,7 +193,7 @@ pub fn parse_releases(json: &str) -> Result<Vec<Release>, String> {
     match serde_json::from_str::<Body>(json) {
         Ok(Body::Many(v)) => Ok(v),
         Ok(Body::One(r)) => Ok(vec![*r]),
-        Err(e) => Err(format!("resposta do GitHub inválida: {e}")),
+        Err(e) => Err(UpdateError::Protocol(format!("resposta do GitHub inválida: {e}"))),
     }
 }
 
@@ -465,7 +467,7 @@ pub fn log(msg: &str) {
 
 // ---------------------------------------------------------------- procura
 
-fn api_get(path: &str) -> Result<Vec<Release>, String> {
+fn api_get(path: &str) -> Result<Vec<Release>, UpdateError> {
     #[cfg(any(debug_assertions, feature = "e2e"))]
     let api = test_env("TASKBEAT_UPDATE_API").unwrap_or_else(|| API.to_string());
     #[cfg(not(any(debug_assertions, feature = "e2e")))]
@@ -476,14 +478,14 @@ fn api_get(path: &str) -> Result<Vec<Release>, String> {
         200 => parse_releases(&r.text()),
         // Nenhuma release publicada.
         404 => Ok(Vec::new()),
-        s => Err(format!("GitHub respondeu {s}")),
+        s => Err(UpdateError::Http { status: s, what: "GitHub".into() }),
     }
 }
 
 /// Pergunta ao GitHub. Sem betas, usa `/releases/latest`; se a última não
 /// tiver o arquivo deste sistema (uma release só do Mac, por exemplo), olha a
 /// lista para achar a mais nova que tenha.
-pub fn find(current: &Version, betas: bool) -> Result<Option<Offer>, String> {
+pub fn find(current: &Version, betas: bool) -> Result<Option<Offer>, UpdateError> {
     let list = "/releases?per_page=30";
     if betas {
         return Ok(choose(&api_get(list)?, current, true, Platform::HERE));
@@ -526,7 +528,7 @@ fn offer(shared: &Arc<Shared>, o: Offer, manual: bool) {
 }
 
 /// Resultado de "Procurar agora" sem versão nova (ou com erro).
-fn tell(shared: &Arc<Shared>, result: Result<(), String>) {
+fn tell(shared: &Arc<Shared>, result: Result<(), UpdateError>) {
     #[cfg(windows)]
     win::tell(shared, result);
     #[cfg(target_os = "macos")]

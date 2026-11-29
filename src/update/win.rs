@@ -3,7 +3,7 @@
 
 use super::install;
 use super::popup::{self, Choice, View};
-use super::{Offer, State, Version, log};
+use super::{Offer, State, UpdateError, Version, log};
 use crate::shared::Shared;
 use std::sync::Arc;
 
@@ -31,9 +31,9 @@ pub fn offer(shared: &Arc<Shared>, o: Offer, manual: bool) {
     let verified = match install::download(&o) {
         Ok(v) => v,
         Err(e) => {
-            log(&format!("{}: {e}", o.version));
+            log(&format!("{}: {}: {e}", o.version, o.file.name));
             if manual {
-                popup::toast(&config(shared), View::Failed { title: "Não foi possível atualizar", reason: e, page: None });
+                popup::toast(&config(shared), View::Failed { title: "Não foi possível atualizar", reason: e.message(), page: None });
             }
             return;
         }
@@ -57,7 +57,7 @@ pub fn offer(shared: &Arc<Shared>, o: Offer, manual: bool) {
                     Ok(()) => return,
                     Err(e) => {
                         log(&format!("atualização falhou: {e}"));
-                        p.set(View::Failed { title: "Não foi possível atualizar", reason: e, page: Some(o.page.clone()) });
+                        p.set(View::Failed { title: "Não foi possível atualizar", reason: e.message(), page: Some(o.page.clone()) });
                     }
                 }
             }
@@ -81,10 +81,10 @@ pub fn offer(shared: &Arc<Shared>, o: Offer, manual: bool) {
 }
 
 /// Resultado de "Procurar agora" quando não há versão nova.
-pub fn tell(shared: &Arc<Shared>, result: Result<(), String>) {
+pub fn tell(shared: &Arc<Shared>, result: Result<(), UpdateError>) {
     let cfg = config(shared);
     match result {
         Ok(()) => popup::toast(&cfg, View::UpToDate { current: Version::current().to_string() }),
-        Err(e) => popup::toast(&cfg, View::Failed { title: "Não foi possível procurar atualizações", reason: e, page: None }),
+        Err(e) => popup::toast(&cfg, View::Failed { title: "Não foi possível procurar atualizações", reason: e.message(), page: None }),
     }
 }

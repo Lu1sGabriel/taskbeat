@@ -26,7 +26,7 @@ const MAX_BODY: usize = 2 << 20;
 
 /// Transporte de verdade: o `http::get` do app, com os prazos da letra.
 pub fn http_transport(host: &str, path: &str, user_agent: &str) -> Result<Response, String> {
-    let r = crate::http::get_with(&format!("https://{host}{path}"), &[("User-Agent", user_agent), ("Accept", "application/json")], MAX_BODY, crate::http::TIMEOUTS_LYRICS)?;
+    let r = crate::http::get_with(&format!("https://{host}{path}"), &[("User-Agent", user_agent), ("Accept", "application/json")], MAX_BODY, crate::http::TIMEOUTS_LYRICS).map_err(|e| e.to_string())?;
     Ok(Response { status: r.status, body: String::from_utf8_lossy(&r.body).into_owned(), retry_after: r.retry_after })
 }
 

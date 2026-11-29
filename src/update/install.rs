@@ -13,7 +13,7 @@
 //!
 //! A configuração (`%APPDATA%\Taskbeat`) não é tocada.
 
-use super::{MAX_EXE, Offer, Version, log, sig};
+use super::{MAX_EXE, Offer, UpdateError, Version, log, sig};
 use crate::setup;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -55,10 +55,10 @@ fn cache_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Taskbeat").join("Updates"))
 }
 
-fn http_get(url: &str, max: usize) -> Result<Vec<u8>, String> {
+fn http_get(url: &str, max: usize) -> Result<Vec<u8>, UpdateError> {
     let r = crate::http::get(url, &[("Accept", "application/octet-stream")], max)?;
     if !r.ok() {
-        return Err(format!("download respondeu {} ({url})", r.status));
+        return Err(UpdateError::Http { status: r.status, what: format!("download ({url})") });
     }
     Ok(r.body)
 }
@@ -72,16 +72,16 @@ pub struct Verified {
 }
 
 /// Confere `exe` com o `.sig` e a chave embutida.
-fn verify(file: &str, version: &Version, exe: &[u8], sig_text: &[u8]) -> Result<(), String> {
-    let key = super::public_key().ok_or("o app não tem a chave pública das atualizações")?;
+fn verify(file: &str, version: &Version, exe: &[u8], sig_text: &[u8]) -> Result<(), UpdateError> {
+    let key = super::public_key().ok_or_else(|| UpdateError::Internal("o app não tem a chave pública das atualizações; não instala".into()))?;
     sig::check(&key, file, version, exe, sig_text)
 }
 
 /// Baixa o instalador e a assinatura e confere. Só com a assinatura válida
 /// os dois ficam no cache; senão, nada fica e o motivo vai para o registro.
-pub fn download(o: &Offer) -> Result<Verified, String> {
-    let sig_asset = o.sig.as_ref().ok_or_else(|| format!("{} sem {}.sig: não instala", o.version, o.file.name))?;
-    let dir = cache_dir().ok_or("sem pasta para o download")?;
+pub fn download(o: &Offer) -> Result<Verified, UpdateError> {
+    let sig_asset = o.sig.as_ref().ok_or_else(|| UpdateError::Unsigned(o.file.name.clone()))?;
+    let dir = cache_dir().ok_or_else(|| UpdateError::Internal("sem pasta para o download".into()))?;
     let exe_path = dir.join(&o.file.name);
     let sig_path = dir.join(&sig_asset.name);
     let v = Verified { version: o.version.clone(), file: o.file.name.clone(), exe: exe_path.clone(), sig: sig_path.clone() };
@@ -94,14 +94,14 @@ pub fn download(o: &Offer) -> Result<Verified, String> {
     let sig_text = http_get(&sig_asset.browser_download_url, 4096)?;
     let exe = http_get(&o.file.browser_download_url, MAX_EXE)?;
     if o.file.size != 0 && exe.len() as u64 != o.file.size {
-        return Err(format!("download incompleto ({} de {} bytes)", exe.len(), o.file.size));
+        return Err(UpdateError::Incomplete { got: exe.len() as u64, want: o.file.size });
     }
-    verify(&v.file, &v.version, &exe, &sig_text).map_err(|e| format!("{}: {e}; não instala", v.file))?;
+    verify(&v.file, &v.version, &exe, &sig_text)?;
     // Só o último instalador conferido fica guardado.
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(&exe_path, &exe).map_err(|e| e.to_string())?;
-    std::fs::write(&sig_path, &sig_text).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(UpdateError::io("criar a pasta do download"))?;
+    std::fs::write(&exe_path, &exe).map_err(UpdateError::io("gravar o download"))?;
+    std::fs::write(&sig_path, &sig_text).map_err(UpdateError::io("gravar a assinatura"))?;
     log(&format!("{} baixado e assinatura conferida", v.file));
     Ok(v)
 }
@@ -122,10 +122,14 @@ fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// Troca o `Taskbeat.exe` da pasta `dir` por `bytes`. O atual é renomeado
 /// (pode estar em uso); se algo falhar no meio, ele volta para o lugar.
-pub fn swap_exe(dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+pub fn swap_exe(dir: &Path, bytes: &[u8]) -> Result<PathBuf, UpdateError> {
     let exe = dir.join("Taskbeat.exe");
     let new = dir.join(NEW);
-    write_synced(&new, bytes).map_err(|e| format!("gravar {NEW}: {e}"))?;
+    if let Err(e) = write_synced(&new, bytes) {
+        // Um arquivo pela metade (disco cheio) não fica na pasta do programa.
+        let _ = std::fs::remove_file(&new);
+        return Err(UpdateError::io("gravar Taskbeat.new")(e));
+    }
     // Sobra de uma atualização anterior que ainda não pôde ser apagada:
     // o antigo vai com outro nome.
     let mut old = dir.join(OLD);
@@ -136,12 +140,12 @@ pub fn swap_exe(dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
         && let Err(e) = std::fs::rename(&exe, &old)
     {
         let _ = std::fs::remove_file(&new);
-        return Err(format!("renomear o Taskbeat.exe: {e}"));
+        return Err(UpdateError::io("renomear o Taskbeat.exe")(e));
     }
     if let Err(e) = std::fs::rename(&new, &exe) {
         let _ = std::fs::rename(&old, &exe);
         let _ = std::fs::remove_file(&new);
-        return Err(format!("pôr o novo no lugar: {e}"));
+        return Err(UpdateError::io("pôr o novo no lugar")(e));
     }
     Ok(exe)
 }
@@ -155,12 +159,12 @@ fn set_registry(version: &Version, size: usize) {
 
 /// Instala o que `download` guardou: confere de novo os bytes que serão
 /// gravados e troca o executável. Devolve o caminho do novo.
-pub fn apply(v: &Verified) -> Result<PathBuf, String> {
-    let dir = installed_dir().ok_or("esta cópia não é a instalada")?;
-    let exe = std::fs::read(&v.exe).map_err(|e| format!("ler o download: {e}"))?;
-    let sig_text = std::fs::read(&v.sig).map_err(|e| format!("ler a assinatura: {e}"))?;
+pub fn apply(v: &Verified) -> Result<PathBuf, UpdateError> {
+    let dir = installed_dir().ok_or_else(|| UpdateError::Internal("esta cópia não é a instalada".into()))?;
+    let exe = std::fs::read(&v.exe).map_err(UpdateError::io("ler o download"))?;
+    let sig_text = std::fs::read(&v.sig).map_err(UpdateError::io("ler a assinatura"))?;
     if let Err(e) = verify(&v.file, &v.version, &exe, &sig_text) {
-        log(&format!("{}: {e}; não instala", v.file));
+        log(&format!("{}: {e}", v.file));
         return Err(e);
     }
     let path = swap_exe(&dir, &exe)?;
@@ -171,14 +175,14 @@ pub fn apply(v: &Verified) -> Result<PathBuf, String> {
 }
 
 /// Abre o executável novo e fecha este (o mesmo caminho do "Sair").
-pub fn restart(shared: &crate::shared::Shared, exe: &Path, from: &Version) -> Result<(), String> {
+pub fn restart(shared: &crate::shared::Shared, exe: &Path, from: &Version) -> Result<(), UpdateError> {
     let dir = exe.parent().unwrap_or(Path::new("."));
     std::process::Command::new(exe)
         .arg(format!("--after-update={from}"))
         .current_dir(dir)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|e| format!("abrir a versão nova: {e}"))?;
+        .map_err(UpdateError::io("abrir a versão nova"))?;
     log(&format!("reiniciando na versão nova ({})", exe.display()));
     let tray = shared.tray_hwnd.load(std::sync::atomic::Ordering::Relaxed);
     unsafe {
@@ -284,6 +288,20 @@ mod tests {
         // De novo, com o .old da vez anterior ainda lá.
         swap_exe(&d, b"mais novo").unwrap();
         assert_eq!(std::fs::read(d.join("Taskbeat.exe")).unwrap(), b"mais novo");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Não deu para gravar o novo: o atual fica no lugar.
+    #[test]
+    fn gravacao_que_falha_mantem_o_atual() {
+        let d = scratch("partial");
+        std::fs::write(d.join("Taskbeat.exe"), b"velho").unwrap();
+        // Uma pasta com o nome do arquivo: o `create` falha.
+        std::fs::create_dir(d.join(NEW)).unwrap();
+        let e = swap_exe(&d, b"novo").unwrap_err();
+        assert!(e.to_string().starts_with("gravar Taskbeat.new: "), "{e}");
+        assert_eq!(std::fs::read(d.join("Taskbeat.exe")).unwrap(), b"velho");
+        assert!(!d.join(OLD).exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 

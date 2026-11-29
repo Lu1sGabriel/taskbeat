@@ -752,8 +752,8 @@ mod tests {
             ("working", View::Working { version: "1.4.0".into() }),
             ("updated", View::Updated { version: "1.4.0".into() }),
             ("uptodate", View::UpToDate { current: "1.3.0".into() }),
-            ("failed", View::Failed { title: "Não foi possível atualizar", reason: "Taskbeat-Setup-1.4.0.exe: assinatura inválida; não instala".into(), page: Some("https://github.com/Lu1sGabriel/taskbeat/releases/tag/v1.4.0".into()) }),
-            ("check-failed", View::Failed { title: "Não foi possível procurar atualizações", reason: "envio: tempo esgotado".into(), page: None }),
+            ("failed", View::Failed { title: "Não foi possível atualizar", reason: crate::update::UpdateError::Signature("inválida").message(), page: Some("https://github.com/Lu1sGabriel/taskbeat/releases/tag/v1.4.0".into()) }),
+            ("check-failed", View::Failed { title: "Não foi possível procurar atualizações", reason: crate::update::UpdateError::Tls("x".into()).message(), page: None }),
         ]
     }
 

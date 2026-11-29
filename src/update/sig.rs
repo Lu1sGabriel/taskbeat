@@ -1,20 +1,25 @@
 //! Conferência da assinatura das atualizações com a CNG do Windows (BCrypt):
 //! SHA-256 e ECDSA P-256. Nenhuma criptografia feita à mão.
 
-use super::{Version, hex, signed_message, unhex};
-use windows::Win32::Foundation::NTSTATUS;
+use super::{UpdateError, Version, hex, signed_message, unhex};
+use windows::Win32::Foundation::{NTSTATUS, STATUS_INVALID_PARAMETER, STATUS_INVALID_SIGNATURE};
 use windows::Win32::Security::Cryptography::*;
 
 fn ok(s: NTSTATUS) -> bool {
     s.0 >= 0
 }
 
+/// A CNG falhou (não é um "a assinatura não confere").
+fn cng(what: &str, st: NTSTATUS) -> UpdateError {
+    UpdateError::Internal(format!("{what} falhou: {:#x}; não instala", st.0))
+}
+
 /// SHA-256 dos bytes. Uma falha da CNG vira erro (antes era um `assert!`, e
 /// com `panic = "abort"` fechava o app; B16).
-pub fn sha256(data: &[u8]) -> Result<[u8; 32], String> {
+pub fn sha256(data: &[u8]) -> Result<[u8; 32], UpdateError> {
     let mut out = [0u8; 32];
     let st = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut out) };
-    if ok(st) { Ok(out) } else { Err(format!("BCryptHash falhou: {:#x}", st.0)) }
+    if ok(st) { Ok(out) } else { Err(cng("BCryptHash", st)) }
 }
 
 /// Chave pública no formato da CNG (cabeçalho + X‖Y).
@@ -26,31 +31,45 @@ fn public_blob(xy: &[u8; 64]) -> Vec<u8> {
     blob
 }
 
-/// A assinatura `sig` (r‖s, 64 bytes) de `msg` confere com a chave pública `xy`?
-pub fn verify_p256(xy: &[u8; 64], msg: &[u8], sig: &[u8]) -> bool {
+/// A assinatura `sig` (r‖s, 64 bytes) de `msg` confere com a chave pública
+/// `xy`? `Ok` só quando confere: uma falha da CNG é outro erro, e nenhum dos
+/// dois instala.
+pub fn check_p256(xy: &[u8; 64], msg: &[u8], sig: &[u8]) -> Result<(), UpdateError> {
     if sig.len() != 64 {
-        return false;
+        return Err(UpdateError::Signature("mal formada"));
     }
-    let Ok(hash) = sha256(msg) else { return false };
+    let hash = sha256(msg)?;
     unsafe {
         let mut key = BCRYPT_KEY_HANDLE::default();
-        if !ok(BCryptImportKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, None, BCRYPT_ECCPUBLIC_BLOB, &mut key, &public_blob(xy), 0)) {
-            return false;
+        let st = BCryptImportKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, None, BCRYPT_ECCPUBLIC_BLOB, &mut key, &public_blob(xy), 0);
+        if !ok(st) {
+            return Err(cng("BCryptImportKeyPair", st));
         }
-        let good = ok(BCryptVerifySignature(key, None, &hash, sig, BCRYPT_FLAGS(0)));
+        let st = BCryptVerifySignature(key, None, &hash, sig, BCRYPT_FLAGS(0));
         let _ = BCryptDestroyKey(key);
-        good
+        match st {
+            s if ok(s) => Ok(()),
+            // r ou s fora da curva: conforme o Windows, parâmetro inválido.
+            STATUS_INVALID_SIGNATURE | STATUS_INVALID_PARAMETER => Err(UpdateError::Signature("inválida")),
+            s => Err(cng("BCryptVerifySignature", s)),
+        }
     }
+}
+
+/// O mesmo, só com o sim ou não (testes).
+#[cfg(test)]
+pub fn verify_p256(xy: &[u8; 64], msg: &[u8], sig: &[u8]) -> bool {
+    check_p256(xy, msg, sig).is_ok()
 }
 
 /// Confere o instalador `exe` (nome `file`, versão `version`) contra o
 /// conteúdo do `.sig` (r‖s em hexadecimal) e a chave pública embutida.
-pub fn check(key: &[u8; 64], file: &str, version: &Version, exe: &[u8], sig_text: &[u8]) -> Result<(), String> {
-    let sig = std::str::from_utf8(sig_text).ok().and_then(unhex).filter(|s| s.len() == 64).ok_or("assinatura mal formada (.sig)")?;
-    // Sem o hash não há como conferir: conta como assinatura inválida.
-    let digest = sha256(exe).map_err(|e| format!("assinatura inválida ({e})"))?;
+pub fn check(key: &[u8; 64], file: &str, version: &Version, exe: &[u8], sig_text: &[u8]) -> Result<(), UpdateError> {
+    let sig = std::str::from_utf8(sig_text).ok().and_then(unhex).filter(|s| s.len() == 64).ok_or(UpdateError::Signature("mal formada (.sig)"))?;
+    // Sem o hash não há como conferir, e nada é instalado.
+    let digest = sha256(exe)?;
     let msg = signed_message(file, version, &hex(&digest));
-    if verify_p256(key, msg.as_bytes(), &sig) { Ok(()) } else { Err("assinatura inválida".into()) }
+    check_p256(key, msg.as_bytes(), &sig)
 }
 
 /// Par de chaves de teste, gerado na hora pela CNG (só nos testes).
@@ -161,6 +180,11 @@ mod tests {
         assert!(check(&key, file, &v, &exe, &sig.as_bytes()[..64]).is_err());
         assert!(check(&key, file, &v, &exe, b"").is_err());
         assert!(check(&key, file, &v, &exe, "zz".repeat(64).as_bytes()).is_err());
+        // Assinatura que não confere é dita assim, e não como falha da CNG
+        // (r e s zerados, fora do intervalo, inclusive).
+        for s in [vec![0u8; 64], vec![0xFF; 64], s.clone()] {
+            assert_eq!(check(&key, file, &v, &exe, hex(&s).as_bytes()), Err(UpdateError::Signature("inválida")));
+        }
         // Chave pública que não é um ponto da curva.
         assert!(!verify_p256(&[0u8; 64], b"x", &unhex(&sig).unwrap()));
     }

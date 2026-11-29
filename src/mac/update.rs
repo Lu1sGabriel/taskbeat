@@ -11,7 +11,7 @@
 //! botões (`Target`, em `mod.rs`).
 
 use crate::i18n::tr;
-use crate::update::{Offer, State, Version, log};
+use crate::update::{Offer, State, UpdateError, Version, log};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -45,7 +45,7 @@ pub fn offer(o: Offer) {
 }
 
 /// "Procurar agora" ainda não existe no Mac: só o registro.
-pub fn tell(result: Result<(), String>) {
+pub fn tell(result: Result<(), UpdateError>) {
     if let Err(e) = result {
         log(&format!("procura manual: {e}"));
     }
