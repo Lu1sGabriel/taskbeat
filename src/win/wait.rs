@@ -94,7 +94,8 @@ mod tests {
             unsafe { DefWindowProcW(h, m, w, l) }
         }
         std::thread::spawn(|| {
-            let _com = ComInit::new(COINIT_APARTMENTTHREADED);
+            // SAFETY: a thread do teste só espera eventos; não há objeto COM.
+            let _com = unsafe { ComInit::new(COINIT_APARTMENTTHREADED) };
             let class = w!("TaskbeatCoWaitTest");
             // SAFETY: o nome da classe é literal e o `wndproc` é uma função, os dois `'static`;
             // o `WNDCLASSEXW` só é lido na chamada, com o `cbSize` dele.
@@ -126,7 +127,8 @@ mod tests {
     #[test]
     fn espera_e_acorda_com_o_evento() {
         std::thread::spawn(|| {
-            let _com = ComInit::new(COINIT_APARTMENTTHREADED);
+            // SAFETY: a thread do teste só espera eventos; não há objeto COM.
+            let _com = unsafe { ComInit::new(COINIT_APARTMENTTHREADED) };
             let a = Event::new().unwrap();
             let b = Event::new().unwrap();
             let hs = [a.handle(), b.handle()];

@@ -67,7 +67,8 @@ pub fn spawn(shared: Arc<Shared>) {
     std::thread::Builder::new()
         .name("media-sessions".into())
         .spawn(move || {
-            let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+            // SAFETY: primeira linha da thread; o gerente de sessões e os eventos são do `run`, depois.
+            let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
             crate::system::background_thread();
             let manager = loop {
                 if !shared.is_running() {
@@ -721,7 +722,8 @@ mod tests {
     #[ignore]
     fn mesma_sessao_entre_leituras() {
         use super::*;
-        let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+        // SAFETY: primeira linha do teste; as sessões lidas caem antes.
+        let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
         let m = Manager::RequestAsync().and_then(|op| op.join()).unwrap();
         let first = m.GetCurrentSession().ok();
         let list: Vec<Session> = m.GetSessions().unwrap().into_iter().collect();

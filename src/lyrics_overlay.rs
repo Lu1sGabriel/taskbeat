@@ -604,7 +604,8 @@ fn register_class(kind: Class) -> Option<HINSTANCE> {
 }
 
 fn run(shared: Arc<Shared>) {
-    let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+    // SAFETY: primeira linha da thread; o `St` é declarado depois e cai antes.
+    let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
     let Some(hinst) = register_class(Class::Lyrics) else { return finish() };
     let _ = register_class(Class::Guides);
     // SAFETY: classe e título são `w!` estáticos e não há dado de criação; as mensagens
@@ -992,7 +993,8 @@ impl St {
         self.hires_asked = Some(title.clone());
         let hwnd = self.hwnd.0 as isize;
         let _ = std::thread::Builder::new().name("lyrics-cover".into()).spawn(move || {
-            let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+            // SAFETY: primeira linha da thread; o WIC da capa é local do `cover::fetch`.
+            let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
             let from_web = web.as_deref().and_then(|u| crate::cover::fetch(u, 1600)).map(|img| (title, img));
             if let Some(c) = from_web.or_else(|| crate::media::current_cover(1600)) {
                 *HIRES.lock().unwrap() = Some(c);

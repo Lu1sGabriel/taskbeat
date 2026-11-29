@@ -482,7 +482,8 @@ fn pick_folder(hwnd: HWND, current: &Path) -> Option<PathBuf> {
 // ---------------------------------------------------------------- janela
 
 pub fn run(mode: Mode) {
-    let _com = crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
+    // SAFETY: primeira linha do `run`; o seletor de pastas e os atalhos são locais das chamadas.
+    let _com = unsafe { crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED) };
     // Se já houver configurações (atualização), respeita o idioma escolhido.
     if let Some(p) = Config::path() {
         if let Some(cfg) = std::fs::read_to_string(p).ok().and_then(|s| toml::from_str::<Config>(&s).ok()) {
@@ -931,7 +932,8 @@ fn start_work(st: &mut St) {
     let hwnd = st.hwnd.0 as isize;
     let (mode, dir, opts) = (st.mode, st.dir.clone(), st.opts.clone());
     std::thread::spawn(move || {
-        let _com = crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
+        // SAFETY: primeira linha da thread; os atalhos do shell são locais da instalação.
+        let _com = unsafe { crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED) };
         let r = match mode {
             Mode::Install => install(&dir, opts[0], opts[1]),
             Mode::Uninstall => uninstall(&dir, opts[0]),

@@ -41,7 +41,8 @@ pub fn spawn(shared: Arc<Shared>) {
     let (tx, rx) = channel::<MixCmd>();
     *shared.mixer_tx.lock().unwrap() = Some(tx.clone());
     let _ = std::thread::Builder::new().name("mixer".into()).spawn(move || {
-        let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+        // SAFETY: primeira linha da thread; o `Mixer` e as sessões são declarados depois.
+        let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
         crate::system::background_thread();
         // Avisos das saídas (padrão trocada, saída nova ou removida).
         let watch = DeviceWatch::register(tx.clone());
@@ -357,7 +358,8 @@ impl Names {
         let wake = wait::Event::new().map(Arc::new);
         let woken = wake.clone();
         let _ = std::thread::Builder::new().name("mixer-names".into()).spawn(move || {
-            let _com = crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
+            // SAFETY: primeira linha da thread; os nomes e ícones do shell são locais do laço.
+            let _com = unsafe { crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED) };
             crate::system::background_thread();
             let one = |(key, shown): (String, String)| {
                 let d = describe(&key, &shown);

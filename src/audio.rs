@@ -42,7 +42,9 @@ pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
     std::thread::Builder::new()
         .name("audio-loopback".into())
         .spawn(move || {
-            let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+            // SAFETY: primeira linha da thread; os clientes do WASAPI nascem e caem dentro de
+            // `capture_any`, que roda depois dela.
+            let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
             crate::system::background_thread();
             let _ = shared.audio_thread.set(std::thread::current());
             while shared.is_running() {
@@ -797,7 +799,8 @@ mod tests {
     #[ignore]
     fn piso_do_sistema() {
         use super::*;
-        let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+        // SAFETY: primeira linha do teste; o que vem depois cai antes.
+        let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
         // SAFETY: MTA pelo `_com`, que cai por último. O `f` só é solto depois do `Initialize`, e
         // cada pacote lido existe (`GetNextPacketSize` > 0) e tem `fr` quadros de `ba` bytes
         // (o `nBlockAlign` de `f`) até o `ReleaseBuffer`.
@@ -857,7 +860,8 @@ mod tests {
         use super::*;
         windows_core::link!("kernel32.dll" "system" fn QueryPerformanceCounter(v: *mut i64) -> i32);
         windows_core::link!("kernel32.dll" "system" fn QueryPerformanceFrequency(v: *mut i64) -> i32);
-        let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+        // SAFETY: antes do enumerador e do cliente do teste, que caem primeiro.
+        let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
         // SAFETY: nas duas chamadas abaixo o `fmt` vale até a closure voltar. O conteúdo dos
         // pacotes nem é lido, e todas as saídas (inclusive as dos relógios) são locais.
         let run = |name: &str, client: &IAudioClient, flags: u32, dur: i64, fmt: *const WAVEFORMATEX, rate: u32| unsafe {

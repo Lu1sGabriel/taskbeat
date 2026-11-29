@@ -111,12 +111,17 @@ impl Drop for Select {
 /// outro) é falha e **não** pode receber `CoUninitialize`: a thread segue no
 /// apartamento que já tinha.
 ///
-/// Declare antes dos objetos COM da thread, para cair depois deles.
+/// Declare antes dos objetos COM da thread, para cair depois deles (o
+/// Direct2D e o DirectWrite dos `thread_local` ficam de fora: são criados sem o
+/// COM e não dependem do apartamento).
 #[must_use = "a guarda desfaz o CoInitializeEx quando cai"]
 pub struct ComInit(bool, NotSend);
 
 impl ComInit {
-    pub fn new(mode: COINIT) -> ComInit {
+    /// # Safety
+    /// Os objetos do apartamento criados ou recebidos nesta thread (WASAPI, WIC,
+    /// UI Automation, shell, WinRT) caem antes da guarda.
+    pub unsafe fn new(mode: COINIT) -> ComInit {
         // SAFETY: o argumento reservado vai nulo, como a API pede, e um `mode` inválido volta como
         // erro. Cada sucesso é desfeito uma vez, no `Drop`, nesta mesma thread (`NotSend`).
         let hr = unsafe { CoInitializeEx(None, mode) };
@@ -137,7 +142,7 @@ impl Drop for ComInit {
     fn drop(&mut self) {
         if self.0 {
             // SAFETY: só o `CoInitializeEx` que deu certo chega aqui (`self.0`), uma vez e na thread
-            // dele (`NotSend`). Os objetos COM são declarados depois da guarda e já caíram.
+            // dele (`NotSend`). Pelo contrato do `new`, os objetos do apartamento já caíram.
             unsafe { CoUninitialize() };
         }
     }
@@ -154,11 +159,14 @@ mod tests {
     #[test]
     fn com_init_balanceia_s_false_e_nao_o_changed_mode() {
         std::thread::spawn(|| {
-            let a = ComInit::new(COINIT_MULTITHREADED);
+            // SAFETY: a thread do teste não cria objeto COM nenhum.
+            let a = unsafe { ComInit::new(COINIT_MULTITHREADED) };
             assert!(a.ok());
-            let b = ComInit::new(COINIT_MULTITHREADED);
+            // SAFETY: idem, e cai antes da primeira.
+            let b = unsafe { ComInit::new(COINIT_MULTITHREADED) };
             assert!(b.ok(), "S_FALSE precisa de CoUninitialize");
-            let c = ComInit::new(COINIT_APARTMENTTHREADED);
+            // SAFETY: idem; o apartamento é outro, e a guarda não desfaz nada.
+            let c = unsafe { ComInit::new(COINIT_APARTMENTTHREADED) };
             assert!(!c.ok(), "RPC_E_CHANGED_MODE não pode receber CoUninitialize");
         })
         .join()

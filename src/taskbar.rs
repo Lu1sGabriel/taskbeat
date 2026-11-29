@@ -271,7 +271,8 @@ fn start_reader() -> &'static Mutex<std::sync::mpsc::Sender<()>> {
     TX.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<()>();
         let _ = std::thread::Builder::new().name("taskbar-start".into()).spawn(move || {
-            let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+            // SAFETY: primeira linha da thread; o `uia` e os elementos são declarados depois.
+            let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
             crate::system::background_thread();
             // SAFETY: o COM desta thread foi iniciado (MTA) pelo `_com` acima, que cai
             // depois do `uia`; o CLSID é estático e o tipo pedido dá o IID certo.
@@ -310,7 +311,8 @@ fn widgets_rect() -> Option<RECT> {
 /// com o alinhamento da barra e de largura com o texto do tempo). Com o botão
 /// desligado só o registro é lido; ligado, uma leitura do retângulo a cada 2 s.
 fn watch_widgets() {
-    let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+    // SAFETY: primeira linha da função (a thread inteira); `uia` e `el` caem antes.
+    let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
     crate::system::background_thread();
     // SAFETY: thread própria, com o COM em MTA pelo `_com` da primeira linha (declarado
     // antes, cai depois de `uia` e `el`); o IID sai do tipo IUIAutomation.

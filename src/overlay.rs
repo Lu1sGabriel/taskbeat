@@ -321,7 +321,8 @@ pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
     std::thread::Builder::new()
         .name("overlay".into())
         .spawn(move || {
-            let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+            // SAFETY: primeira linha da thread; o `Overlay` é do `run`, que volta antes de ela cair.
+            let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
             if let Err(e) = run(shared) {
                 log::warn(&format!("overlay terminou com erro: {e}"));
             }

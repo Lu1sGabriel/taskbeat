@@ -190,7 +190,8 @@ fn main() {
         // SAFETY: constante do sistema, nenhum ponteiro nosso; roda antes da janela
         // das configurações e das threads deste modo.
         let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-        let _com = win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
+        // SAFETY: antes da tela de configurações e do que ela cria nesta thread.
+        let _com = unsafe { win::guard::ComInit::new(COINIT_APARTMENTTHREADED) };
         let cfg = config::Config::load();
         i18n::apply(cfg.language);
         let shared = Arc::new(Shared::new(cfg));
@@ -245,7 +246,9 @@ fn main() {
     // ainda, e uma recusa do Windows é um erro ignorado.
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     // Antes de tudo que usa COM nesta thread, para cair depois.
-    let _com = win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
+    // SAFETY: a bandeja e as janelas desta thread são declaradas depois e já caíram; o que a
+    // thread guarda em `thread_local` é Direct2D e DirectWrite, fora do apartamento.
+    let _com = unsafe { win::guard::ComInit::new(COINIT_APARTMENTTHREADED) };
 
     let first_run = !config::Config::exists();
     let mut cfg = config::Config::load();

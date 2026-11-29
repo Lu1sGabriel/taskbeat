@@ -218,7 +218,8 @@ pub fn full_index(all: &[(Launcher, bool)], k: usize) -> Option<usize> {
 /// Procura os apps em segundo plano: logo ao abrir e de tempos em tempos.
 pub fn spawn(shared: Arc<Shared>) {
     let _ = std::thread::Builder::new().name("launchers".into()).spawn(move || {
-        let _com = crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
+        // SAFETY: primeira linha da thread; os itens do shell são locais das leituras do laço.
+        let _com = unsafe { crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED) };
         crate::system::background_thread();
         // Deixa o app abrir primeiro.
         std::thread::sleep(Duration::from_secs(3));
@@ -401,7 +402,8 @@ pub fn open(id: &str) {
     let id = id.to_string();
     // O shell prefere uma thread STA; o card não fica esperando.
     std::thread::spawn(move || {
-        let _com = crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
+        // SAFETY: primeira linha da thread; o `ShellExecuteW` não deixa objeto nosso.
+        let _com = unsafe { crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED) };
         // SAFETY: esta thread é só desta chamada e está em STA até o `_com` cair, no fim;
         // `target` foi movido para cá e vive até lá, e o verbo (`w!`) é estático.
         let r = unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) };

@@ -54,7 +54,8 @@ pub fn spawn(shared: Arc<Shared>) {
     let (tx, rx) = channel::<WebCmd>();
     *shared.web_tx.lock().unwrap() = Some(tx);
     let _ = std::thread::Builder::new().name("web-player".into()).spawn(move || {
-        let _com = crate::win::guard::ComInit::new(COINIT_MULTITHREADED);
+        // SAFETY: primeira linha da thread; o `Worker`, que guarda a UI Automation, vem depois.
+        let _com = unsafe { crate::win::guard::ComInit::new(COINIT_MULTITHREADED) };
         crate::system::background_thread();
         // SAFETY: a thread acabou de entrar em MTA; o `_com`, declarado antes, cai depois da `uia`
         // e de tudo o que sair dela. Sem COM viria um erro.
