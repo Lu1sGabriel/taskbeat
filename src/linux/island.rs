@@ -159,6 +159,9 @@ pub struct Island {
     /// seguinte a inclui, para mostrar o fim dela e não deixar restos da forma
     /// maior quando ela encolhe.
     carry: Option<RectF>,
+    /// A área da forma que está na tela (`open`, `peek`): se ela mudar, o quadro
+    /// seguinte a inclui, mesmo que nenhum do meio tenha aparecido (tela apagada).
+    on_screen: Option<(f32, f32, RectF)>,
     /// O último quadro tinha som nas barras: parado, elas ainda caem até o zero.
     had_sound: bool,
     full: bool,
@@ -232,6 +235,7 @@ impl Island {
             dirty: false,
             retry: false,
             carry: None,
+            on_screen: None,
             had_sound: false,
             full: true,
             hidden: true,
@@ -595,29 +599,32 @@ impl Island {
         let pos_sec = if self.open_target { self.media.position_now() as u64 } else { 0 };
         // Card aberto e parado: só as barras mudam (e o tempo, a cada segundo).
         let quiet_open = !force && !self.full && !self.dirty && !animating && self.carry.is_none() && open >= 0.999 && peek <= 0.0005 && it_same && self.last_still == Some(still);
-        let region = if self.full {
-            RectF::new(0.0, 0.0, l.w, l.h)
-        } else if quiet_open {
-            let mut r = l.viz.inset(-2.0 * s);
-            if let (true, Some(sk)) = (pos_sec != self.last_pos_sec, l.seek) {
-                let k = sk.inset(-2.0 * s);
-                let (x0, y0) = (r.x.min(k.x), r.y.min(k.y));
-                r = RectF::new(x0, y0, r.right().max(k.right()) - x0, r.bottom().max(k.bottom()) - y0);
-            }
-            r
-        } else if p <= 0.0005 {
+        let area = if p <= 0.0005 {
             RectF::new(l.closed.x - 12.0 * s, 0.0, l.closed.w + 24.0 * s, l.band + 2.0 * s)
         } else {
             let m = nd::SHADOW * s + 12.0 * s;
             RectF::new(shape.x - m, 0.0, shape.w + 2.0 * m, shape.bottom() + m)
         };
-        let drawn = region;
-        let region = match self.carry {
-            Some(c) => {
-                let (x0, y0) = (region.x.min(c.x), region.y.min(c.y));
-                RectF::new(x0, y0, region.right().max(c.right()) - x0, region.bottom().max(c.bottom()) - y0)
+        let union = |a: RectF, b: RectF| {
+            let (x0, y0) = (a.x.min(b.x), a.y.min(b.y));
+            RectF::new(x0, y0, a.right().max(b.right()) - x0, a.bottom().max(b.bottom()) - y0)
+        };
+        let region = if self.full {
+            RectF::new(0.0, 0.0, l.w, l.h)
+        } else if quiet_open {
+            let mut r = l.viz.inset(-2.0 * s);
+            if let (true, Some(sk)) = (pos_sec != self.last_pos_sec, l.seek) {
+                r = union(r, sk.inset(-2.0 * s));
             }
-            None => region,
+            r
+        } else {
+            area
+        };
+        let drawn = region;
+        let region = self.carry.map_or(region, |c| union(region, c));
+        let region = match self.on_screen {
+            Some((o, pk, r)) if (o, pk) != (open, peek) => union(region, r),
+            _ => region,
         };
         let rx0 = (region.x.floor().max(0.0) as usize).min(sw);
         let ry0 = (region.y.floor().max(0.0) as usize).min(sh_);
@@ -703,6 +710,7 @@ impl Island {
             self.last_sig = Some(sig);
             self.last_still = Some(still);
             self.carry = animating.then_some(drawn);
+            self.on_screen = Some((open, peek, area));
             self.had_sound = has_sound;
             self.last_it = Some(self.it);
             self.last_pos_sec = pos_sec;
@@ -1136,6 +1144,29 @@ mod tests {
         n.open = Anim { from: 0.0, to: 0.0, start: now, dur: 0.0 };
         n.render(false);
         assert!(covers(*w.shown.borrow().last().unwrap(), big));
+    }
+
+    /// O card (ou o "A seguir") parado que some sem nenhum quadro no meio, com a
+    /// tela apagada ou a camada coberta: o quadro seguinte limpa o lugar dele.
+    #[test]
+    fn forma_parada_que_some_de_uma_vez_e_limpa() {
+        for aberto in [false, true] {
+            let (mut n, w) = island();
+            let now = Instant::now();
+            let full = Anim { from: 1.0, to: 1.0, start: now, dur: 0.0 };
+            if aberto {
+                n.open = full;
+            } else {
+                n.peek = full;
+            }
+            n.render(false);
+            n.render(false);
+            let big = *w.shown.borrow().iter().max_by_key(|r| r.3).unwrap();
+            assert!(n.carry.is_none());
+            (n.open, n.peek) = (Anim::new(), Anim::new());
+            n.render(false);
+            assert!(covers(*w.shown.borrow().last().unwrap(), big), "aberto={aberto}");
+        }
     }
 
     /// Card aberto e parado desenha só as barras; mas o quadro logo depois de uma
