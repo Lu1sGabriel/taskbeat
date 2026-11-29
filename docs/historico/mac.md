@@ -82,6 +82,7 @@ hora, memória, timers, o diálogo de Automação e o Core Audio.
   controle (fica em `CLOSED` até a próxima); `autoreleasepool` na captura.
 - Saiu o `settingsFrame:`, que ninguém chamava, e o `objc2-core-video`.
 
-**Pendente:** `media::shutdown` pode mandar SIGTERM a um PID reciclado (janela
+**Pendente:** ao pausar, as barras da ilha devem congelar como no Linux (mesma
+conta do `continuous`; não verificado); `media::shutdown` pode mandar SIGTERM a um PID reciclado (janela
 mínima); `licenses:` no `Target` sem uso.
 **Não verificado:** tudo em execução (só o CI compila, testa e tira prints).

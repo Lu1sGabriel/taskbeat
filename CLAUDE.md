@@ -77,7 +77,8 @@ feito, por área, em `docs/historico/`.
 - Ícone compartilhado (`LoadIcon`, `LR_SHARED`) nunca vai para `Owned<HICON>`
   nem recebe `DestroyIcon`.
 - **`ComInit`** balanceia o `S_FALSE`; `RPC_E_CHANGED_MODE` não recebe
-  `CoUninitialize`. Declare antes dos objetos COM da thread.
+  `CoUninitialize`. `new` é `unsafe fn`: declare antes dos objetos COM da thread,
+  para cair depois deles.
 - **O shell nunca em MTA:** threads que o usam ficam em STA e esperam com
   `win::wait::co_wait` (`CoWaitForMultipleHandles`, que atende as mensagens;
   o `COWAIT_DISPATCH_WINDOW_MESSAGES` só vale junto com o `DISPATCH_CALLS`);
@@ -113,7 +114,10 @@ feito, por área, em `docs/historico/`.
 
 - **Linux, ilha:** `retry` é "a janela estava ocupada" (tenta de novo, sem pular
   a comparação com o último quadro); `dirty` é "desenhe sem comparar". Marcar
-  `dirty` com a janela ocupada vira um redesenho por vblank, para sempre.
+  `dirty` com a janela ocupada vira um redesenho por vblank, para sempre. A
+  região de um quadro inclui a forma que estava na tela (`carry`, `on_screen`).
+- **Versão antes do conteúdo:** ler `media_version`/`config_version` **antes** de
+  copiar o que elas contam; o contrário perde a mudança que chegar no meio.
 - **Linux, PulseAudio:** o estado só por ponteiro cru, pela raiz do
   `Box::into_raw` (que é o `ud`), com o laço travado antes de olhar. Nenhum
   `&`/`&mut Pulse` vivo através de uma `pa_*` (o `connect` e o `connect_record`

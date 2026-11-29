@@ -81,8 +81,10 @@ solta os segmentos no servidor; um `ShmCompletion` sozinho não roda o laço.
 ## 2.0 (branch `m2b`, etapa 2b, M2)
 
 **`perf(linux): tira o MIT-SHM do X11`** (decisão do dono): o `ShmCompletion`
-acordava o laço uma vez a mais por quadro e a CPU empatava. Fica o `put_image`
-em faixas com o buffer reaproveitado.
+acordava o laço uma vez a mais por quadro e a CPU empatava na medição da 2a. Fica
+o `put_image` em faixas com o buffer reaproveitado. Na medição da 2b, o X11
+tocando gasta cerca de 0,5 ponto de CPU a mais que com o SHM (e menos que antes da
+2a).
 
 **`fix(linux): ilha parada não redesenha a cada vblank`**
 - Causa medida (`WAYLAND_DEBUG=1` no Sway): depois do `commit`, o `release` do
@@ -91,10 +93,18 @@ em faixas com o buffer reaproveitado.
   último quadro, e o `done` desenhava outro igual. 124 despertares e 62 quadros
   por segundo parado; agora **0 e 0**.
 - `retry` (só tenta de novo) separado do `dirty` (desenhar sem comparar).
-- `last_moving`: o quadro logo depois de uma animação cobre a área inteira. Com
-  o card aberto, o fim da animação só aparecia por causa do redesenho a mais
-  (no X11 nem isso).
+- O redesenho a mais escondia outros defeitos, corrigidos juntos: o fim de uma
+  animação com o card aberto (`carry`: a região do quadro seguinte inclui a
+  dela); as barras congeladas ao pausar (`had_sound` mantém o ritmo até elas
+  zerarem); restos da forma maior ao fechar, e da forma parada que some sem
+  nenhum quadro no meio (`on_screen`).
+- Com um quadro pendente e ritmo, o `timeout` espera a janela em vez de girar o
+  laço até o `done`.
 - Testes com uma janela de mentira (`Fake`), que falham no código antigo.
+
+**`fix(linux): ilha que abria sem a música`**: a música era copiada antes de ler
+a versão dela (3 de 100 aberturas no X11 com o player já tocando; 0 de 300
+depois). As versões são lidas **antes** do que contam.
 
 **`fix(linux): estado do PulseAudio só por ponteiro cru`**
 - Nada de `&mut Pulse` longo: `(*p).campo` pela raiz do `Box::into_raw`, que é
@@ -109,5 +119,7 @@ retorno do `pipe2` (sem descritores, o pipe de acordar virava a entrada padrão)
 o `pitch` do FreeType conferido antes da cópia; o tamanho do quadro conferido no
 `present` do Wayland; o comentário do `Db` (o `FcCharSetCopy` soma referência).
 
-**Pendente:** o `fd` do inotify não é fechado se a thread sair; `before_poll` do
-X11 pode guardar eventos até o próximo despertar.
+**Da revisão:** eventos lidos no `before_poll` esperavam o próximo despertar
+(`has_events`, no X11 e no Wayland); sem o `ShmCompletion` ele podia não vir.
+
+**Pendente:** o `fd` do inotify não é fechado se a thread sair.

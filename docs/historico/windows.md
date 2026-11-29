@@ -152,6 +152,10 @@ em commit próprio:
   `take_str`, `Surface::new`, `with_dib`, `create_window`, `register_class`;
 - a letra desligada logo depois de ligada deixava a thread viva sem janela.
 
+**Da revisão:** `ComInit::new` é `unsafe fn` (o contrato é que os objetos do
+apartamento caem antes da guarda; o Direct2D e o DirectWrite dos `thread_local`
+ficam de fora).
+
 **Pendente:** o shell ainda é usado em MTA em três lugares (`media` pelo
 `appicon::from_apps_folder`; overlay e web-player pelo `window_aumid`); o `Drop`
 do `TextRenderer` solta o DC antes do alvo do Direct2D (sem efeito documentado);

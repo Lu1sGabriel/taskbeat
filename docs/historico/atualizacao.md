@@ -31,3 +31,7 @@
 - `sig::check` separa "não confere" de "a CNG falhou". Nos dois casos nada é
   gravado; as regras não mudaram.
 - `swap_exe` apaga o `Taskbeat.new` pela metade.
+- **Da revisão:** a versão nova que é instalada e não abre (`Launch`) tem aviso
+  próprio (`View::Installed`), que manda sair pela bandeja antes (a antiga segura
+  a instância única). A versão já instalada não é baixada nem oferecida de novo
+  enquanto o executável estiver no lugar.
