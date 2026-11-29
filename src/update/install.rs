@@ -185,6 +185,8 @@ pub fn restart(shared: &crate::shared::Shared, exe: &Path, from: &Version) -> Re
         .map_err(UpdateError::io("abrir a versão nova"))?;
     log(&format!("reiniciando na versão nova ({})", exe.display()));
     let tray = shared.tray_hwnd.load(std::sync::atomic::Ordering::Relaxed);
+    // SAFETY: o `HWND` da bandeja é só um número: janela fechada é erro, e 0 (ainda não criada) posta na
+    // fila desta thread. O `WM_COMMAND` leva o id por valor, sem ponteiros.
     unsafe {
         use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
         use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_COMMAND};
@@ -261,6 +263,8 @@ pub fn open_page(url: &str) {
     if !url.starts_with("https://github.com/Lu1sGabriel/taskbeat/") {
         return;
     }
+    // SAFETY: o `HSTRING` e o verbo literal terminam em NUL e duram a chamada; o resto vai nulo, que a
+    // API aceita. Roda na thread "updater", em STA por toda a vida dela (`update::run`).
     unsafe {
         ShellExecuteW(None, w!("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
     }

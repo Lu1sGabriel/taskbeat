@@ -32,6 +32,8 @@ pub fn open() {
     let path = std::env::temp_dir().join("Taskbeat - licencas.txt");
     let text = format!("{LICENSE}\n\n{}\n\n{NOTICES}", "=".repeat(78));
     if std::fs::write(&path, windows_text(&text)).is_ok() {
+        // SAFETY: o caminho (`HSTRING`) e o verbo literal terminam em NUL e duram a chamada; o resto vai
+        // nulo. Quem chama é a janela do instalador, na thread em STA do `setup::run`.
         unsafe {
             ShellExecuteW(None, w!("open"), &HSTRING::from(path.as_os_str()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
         }

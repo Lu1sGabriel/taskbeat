@@ -193,12 +193,16 @@ struct Dw {
 fn user_locale() -> HSTRING {
     // 85 = LOCALE_NAME_MAX_LENGTH.
     let mut buf = [0u16; 85];
+    // SAFETY: a chamada escreve no máximo `buf.len()` letras (o tamanho sai da fatia).
     let n = unsafe { GetUserDefaultLocaleName(&mut buf) };
     if n > 1 { HSTRING::from_wide(&buf[..n as usize - 1]) } else { HSTRING::from("pt-BR") }
 }
 
 impl Dw {
     fn new() -> Option<Self> {
+        // SAFETY: `props`, a cor e os parâmetros são locais, lidos só durante cada
+        // chamada, e nenhuma destas depende do COM da thread. A fábrica de uma thread
+        // só fica no `TextRenderer`, que não é `Send` (tem um `HDC`).
         unsafe {
             let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
             let props = D2D1_RENDER_TARGET_PROPERTIES {
@@ -227,6 +231,8 @@ impl Dw {
     }
 
     fn family_exists(&self, name: &str) -> bool {
+        // SAFETY: as saídas (`coll`, `idx`, `exists`) são locais, a coleção tem
+        // referência própria até o fim do bloco e o `HSTRING` vive até a chamada voltar.
         unsafe {
             let mut coll: Option<IDWriteFontCollection> = None;
             if self.factory.GetSystemFontCollection(&mut coll, false).is_err() {
@@ -253,6 +259,9 @@ impl Dw {
                 Face::Display => display,
                 Face::Icon => icon,
             };
+            // SAFETY: a família, o `locale` e o `trim` vivem até as chamadas que os leem
+            // voltarem. O formato e o sinal têm contagem própria: o formato segue
+            // válido em `formats`, e ele segura o sinal.
             unsafe {
                 let Ok(fmt) = self.factory.CreateTextFormat(
                     &HSTRING::from(family),
@@ -298,6 +307,8 @@ pub struct TextRenderer {
 
 impl TextRenderer {
     pub fn new() -> Self {
+        // SAFETY: sem DC de referência nem ponteiros. O DC é só deste `TextRenderer`
+        // (solto no `Drop`); um nulo só faz as chamadas do GDI e o `BindDC` falharem.
         let dc = unsafe { CreateCompatibleDC(None) };
         Self { dc, scale: 0.0, dw: Dw::new(), fonts: HashMap::new(), fonts_ss: HashMap::new(), cache: new_cache() }
     }
@@ -308,6 +319,9 @@ impl TextRenderer {
     }
 
     fn face_exists(&self, face: &str) -> bool {
+        // SAFETY: a fonte nasce aqui e sai do DC (volta a antiga) antes do
+        // `DeleteObject`; o DC é deste `TextRenderer`, na thread dele, e o
+        // `GetTextFaceW` escreve no máximo as 64 letras de `buf`.
         unsafe {
             let f = CreateFontW(-12, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, &HSTRING::from(face));
             let old = SelectObject(self.dc, f.into());
@@ -336,6 +350,8 @@ impl TextRenderer {
         let text_face = if self.face_exists("Segoe UI Variable Text") { "Segoe UI Variable Text" } else { "Segoe UI" };
         let display = if self.face_exists("Segoe UI Variable Display") { "Segoe UI Variable Display" } else { text_face };
         let icon_face = if self.face_exists("Segoe Fluent Icons") { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" };
+        // SAFETY: o nome (`HSTRING`) vive até a chamada voltar e o GDI o copia; o
+        // `HFONT` vai para os mapas abaixo, soltos só no `release_fonts`.
         let mk = |px: f32, weight: i32, face: &str| unsafe {
             CreateFontW(
                 -((px * scale).round() as i32),
@@ -370,6 +386,8 @@ impl TextRenderer {
 
     fn release_fonts(&mut self) {
         for (_, f) in self.fonts.drain().chain(self.fonts_ss.drain()) {
+            // SAFETY: a fonte saiu do mapa no `drain`, então é solta uma vez só, e não
+            // está no DC: quem a seleciona devolve a antiga antes de voltar.
             unsafe {
                 let _ = DeleteObject(f.into());
             }
@@ -412,40 +430,50 @@ impl TextRenderer {
     fn rasterize_dw_wrapped(&self, dw: &Dw, text: &str, font: Font, w: i32, max_lines: i32, align: Align) -> Option<Mask> {
         let fmt = dw.formats.get(&font)?;
         let wide: Vec<u16> = text.encode_utf16().collect();
+        // SAFETY: `wide` vive até a chamada voltar (o layout copia o texto) e o `fmt`
+        // é do mapa de `dw`, emprestado por toda a função.
+        let layout = unsafe { dw.factory.CreateTextLayout(&wide, fmt, w as f32, 1.0e6) }.ok()?;
+        let mut n = 0u32;
+        // SAFETY: o layout é novo e só desta função; sem vetor, o `GetLineMetrics` só
+        // escreve a contagem em `n`.
         unsafe {
-            let layout = dw.factory.CreateTextLayout(&wide, fmt, w as f32, 1.0e6).ok()?;
             let _ = layout.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
             let _ = layout.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
             let _ = layout.SetTextAlignment(if align == Align::Center { DWRITE_TEXT_ALIGNMENT_CENTER } else { DWRITE_TEXT_ALIGNMENT_LEADING });
-            let mut n = 0u32;
             let _ = layout.GetLineMetrics(None, &mut n);
-            let mut lines = vec![DWRITE_LINE_METRICS::default(); n.max(1) as usize];
-            layout.GetLineMetrics(Some(&mut lines), &mut n).ok()?;
-            let used = (n as usize).min(max_lines as usize).max(1);
-            let height: f32 = lines.iter().take(used).map(|l| l.height).sum();
-            if n as usize > used {
-                // Corta na última linha que cabe, com "…" (o formato já traz o sinal).
-                let _ = layout.SetMaxHeight(height + 0.5);
-            }
-            let h = height.ceil().max(1.0) as i32;
-            let mut ok = false;
-            let mask = self.with_dib(
-                w,
-                h,
-                || {
-                    let rc = RECT { left: 0, top: 0, right: w, bottom: h };
-                    if dw.rt.BindDC(self.dc, &rc).is_err() {
-                        return;
-                    }
-                    dw.rt.BeginDraw();
-                    dw.rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
-                    dw.rt.DrawTextLayout(windows_numerics::Vector2 { X: 0.0, Y: 0.0 }, &layout, &dw.brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-                    ok = dw.rt.EndDraw(None, None).is_ok();
-                },
-                |p| (p >> 24) as u8,
-            )?;
-            ok.then_some(mask)
         }
+        let mut lines = vec![DWRITE_LINE_METRICS::default(); n.max(1) as usize];
+        // SAFETY: o tamanho passado é o da fatia `lines`; com mais linhas que isso, a
+        // chamada falha em vez de escrever além.
+        unsafe { layout.GetLineMetrics(Some(&mut lines), &mut n) }.ok()?;
+        let used = (n as usize).min(max_lines as usize).max(1);
+        let height: f32 = lines.iter().take(used).map(|l| l.height).sum();
+        if n as usize > used {
+            // Corta na última linha que cabe, com "…" (o formato já traz o sinal).
+            // SAFETY: só um número no layout desta função, vivo até o fim dela.
+            let _ = unsafe { layout.SetMaxHeight(height + 0.5) };
+        }
+        let h = height.ceil().max(1.0) as i32;
+        let mut ok = false;
+        let mask = self.with_dib(
+            w,
+            h,
+            // SAFETY: o `with_dib` chama isto com o DIB `w`×`h` selecionado em
+            // `self.dc`. O `layout` e o pincel vivem além do `EndDraw`, que
+            // termina o desenho antes de o bitmap sair do DC.
+            || unsafe {
+                let rc = RECT { left: 0, top: 0, right: w, bottom: h };
+                if dw.rt.BindDC(self.dc, &rc).is_err() {
+                    return;
+                }
+                dw.rt.BeginDraw();
+                dw.rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
+                dw.rt.DrawTextLayout(windows_numerics::Vector2 { X: 0.0, Y: 0.0 }, &layout, &dw.brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                ok = dw.rt.EndDraw(None, None).is_ok();
+            },
+            |p| (p >> 24) as u8,
+        )?;
+        ok.then_some(mask)
     }
 
     /// Reserva sem DirectWrite: o GDI quebra as palavras; até `max_lines` linhas.
@@ -454,6 +482,9 @@ impl TextRenderer {
         let mut wide: Vec<u16> = text.encode_utf16().collect();
         let mut fmt = DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL | DT_END_ELLIPSIS;
         fmt |= if align == Align::Center { DT_CENTER } else { DT_LEFT };
+        // SAFETY: a fonte é do mapa (só o `release_fonts`, com `&mut self`, a solta) e
+        // sai do DC no fim. `tm` e `rc` são locais e, sem `DT_MODIFYSTRING`, o
+        // `DrawTextW` só lê as `wide.len()` letras.
         let h = unsafe {
             let old = SelectObject(self.dc, hfont.into());
             let mut tm = TEXTMETRICW::default();
@@ -466,6 +497,9 @@ impl TextRenderer {
         let m = self.with_dib(
             w,
             h,
+            // SAFETY: o DIB `w`×`h` está em `self.dc` (o `with_dib` o seleciona antes de
+            // chamar isto); a fonte do mapa entra e sai do DC aqui dentro, e `wide` é
+            // só lido (sem `DT_MODIFYSTRING`).
             || unsafe {
                 let old = SelectObject(self.dc, hfont.into());
                 SetTextColor(self.dc, COLORREF(0x00FF_FFFF));
@@ -512,30 +546,41 @@ impl TextRenderer {
 
     /// Cria um DIB 32bpp `w`×`h` selecionado no DC, chama `draw` e converte os pixels.
     fn with_dib(&self, w: i32, h: i32, draw: impl FnOnce(), read: impl Fn(u32) -> u8) -> Option<Mask> {
-        unsafe {
-            let bmi = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: w,
-                    biHeight: -h,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
                 ..Default::default()
-            };
-            let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-            let bmp = CreateDIBSection(Some(self.dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-            let old_bmp = SelectObject(self.dc, bmp.into());
-            draw();
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+        // SAFETY: `bmi` e `bits` são locais, usados só durante a chamada; o bitmap é
+        // desta função, que o solta no fim.
+        let bmp = unsafe { CreateDIBSection(Some(self.dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) }.ok()?;
+        // SAFETY: o DC é deste `TextRenderer`, na thread dele, e o bitmap é novo: não
+        // está em outro DC.
+        let old_bmp = unsafe { SelectObject(self.dc, bmp.into()) };
+        draw();
+        // SAFETY: quem chama limita `w` e `h` a 1 ou mais, e o DIB deu certo: `bits` tem
+        // `w`×`h` pixels de 32 bits (um tamanho que não coubesse falharia na criação),
+        // válidos até o `DeleteObject`. O `GdiFlush` termina o desenho antes da leitura.
+        let px = unsafe {
             let _ = GdiFlush();
-            let px = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize);
-            let cov = px.iter().map(|&p| read(p)).collect();
+            std::slice::from_raw_parts(bits as *const u32, (w * h) as usize)
+        };
+        let cov = px.iter().map(|&p| read(p)).collect();
+        // SAFETY: o bitmap sai do DC antes de ser solto, uma vez só, e `px` já não é
+        // mais usado (`cov` é uma cópia).
+        unsafe {
             SelectObject(self.dc, old_bmp);
             let _ = DeleteObject(bmp.into());
-            Some(Mask { w: w as usize, h: h as usize, cov })
         }
+        Some(Mask { w: w as usize, h: h as usize, cov })
     }
 
     fn rasterize_dw(&self, dw: &Dw, text: &str, font: Font, w: i32, h: i32, align: Align) -> Option<Mask> {
@@ -545,6 +590,9 @@ impl TextRenderer {
         let mask = self.with_dib(
             w,
             h,
+            // SAFETY: dentro do `with_dib`, `self.dc` tem um DIB `w`×`h` de 32 bits, o
+            // formato do alvo. `wide`, `fmt` e o pincel são de fora da closure e vivem
+            // até o `EndDraw` terminar o desenho.
             || unsafe {
                 let rc = RECT { left: 0, top: 0, right: w, bottom: h };
                 if dw.rt.BindDC(self.dc, &rc).is_err() {
@@ -567,6 +615,9 @@ impl TextRenderer {
         let m = self.with_dib(
             w,
             h,
+            // SAFETY: `hfont` vem dos mapas de `self`, que o `&self` mantém vivos, e sai
+            // do DC antes de voltar; `rc` e `wide` são locais, e o `DrawTextW` não
+            // escreve no texto sem `DT_MODIFYSTRING`.
             || unsafe {
                 let old_font = SelectObject(self.dc, hfont.into());
                 SetTextColor(self.dc, COLORREF(0x00FF_FFFF));
@@ -587,6 +638,9 @@ impl TextRenderer {
 impl Drop for TextRenderer {
     fn drop(&mut self) {
         self.release_fonts();
+        // SAFETY: o DC é só deste `TextRenderer` e este `Drop` roda na thread que o criou
+        // (`HDC` não é `Send`); as fontes já caíram e o `with_dib` sempre devolve o
+        // bitmap antigo, então nada nosso fica selecionado.
         unsafe {
             let _ = DeleteDC(self.dc);
         }

@@ -107,6 +107,8 @@ fn known(name: &str, aumid: &str) -> Option<usize> {
 }
 
 fn display(item: &IShellItem, kind: SIGDN) -> String {
+    // SAFETY: `item` está vivo durante a chamada. O texto devolvido é nosso, termina em
+    // zero e é copiado para `s` antes do único `CoTaskMemFree`.
     unsafe {
         item.GetDisplayName(kind)
             .map(|p| {
@@ -122,6 +124,9 @@ fn display(item: &IShellItem, kind: SIGDN) -> String {
 /// limite de `MAX` vale só para os que ficam à mostra).
 pub fn scan() -> Vec<Launcher> {
     let mut found: Vec<(usize, Launcher)> = Vec::new();
+    // SAFETY: no app roda na thread STA do `spawn`, cujo `ComInit` cai depois dos
+    // objetos daqui; os testes iniciam o COM antes de chamar. O `Next` recebe um
+    // vetor de uma posição e escreve no máximo um item, com a contagem em `n`.
     unsafe {
         let Ok(folder) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None) else { return Vec::new() };
         let Ok(items) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return Vec::new() };
@@ -273,6 +278,8 @@ impl Watch {
     fn start_menu_and_store() -> Self {
         let mut dirs = Vec::new();
         for id in [&FOLDERID_Programs, &FOLDERID_CommonPrograms] {
+            // SAFETY: `id` é um GUID estático. O caminho (só existe no `Ok`) termina em
+            // zero, é nosso e é copiado antes do `CoTaskMemFree`.
             unsafe {
                 if let Ok(p) = SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None) {
                     dirs.push(p.to_string().unwrap_or_default());
@@ -292,6 +299,8 @@ impl Watch {
         let mut w = Watch { handles: Vec::new(), sources: Vec::new(), idle: wait::Event::new() };
         for d in dirs.iter().filter(|d| !d.is_empty()) {
             let filter = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME;
+            // SAFETY: o `HSTRING` da pasta vive até a chamada voltar; o handle novo vai
+            // para o `Watch`, que o fecha no `Drop`.
             if let Ok(h) = unsafe { FindFirstChangeNotificationW(&HSTRING::from(d.as_str()), true, filter) } {
                 w.handles.push(h);
                 w.sources.push(Source::Dir);
@@ -302,6 +311,9 @@ impl Watch {
 
     /// Vigia a chave `path` de `HKEY_CURRENT_USER` (subchaves criadas ou apagadas).
     fn add_key(&mut self, path: &str) {
+        // SAFETY: a chave e o evento nascem aqui: no erro, cada um é fechado uma vez antes
+        // do `return`; no sucesso, passam ao `Watch` (fechados no `Drop`). O aviso é
+        // assíncrono e usa o evento, que o `Watch` mantém aberto enquanto ele valer.
         unsafe {
             let mut key = HKEY::default();
             if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(path), None, KEY_NOTIFY, &mut key) != ERROR_SUCCESS {
@@ -341,6 +353,9 @@ impl Watch {
             }
             return false;
         };
+        // SAFETY: o `co_wait` só devolve `i < handles.len()`, e `sources` cresce junto com
+        // `handles`: o handle é mesmo da origem `sources[i]`. Os dois seguem abertos
+        // enquanto houver `&self` (só o `Drop` os fecha).
         unsafe {
             match self.sources[i] {
                 Source::Dir => {
@@ -358,6 +373,8 @@ impl Watch {
 impl Drop for Watch {
     fn drop(&mut self) {
         for (h, src) in self.handles.iter().zip(&self.sources) {
+            // SAFETY: o `Watch` é o único dono de cada handle, fechado uma vez e com a função
+            // da origem dele. A chave fecha antes do evento: isso encerra o aviso que o usa.
             unsafe {
                 match src {
                     Source::Dir => {
@@ -385,6 +402,8 @@ pub fn open(id: &str) {
     // O shell prefere uma thread STA; o card não fica esperando.
     std::thread::spawn(move || {
         let _com = crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
+        // SAFETY: esta thread é só desta chamada e está em STA até o `_com` cair, no fim;
+        // `target` foi movido para cá e vive até lá, e o verbo (`w!`) é estático.
         let r = unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) };
         if r.0 as isize <= 32 {
             log::warn(&format!("não deu para abrir {id} (código {})", r.0 as isize));
@@ -406,11 +425,19 @@ struct Win {
 /// Identificador de app (AUMID) de uma janela: `PKEY_AppUserModel_ID`.
 fn window_aumid(hwnd: HWND) -> String {
     const KEY: PROPERTYKEY = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 5 };
+    // SAFETY: uma janela que já fechou é erro da chamada. As threads do app que chegam
+    // aqui (overlay e web-player) têm o COM iniciado por um `ComInit`, e o `store` e o
+    // valor caem no fim desta expressão; a `KEY` é só lida.
     unsafe { SHGetPropertyStoreForWindow::<IPropertyStore>(hwnd).and_then(|store| store.GetValue(&KEY)).map(|v| v.to_string()).unwrap_or_default() }
 }
 
 fn top_windows() -> Vec<Win> {
+    /// # Safety
+    /// Só o `EnumWindows` abaixo a chama: `out` é o `*mut Vec<Win>` que ele recebeu.
     unsafe extern "system" fn each(hwnd: HWND, out: LPARAM) -> BOOL {
+        // SAFETY: pelo contrato, `out` é o `wins` de baixo, vivo e sem outro uso enquanto
+        // o `EnumWindows` não volta (ele chama isto na mesma thread). `buf` e `pid` são
+        // locais, e uma janela que fecha no meio só faz as consultas falharem.
         unsafe {
             let wins = &mut *(out.0 as *mut Vec<Win>);
             let shown = IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool();
@@ -429,6 +456,8 @@ fn top_windows() -> Vec<Win> {
         }
     }
     let mut wins: Vec<Win> = Vec::new();
+    // SAFETY: o `EnumWindows` é síncrono: `each` roda nesta thread e só até ele voltar,
+    // e `wins` não é tocado nesse meio-tempo.
     unsafe {
         let _ = EnumWindows(Some(each), LPARAM(&mut wins as *mut _ as isize));
     }
@@ -505,6 +534,8 @@ pub fn focus_player(aumid: &str, title: &str) -> bool {
 /// Traz para a frente a janela do app `id` (restaura se estiver minimizada).
 fn bring_forward(id: &str, title: &str) -> bool {
     let Some(hwnd) = player_window(id, title) else { return false };
+    // SAFETY: nenhum ponteiro, só o `hwnd` achado agora; se a janela fechou depois da
+    // busca, cada chamada falha e o resultado é `false`.
     unsafe {
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
@@ -546,6 +577,8 @@ mod tests {
         let hwnd = super::player_window(&aumid, &title);
         let name = hwnd.map(|h| {
             let mut buf = [0u16; 256];
+            // SAFETY: escreve no máximo as 256 letras de `buf` (o tamanho sai da fatia);
+            // se a janela já fechou, devolve 0.
             let n = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(h, &mut buf) };
             String::from_utf16_lossy(&buf[..n as usize])
         });
@@ -638,6 +671,8 @@ mod tests {
     #[test]
     #[ignore]
     fn launchers_here() {
+        // SAFETY: o parâmetro reservado é nulo e não há `CoUninitialize`: o COM da thread
+        // do teste segue iniciado até os objetos do `scan` caírem.
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
         }
@@ -658,12 +693,16 @@ mod open_tests {
     #[test]
     #[ignore]
     fn shortcut_windows_here() {
+        // SAFETY: inicia a STA da thread deste teste antes do `scan` e nunca a desfaz,
+        // então nenhum item do shell fica sem apartamento.
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
         }
         for l in super::scan() {
             let w = super::player_window(&l.id, "").map(|h| {
                 let mut buf = [0u16; 256];
+                // SAFETY: `h` pode já ter fechado (a API devolve 0); o título é cortado nas
+                // 256 letras de `buf`.
                 let n = unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(h, &mut buf) };
                 String::from_utf16_lossy(&buf[..n as usize])
             });

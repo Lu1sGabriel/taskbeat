@@ -21,22 +21,35 @@ fn bump() {
 
 // SAFETY: só repassa ao `System`; a contagem não aloca nem dá panic.
 unsafe impl GlobalAlloc for CountingAlloc {
+    /// # Safety
+    /// O contrato do [`GlobalAlloc::alloc`].
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         bump();
+        // SAFETY: `l` é o de quem chama, sem mudança: tamanho não nulo pelo contrato.
         unsafe { System.alloc(l) }
     }
 
+    /// # Safety
+    /// O contrato do [`GlobalAlloc::alloc_zeroed`].
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         bump();
+        // SAFETY: o mesmo `l` não nulo do contrato; o `System` zera a memória.
         unsafe { System.alloc_zeroed(l) }
     }
 
+    /// # Safety
+    /// O contrato do [`GlobalAlloc::realloc`].
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
         bump();
+        // SAFETY: `p` saiu deste alocador, que só entrega blocos do `System`, com este `l`; `n` vem de quem
+        // chama, não nulo pelo contrato.
         unsafe { System.realloc(p, l, n) }
     }
 
+    /// # Safety
+    /// O contrato do [`GlobalAlloc::dealloc`].
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        // SAFETY: `p` saiu do `System` (as três funções acima) com este mesmo `l`, e não volta a ser usado.
         unsafe { System.dealloc(p, l) }
     }
 }

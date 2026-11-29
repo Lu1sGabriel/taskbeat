@@ -18,6 +18,8 @@ fn cng(what: &str, st: NTSTATUS) -> UpdateError {
 /// com `panic = "abort"` fechava o app; B16).
 pub fn sha256(data: &[u8]) -> Result<[u8; 32], UpdateError> {
     let mut out = [0u8; 32];
+    // SAFETY: o `BCRYPT_SHA256_ALG_HANDLE` é um pseudo-handle da CNG (não se abre nem se fecha). Entrada
+    // e saída vão como fatias, com o tamanho, e `out` tem os 32 bytes do SHA-256.
     let st = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut out) };
     if ok(st) { Ok(out) } else { Err(cng("BCryptHash", st)) }
 }
@@ -39,6 +41,9 @@ pub fn check_p256(xy: &[u8; 64], msg: &[u8], sig: &[u8]) -> Result<(), UpdateErr
         return Err(UpdateError::Signature("mal formada"));
     }
     let hash = sha256(msg)?;
+    // SAFETY: a `key` só é usada depois do import dar certo e é destruída uma vez, sem saída no meio. O
+    // blob temporário dura o import; hash e assinatura vão como fatias, com o tamanho, e o ECDSA não
+    // lê padding nenhum (nulo).
     unsafe {
         let mut key = BCRYPT_KEY_HANDLE::default();
         let st = BCryptImportKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, None, BCRYPT_ECCPUBLIC_BLOB, &mut key, &public_blob(xy), 0);
@@ -79,6 +84,8 @@ pub struct TestKey(BCRYPT_KEY_HANDLE);
 #[cfg(test)]
 impl TestKey {
     pub fn new() -> Self {
+        // SAFETY: `key` é desta pilha e só segue adiante se a geração deu certo; o `TestKey` fica com o
+        // único handle e o destrói.
         unsafe {
             let mut key = BCRYPT_KEY_HANDLE::default();
             assert!(ok(BCryptGenerateKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, &mut key, 256, 0)));
@@ -90,6 +97,8 @@ impl TestKey {
     pub fn public(&self) -> [u8; 64] {
         let mut blob = [0u8; 72];
         let mut len = 0u32;
+        // SAFETY: a chave é de `self`, viva e já finalizada no `new`; o `blob` vai como fatia, com o
+        // tamanho (cabeçalho de 8 mais X e Y), e o `len` é desta pilha.
         let st = unsafe { BCryptExportKey(self.0, None, BCRYPT_ECCPUBLIC_BLOB, Some(&mut blob), &mut len, 0) };
         assert!(ok(st) && len == 72);
         blob[8..].try_into().unwrap()
@@ -99,6 +108,8 @@ impl TestKey {
         let hash = sha256(msg).unwrap();
         let mut sig = [0u8; 64];
         let mut len = 0u32;
+        // SAFETY: a chave é de `self`, viva e com a parte privada (gerada no `new`); `hash` e `sig` vão como
+        // fatias, com o tamanho, e o ECDSA não lê padding (nulo).
         let st = unsafe { BCryptSignHash(self.0, None, &hash, Some(&mut sig), &mut len, BCRYPT_FLAGS(0)) };
         assert!(ok(st) && len == 64);
         sig
@@ -113,6 +124,7 @@ impl TestKey {
 #[cfg(test)]
 impl Drop for TestKey {
     fn drop(&mut self) {
+        // SAFETY: o `TestKey` (sem `Clone`) é o único dono da chave do `new`, destruída só aqui.
         unsafe {
             let _ = BCryptDestroyKey(self.0);
         }

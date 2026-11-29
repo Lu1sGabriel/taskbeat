@@ -29,6 +29,8 @@ pub struct Dc(HDC, NotSend);
 impl Dc {
     /// `None` se o Windows não criar o DC.
     pub fn compatible(with: Option<HDC>) -> Option<Dc> {
+        // SAFETY: `with` vai por valor: um DC inválido faz a API devolver nulo, e só um DC
+        // criado aqui (não nulo) entra na guarda.
         let dc = unsafe { CreateCompatibleDC(with) };
         (!dc.is_invalid()).then_some(Dc(dc, PhantomData))
     }
@@ -40,6 +42,8 @@ impl Dc {
 
 impl Drop for Dc {
     fn drop(&mut self) {
+        // SAFETY: o DC veio do `CreateCompatibleDC` do `compatible` e esta guarda (sem `Clone`)
+        // é a única dona: um `DeleteDC` só, na thread que o criou (`NotSend`).
         unsafe {
             let _ = DeleteDC(self.0);
         }
@@ -52,6 +56,7 @@ pub struct WindowDc(Option<HWND>, HDC, NotSend);
 impl WindowDc {
     /// O DC da janela, ou da tela inteira com `None`.
     pub fn get_dc(hwnd: Option<HWND>) -> Option<WindowDc> {
+        // SAFETY: a janela vai por valor: se ela não existe, o DC vem nulo e não há guarda.
         let dc = unsafe { GetDC(hwnd) };
         (!dc.is_invalid()).then_some(WindowDc(hwnd, dc, PhantomData))
     }
@@ -63,6 +68,8 @@ impl WindowDc {
 
 impl Drop for WindowDc {
     fn drop(&mut self) {
+        // SAFETY: par do `GetDC` do `get_dc`: a mesma janela e o mesmo DC, uma vez só (sem
+        // `Clone`) e na mesma thread (`NotSend`). Com a janela já destruída, só falha.
         unsafe {
             ReleaseDC(self.0, self.1);
         }
@@ -78,6 +85,8 @@ impl Select {
     /// # Safety
     /// `dc` e `obj` precisam estar vivos até esta guarda cair.
     pub unsafe fn new(dc: HDC, obj: HGDIOBJ) -> Select {
+        // SAFETY: `dc` e `obj` estão vivos pelo contrato desta função, e continuam até o `Drop`
+        // pôr o objeto antigo de volta.
         let old = unsafe { SelectObject(dc, obj) };
         Select(dc, old, PhantomData)
     }
@@ -86,6 +95,8 @@ impl Select {
 impl Drop for Select {
     fn drop(&mut self) {
         if !self.1.is_invalid() {
+            // SAFETY: o contrato do `new` mantém o DC vivo até aqui, e `self.1` é o objeto que o
+            // `SelectObject` de lá tirou dele.
             unsafe {
                 SelectObject(self.0, self.1);
             }
@@ -106,6 +117,8 @@ pub struct ComInit(bool, NotSend);
 
 impl ComInit {
     pub fn new(mode: COINIT) -> ComInit {
+        // SAFETY: o argumento reservado vai nulo, como a API pede, e um `mode` inválido volta como
+        // erro. Cada sucesso é desfeito uma vez, no `Drop`, nesta mesma thread (`NotSend`).
         let hr = unsafe { CoInitializeEx(None, mode) };
         if hr == RPC_E_CHANGED_MODE {
             crate::audio::log::warn("COM: a thread já estava em outro apartamento");
@@ -123,6 +136,8 @@ impl ComInit {
 impl Drop for ComInit {
     fn drop(&mut self) {
         if self.0 {
+            // SAFETY: só o `CoInitializeEx` que deu certo chega aqui (`self.0`), uma vez e na thread
+            // dele (`NotSend`). Os objetos COM são declarados depois da guarda e já caíram.
             unsafe { CoUninitialize() };
         }
     }
@@ -154,17 +169,23 @@ mod tests {
     #[test]
     fn select_devolve_o_objeto_antigo() {
         let dc = Dc::compatible(None).unwrap();
+        // SAFETY: `dc` vive até o fim do teste; a chamada só devolve o bitmap que está nele.
         let before = unsafe { GetCurrentObject(dc.get(), OBJ_BITMAP) };
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: 4, biHeight: -4, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
             ..Default::default()
         };
         let mut bits = std::ptr::null_mut();
+        // SAFETY: `bmi` (32 bpp, sem paleta) e `bits` são desta pilha, e os bits não são lidos. O
+        // bitmap novo não tem outro dono, e só o `Owned` o apaga.
         let bmp = unsafe { Owned::new(CreateDIBSection(Some(dc.get()), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).unwrap()) };
         {
+            // SAFETY: `dc` e `bmp` são de fora deste bloco: o `_sel` cai antes dos dois.
             let _sel = unsafe { Select::new(dc.get(), (*bmp).into()) };
+            // SAFETY: com o `_sel` ainda de pé, o DC está vivo; só consulta o bitmap selecionado.
             assert_eq!(unsafe { GetCurrentObject(dc.get(), OBJ_BITMAP) }.0, bmp.0);
         }
+        // SAFETY: o `dc` só cai no fim do teste; o bitmap devolvido é comparado, não usado.
         assert_eq!(unsafe { GetCurrentObject(dc.get(), OBJ_BITMAP) }.0, before.0);
     }
 }

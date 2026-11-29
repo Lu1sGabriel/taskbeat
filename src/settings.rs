@@ -1185,6 +1185,8 @@ pub fn refresh() {
     if let Some(h) = ui_hwnd() {
         AUTOSTART.with(|a| a.set(system::autostart_enabled()));
         with_ui(|u| u.schedule());
+        // SAFETY: `h` veio da `UI` desta thread, que a larga no `WM_DESTROY`; sem
+        // retângulo, nenhum ponteiro é lido.
         unsafe {
             let _ = InvalidateRect(Some(h), None, false);
         }
@@ -1204,6 +1206,9 @@ pub fn media_changed() {
 /// estado atual), desloca a lista com a rolagem (o Windows move os pixels;
 /// só a faixa nova é pintada), avança o resto e pinta.
 fn frame(hwnd: HWND) {
+    // SAFETY: chamado na thread da janela (o `UpdateWindow` pinta na hora, pelo
+    // `wndproc`), sempre fora do `with_ui`. O `rc` é uma cópia local, e o
+    // `ScrollWindowEx` só o lê; sem região nem retângulo de saída.
     unsafe {
         let _ = UpdateWindow(hwnd);
         if let Some((rc, dy)) = with_ui(|u| {
@@ -1224,35 +1229,46 @@ fn frame(hwnd: HWND) {
 /// inteira. Vazio: use o `rcPaint`.
 fn update_rects(hwnd: HWND) -> Vec<RECT> {
     let mut out = Vec::new();
-    unsafe {
-        let rgn = CreateRectRgn(0, 0, 0, 0);
-        if rgn.is_invalid() {
-            return out;
-        }
-        if GetUpdateRgn(hwnd, rgn, false) == COMPLEXREGION {
-            let n = GetRegionData(rgn, 0, None) as usize;
-            let head = std::mem::size_of::<RGNDATAHEADER>();
-            if n > head {
-                // u64: alinhamento suficiente para o cabeçalho e os RECTs.
-                let mut buf = vec![0u64; n.div_ceil(8)];
-                if GetRegionData(rgn, n as u32, Some(buf.as_mut_ptr() as *mut RGNDATA)) as usize == n {
-                    let hdr = &*(buf.as_ptr() as *const RGNDATAHEADER);
-                    let count = (hdr.nCount as usize).min((n - head) / std::mem::size_of::<RECT>());
-                    // Muitos pedaços: um retângulo só sai mais barato.
-                    if count <= 8 {
-                        let rects = std::slice::from_raw_parts((buf.as_ptr() as *const u8).add(head) as *const RECT, count);
-                        out.extend_from_slice(rects);
-                    }
+    // SAFETY: sem ponteiros; a região é desta função, que a solta no fim.
+    let rgn = unsafe { CreateRectRgn(0, 0, 0, 0) };
+    if rgn.is_invalid() {
+        return out;
+    }
+    // SAFETY: a chamada só troca o conteúdo de `rgn`, que é nossa e não está em uso.
+    if unsafe { GetUpdateRgn(hwnd, rgn, false) } == COMPLEXREGION {
+        // SAFETY: sem buffer, devolve só o tamanho e não escreve nada.
+        let n = unsafe { GetRegionData(rgn, 0, None) } as usize;
+        let head = std::mem::size_of::<RGNDATAHEADER>();
+        if n > head {
+            // u64: alinhamento suficiente para o cabeçalho e os RECTs.
+            let mut buf = vec![0u64; n.div_ceil(8)];
+            // SAFETY: `buf` tem pelo menos os `n` bytes informados, alinhados a 8.
+            if unsafe { GetRegionData(rgn, n as u32, Some(buf.as_mut_ptr() as *mut RGNDATA)) } as usize == n {
+                // SAFETY: `n > head`, então o cabeçalho cabe em `buf`, que está todo
+                // iniciado, alinhado e sem outro uso até o fim do bloco.
+                let hdr = unsafe { &*(buf.as_ptr() as *const RGNDATAHEADER) };
+                let count = (hdr.nCount as usize).min((n - head) / std::mem::size_of::<RECT>());
+                // Muitos pedaços: um retângulo só sai mais barato.
+                if count <= 8 {
+                    // SAFETY: os RECTs começam logo depois do cabeçalho (32 bytes, múltiplo
+                    // do alinhamento deles) e `count` foi limitado ao que cabe em `n`;
+                    // a fatia é copiada antes de `buf` cair.
+                    let rects = unsafe { std::slice::from_raw_parts((buf.as_ptr() as *const u8).add(head) as *const RECT, count) };
+                    out.extend_from_slice(rects);
                 }
             }
         }
-        let _ = DeleteObject(rgn.into());
     }
+    // SAFETY: `rgn` nasceu aqui, nunca foi selecionada em um DC e é solta uma vez só.
+    let _ = unsafe { DeleteObject(rgn.into()) };
     out
 }
 
 pub fn close() {
     if let Some(h) = ui_hwnd() {
+        // SAFETY: a `UI` é da thread, então só a dona da janela chega aqui (o
+        // `DestroyWindow` exige isso); o empréstimo do `ui_hwnd` já acabou, e o
+        // `WM_DESTROY` pode soltar a tela.
         unsafe {
             let _ = DestroyWindow(h);
         }
@@ -1263,6 +1279,9 @@ pub fn close() {
 
 /// Tema da janela com Mica (o instalador usa).
 pub(crate) fn apply_theme(hwnd: HWND, dark: bool) -> bool {
+    // SAFETY: cada atributo aponta para um local de 4 bytes (um `BOOL` e dois enums
+    // `i32`), copiado durante a chamada, como a `MARGINS`. Um atributo que este Windows
+    // não conhece ou uma janela inválida é só um erro.
     unsafe {
         let d = windows::core::BOOL::from(dark);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &d as *const _ as _, 4);
@@ -1280,6 +1299,8 @@ pub(crate) fn apply_theme(hwnd: HWND, dark: bool) -> bool {
 
 /// Barra de título escura e na cor do fundo do visual (sem Mica: o fundo é o do visual).
 fn apply_look(hwnd: HWND, caption: Rgb) {
+    // SAFETY: os quatro atributos têm 4 bytes (`BOOL`, dois enums `i32` e a cor em `u32`)
+    // e apontam para locais vivos até o fim do bloco; o DWM só os lê.
     unsafe {
         let d = windows::core::BOOL::from(true);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &d as *const _ as _, 4);
@@ -1308,6 +1329,8 @@ pub fn open(shared: Arc<Shared>, icon: HICON) {
         return;
     }
     if let Some(h) = ui_hwnd() {
+        // SAFETY: só o `HWND` da `UI` desta thread, sem ponteiros, com o empréstimo já
+        // devolvido: o `ShowWindow` chama o `wndproc` de volta.
         unsafe {
             if IsIconic(h).as_bool() {
                 let _ = ShowWindow(h, SW_RESTORE);
@@ -1316,6 +1339,9 @@ pub fn open(shared: Arc<Shared>, icon: HICON) {
         }
         return;
     }
+    // SAFETY: a janela nasce nesta thread, a mesma do laço de mensagens, e o `wndproc`
+    // tem a assinatura pedida. `wc` (com o `cbSize` do tipo) e os textos vivem além das
+    // chamadas; o `icon` é do `tray::run`, que só o destrói depois do laço (ou nulo).
     unsafe {
         let Ok(module) = GetModuleHandleW(None) else { return };
         let hinst: HINSTANCE = module.into();
@@ -1410,6 +1436,8 @@ pub fn open(shared: Arc<Shared>, icon: HICON) {
 pub fn run_alone(shared: Arc<Shared>) {
     ALONE.with(|a| a.set(true));
     open(shared, HICON::default());
+    // SAFETY: `msg` é local e cada mensagem vai ao `wndproc` da janela que o `open`
+    // criou nesta mesma thread; o `PostQuitMessage` do `WM_DESTROY` encerra o laço.
     unsafe {
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -1422,6 +1450,7 @@ pub fn run_alone(shared: Arc<Shared>) {
 fn window_size(dpi: u32, w: f32, h: f32) -> (i32, i32) {
     let s = dpi as f32 / 96.0;
     let mut rc = RECT { left: 0, top: 0, right: (w * s) as i32, bottom: (h * s) as i32 };
+    // SAFETY: lê e escreve só em `rc`, local e já iniciado; o resto são números.
     unsafe {
         let _ = AdjustWindowRectExForDpi(&mut rc, STYLE, false, WINDOW_EX_STYLE(0), dpi);
     }
@@ -1661,6 +1690,8 @@ impl Ui {
             return sz;
         }
         let mut rc = RECT::default();
+        // SAFETY: escreve só em `rc`, local e já zerado; uma janela inválida (a nula dos
+        // testes) é erro da chamada.
         unsafe {
             let _ = GetClientRect(self.hwnd, &mut rc);
         }
@@ -2518,6 +2549,7 @@ impl Ui {
             self.seen_cfg = ver;
             self.wake_preview();
         }
+        // SAFETY: só consulta um `HWND`; a janela nula dos testes dá `false`.
         let minimized = unsafe { IsIconic(self.hwnd).as_bool() };
         let cfg = self.cfg();
         let fps = if minimized { 0.0 } else { self.hero_fps(&cfg) };
@@ -2542,6 +2574,8 @@ impl Ui {
         } else {
             None
         };
+        // SAFETY: sem função de callback, o timer só posta `WM_TIMER`, que o `wndproc` trata
+        // pelo id; roda na thread da janela, que desliga o timer no `WM_DESTROY`.
         unsafe {
             match slow {
                 Some(ms) => {
@@ -4175,6 +4209,8 @@ fn activate(u: &mut Ui, hit: Hit) -> Action {
                     let ctl = u.layout().rows[ri].ctl.offset(0.0, -sc);
                     let mut tl = POINT { x: ctl.x as i32, y: ctl.y as i32 };
                     let mut br = POINT { x: ctl.right() as i32, y: ctl.bottom() as i32 };
+                    // SAFETY: cada chamada converte no lugar um ponto local já preenchido; uma
+                    // janela inválida é só um erro.
                     unsafe {
                         let _ = ClientToScreen(u.hwnd, &mut tl);
                         let _ = ClientToScreen(u.hwnd, &mut br);
@@ -4231,6 +4267,8 @@ fn xy(lp: LPARAM) -> (f32, f32) {
 }
 
 fn invalidate(hwnd: HWND) {
+    // SAFETY: sem retângulo, a chamada não lê memória nossa; marca a janela inteira para
+    // repintar depois, sem chamar o `wndproc` agora.
     unsafe {
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
@@ -4241,6 +4279,8 @@ fn invalidate_rect(hwnd: HWND, r: RectF) {
         return;
     }
     let rc = RECT { left: r.x.floor() as i32 - 1, top: r.y.floor() as i32 - 1, right: r.right().ceil() as i32 + 1, bottom: r.bottom().ceil() as i32 + 1 };
+    // SAFETY: `rc` é local e só lido durante a chamada, que apenas marca a área (o
+    // `WM_PAINT` vem depois).
     unsafe {
         let _ = InvalidateRect(Some(hwnd), Some(&rc), false);
     }
@@ -4597,7 +4637,13 @@ impl Ui {
     }
 }
 
+/// # Safety
+/// Só o Windows a chama, como procedimento da janela criada no `open`.
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // SAFETY: roda na thread que criou `hwnd`, e só o `WM_GETMINMAXINFO` e o
+    // `WM_DPICHANGED` leem o `lParam` como ponteiro (o do sistema, explicado lá). O `hdc`
+    // vale do `BeginPaint` ao `EndPaint`, o `surf.dc` enquanto a `surf` vive, e `ps`,
+    // `rc`, `tme` e os textos são locais, lidos só durante cada chamada.
     unsafe {
         match msg {
             WM_PAINT => {
@@ -4961,6 +5007,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_GETMINMAXINFO => {
                 let dpi = GetDpiForWindow(hwnd).max(96);
                 let (mw, mh) = window_size(dpi, MIN_W, MIN_H);
+                // Nesta mensagem o `lParam` é um `MINMAXINFO` que o Windows aloca e só
+                // lê depois que o `wndproc` volta; ninguém mais o usa até lá.
                 let mmi = &mut *(lp.0 as *mut MINMAXINFO);
                 mmi.ptMinTrackSize = POINT { x: mw, y: mh };
                 LRESULT(0)
@@ -4986,6 +5034,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     u.text.set_scale(u.scale);
                     u.layout = None;
                 });
+                // Nesta mensagem o `lParam` é o `RECT` sugerido, do Windows, vivo até o
+                // `wndproc` voltar; o `SetWindowPos` recebe os números já copiados.
                 let r = &*(lp.0 as *const RECT);
                 let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
                 invalidate(hwnd);

@@ -367,6 +367,8 @@ impl Popup {
     fn post(&self, msg: u32) {
         let h = self.inner.hwnd.load(Ordering::Relaxed);
         if h != 0 {
+            // SAFETY: a janela é de outra thread e pode fechar entre o `load` e aqui: postar num `HWND` que já
+            // não existe só dá erro, e as mensagens daqui não levam ponteiro.
             unsafe {
                 let _ = PostMessageW(Some(HWND(h as _)), msg, WPARAM(0), LPARAM(0));
             }
@@ -391,6 +393,7 @@ pub fn toast(cfg: &Config, view: View) {
 /// Jogo, vídeo ou apresentação em tela cheia (o Windows também segura as
 /// notificações nesses casos).
 fn screen_busy() -> bool {
+    // SAFETY: sem argumentos: só devolve o estado da sessão, por valor.
     matches!(unsafe { SHQueryUserNotificationState() }, Ok(q) if q == QUNS_BUSY || q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE || q == QUNS_APP)
 }
 
@@ -434,6 +437,8 @@ fn with<R>(f: impl FnOnce(&mut St) -> R) -> Option<R> {
 
 /// Monitor da barra de tarefas: área de trabalho, área total e escala.
 fn monitor() -> (RECT, RECT, f32) {
+    // SAFETY: o nome da classe é literal; `mi` (com o `cbSize` que a API confere) e os DPIs são desta
+    // pilha. Sem barra (Explorer reiniciando) o `HWND` nulo cai no monitor principal.
     unsafe {
         let tray = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).unwrap_or_default();
         let hmon = MonitorFromWindow(tray, MONITOR_DEFAULTTOPRIMARY);
@@ -469,6 +474,8 @@ impl St {
         if self.cfg.card_style == CardStyle::Glass {
             if self.visible {
                 // Captura o que está atrás sem o próprio aviso.
+                // SAFETY: a janela é desta thread (o `St` mora no `thread_local` dela), e as mensagens que o
+                // `ShowWindow` manda acham o `ST` emprestado e saem sem mexer nele (`try_borrow_mut`).
                 unsafe {
                     let _ = ShowWindow(self.hwnd, SW_HIDE);
                     let _ = DwmFlush();
@@ -506,6 +513,8 @@ impl St {
             let k = (c.elapsed().as_secs_f32() / EXIT).clamp(0.0, 1.0);
             e *= 1.0 - ui::ease_exit(k);
             if k >= 1.0 {
+                // SAFETY: roda na thread que criou a janela, a única que pode destruí-la; o `WM_DESTROY` só posta
+                // o fim do laço, sem tocar no `St` emprestado aqui.
                 unsafe {
                     let _ = DestroyWindow(self.hwnd);
                 }
@@ -528,6 +537,8 @@ impl St {
         surf.present_at(self.hwnd, self.x, self.y as f32 + slide, e);
         self.surface = Some(surf);
         if !self.visible {
+            // SAFETY: janela desta thread; o `St` está emprestado, e as mensagens que o `SetWindowPos` manda
+            // ao `wndproc` não conseguem outro empréstimo (`try_borrow_mut`). Já destruída, é erro.
             unsafe {
                 let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             }
@@ -539,6 +550,8 @@ impl St {
     fn update_timer(&mut self) {
         let want = self.animating();
         if want != self.timer {
+            // SAFETY: sem função de timer: o Windows só posta `WM_TIMER` para a janela, que é desta thread, e o
+            // timer some com ela.
             unsafe {
                 if want {
                     SetTimer(Some(self.hwnd), TIMER, 15, None);
@@ -582,7 +595,12 @@ fn xy(lp: LPARAM) -> (f32, f32) {
     ((lp.0 & 0xffff) as i16 as f32, ((lp.0 >> 16) & 0xffff) as i16 as f32)
 }
 
+/// # Safety
+/// Só o Windows chama, com as mensagens da janela do aviso.
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // SAFETY: o Windows chama na thread da janela, com os argumentos dele, que o `DefWindowProcW` recebe
+    // sem mudança. O `lParam` só é lido como coordenadas, nunca como ponteiro; o `tme` vive até o
+    // `TrackMouseEvent` voltar, e o cursor é do sistema (compartilhado).
     unsafe {
         match msg {
             WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
@@ -681,63 +699,71 @@ fn run(inner: Arc<Inner>, cfg: Config, tx: Sender<Choice>) {
         }
         std::thread::sleep(Duration::from_secs(2));
     }
+    // SAFETY: sem nome, a chamada só devolve o módulo do próprio .exe, que fica carregado até o fim.
+    let Ok(module) = (unsafe { GetModuleHandleW(None) }) else { return };
+    let hinst: HINSTANCE = module.into();
+    let class = w!("TaskbeatUpdate");
+    let wc = WNDCLASSEXW {
+        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+        lpfnWndProc: Some(wndproc),
+        hInstance: hinst,
+        lpszClassName: class,
+        // SAFETY: cursor do sistema, pelo id predefinido: compartilhado, não se destrói.
+        hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default(),
+        ..Default::default()
+    };
+    // SAFETY: o `wc` só é lido na chamada, com o `cbSize` dele; o nome (literal) e o `wndproc` são
+    // `'static`. Num segundo aviso a classe já existe, com o mesmo `wndproc`, e o registro só falha.
+    unsafe { RegisterClassExW(&wc) };
+    let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+    // SAFETY: classe registrada acima e textos literais; sem `lpParam`, o `wndproc` não tem ponteiro
+    // para ler, e até o `ST` existir ele só repassa as mensagens da criação.
+    let Ok(hwnd) = (unsafe { CreateWindowExW(ex, class, w!("Taskbeat"), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst), None) }) else { return };
+    inner.hwnd.store(hwnd.0 as isize, Ordering::Relaxed);
+    let view = inner.view.lock().unwrap().clone();
+    let logo = logo_image();
+    let mut st = St {
+        hwnd,
+        inner: inner.clone(),
+        tx,
+        colors: crate::system::colors(cfg.palette),
+        cfg,
+        media: media_with(&logo),
+        logo,
+        texts: texts(&view),
+        view,
+        layout: Layout { w: 1.0, h: 1.0, card: RectF::new(0.0, 0.0, 1.0, 1.0), logo: RectF::new(0.0, 0.0, 1.0, 1.0), tx: 0.0, right: 0.0, notes: Vec::new(), notes_y: 0.0, buttons: Vec::new(), link: None },
+        s: 1.0,
+        x: 0,
+        y: 0,
+        dir: 1.0,
+        surface: None,
+        base: Vec::new(),
+        backdrop: None,
+        text: TextRenderer::new(),
+        shown_at: Instant::now(),
+        closing_at: None,
+        hover: None,
+        pressed: None,
+        tracking: false,
+        timer: false,
+        visible: false,
+    };
+    st.relayout();
+    st.shown_at = Instant::now();
+    ST.with(|s| *s.borrow_mut() = Some(st));
+    with(|s| s.frame());
+    let mut msg = MSG::default();
+    // SAFETY: `msg` é desta pilha, e cada mensagem vai ao `DispatchMessageW` como o `GetMessageW` a
+    // deixou, na thread que criou a janela.
     unsafe {
-        let Ok(module) = GetModuleHandleW(None) else { return };
-        let hinst: HINSTANCE = module.into();
-        let class = w!("TaskbeatUpdate");
-        let wc = WNDCLASSEXW {
-            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(wndproc),
-            hInstance: hinst,
-            lpszClassName: class,
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            ..Default::default()
-        };
-        RegisterClassExW(&wc);
-        let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
-        let Ok(hwnd) = CreateWindowExW(ex, class, w!("Taskbeat"), WS_POPUP, 0, 0, 1, 1, None, None, Some(hinst), None) else { return };
-        inner.hwnd.store(hwnd.0 as isize, Ordering::Relaxed);
-        let view = inner.view.lock().unwrap().clone();
-        let logo = logo_image();
-        let mut st = St {
-            hwnd,
-            inner: inner.clone(),
-            tx,
-            colors: crate::system::colors(cfg.palette),
-            cfg,
-            media: media_with(&logo),
-            logo,
-            texts: texts(&view),
-            view,
-            layout: Layout { w: 1.0, h: 1.0, card: RectF::new(0.0, 0.0, 1.0, 1.0), logo: RectF::new(0.0, 0.0, 1.0, 1.0), tx: 0.0, right: 0.0, notes: Vec::new(), notes_y: 0.0, buttons: Vec::new(), link: None },
-            s: 1.0,
-            x: 0,
-            y: 0,
-            dir: 1.0,
-            surface: None,
-            base: Vec::new(),
-            backdrop: None,
-            text: TextRenderer::new(),
-            shown_at: Instant::now(),
-            closing_at: None,
-            hover: None,
-            pressed: None,
-            tracking: false,
-            timer: false,
-            visible: false,
-        };
-        st.relayout();
-        st.shown_at = Instant::now();
-        ST.with(|s| *s.borrow_mut() = Some(st));
-        with(|s| s.frame());
-        let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        inner.hwnd.store(0, Ordering::Relaxed);
-        ST.with(|s| *s.borrow_mut() = None);
     }
+    inner.hwnd.store(0, Ordering::Relaxed);
+    ST.with(|s| *s.borrow_mut() = None);
 }
 
 #[cfg(test)]

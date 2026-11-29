@@ -58,6 +58,8 @@ fn destroy_icon(slot: &AtomicPtr<c_void>, owned: &std::sync::atomic::AtomicBool)
     let h = HICON(slot.swap(std::ptr::null_mut(), Ordering::Relaxed));
     // "Do not use this function to destroy a shared icon" (DestroyIcon).
     if owned.swap(false, Ordering::Relaxed) && !h.is_invalid() {
+        // SAFETY: `owned` só é `true` para um ícone do `load_icon` sem `LR_SHARED`, e as
+        // duas trocas acima tiraram o handle e a marca: ninguém o destrói outra vez.
         unsafe {
             let _ = DestroyIcon(h);
         }
@@ -70,6 +72,10 @@ fn shared() -> &'static Arc<Shared> {
 
 pub fn run(shared_state: Arc<Shared>) -> windows::core::Result<()> {
     let _ = SHARED.set(shared_state);
+    // SAFETY: tudo roda na thread principal, dona da janela e do laço de mensagens.
+    // `wc` (com o `cbSize` do tipo), `msg` e os textos de `w!` vivem além das
+    // chamadas que os leem; o `hinst` do `load_icon` é o módulo deste exe. No
+    // `remove_icon` a janela já caiu: o shell só recusa.
     unsafe {
         let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
         let class = w!("TaskbeatTray");
@@ -112,7 +118,13 @@ pub fn run(shared_state: Arc<Shared>) -> windows::core::Result<()> {
 
 /// Ícone embutido no .exe (recurso 1) no tamanho exato; sem ele, desenha o
 /// logo. `true`: o ícone é nosso (sem `LR_SHARED`) e recebe `DestroyIcon`.
+///
+/// # Safety
+/// `hinst` é o módulo deste exe e `size` não é negativo (vai para o `draw_icon`).
 unsafe fn load_icon(hinst: HINSTANCE, size: i32) -> (HICON, bool) {
+    // SAFETY: o `resource_id(1)` é um número no lugar do ponteiro (`MAKEINTRESOURCE`),
+    // que o `LoadImageW` procura no `hinst` do contrato; com `IMAGE_ICON`, o handle
+    // devolvido é um `HICON`. O `size` do `draw_icon` é o do contrato.
     unsafe {
         match LoadImageW(Some(hinst), crate::win::resource_id(1), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) {
             Ok(h) if !h.is_invalid() => (HICON(h.0), true),
@@ -125,34 +137,43 @@ unsafe fn load_icon(hinst: HINSTANCE, size: i32) -> (HICON, bool) {
     }
 }
 
+/// # Safety
+/// `size` não é negativo: o DIB e a fatia dos pixels saem dele.
 unsafe fn draw_icon(size: i32) -> Option<HICON> {
-    unsafe {
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: size,
-                biHeight: -size,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: size,
+            biHeight: -size,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
             ..Default::default()
-        };
-        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-        let color = windows::core::Owned::new(CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?);
-        if bits.is_null() {
-            return None;
-        }
-        let px = std::slice::from_raw_parts_mut(bits as *mut u32, (size * size) as usize);
-        let mut cv = Canvas::new(size as usize, size as usize, px);
-        cv.clear();
-        settings::draw_logo(&mut cv, RectF::new(0.0, 0.0, size as f32, size as f32));
-        // O CreateIconIndirect copia os dois bitmaps: os nossos caem na saída.
-        let mask = windows::core::Owned::new(CreateBitmap(size, size, 1, 1, None));
-        let info = ICONINFO { fIcon: TRUE, xHotspot: 0, yHotspot: 0, hbmMask: *mask, hbmColor: *color };
-        CreateIconIndirect(&info).ok().filter(|i| !i.is_invalid())
+        },
+        ..Default::default()
+    };
+    let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: `bmi` e `bits` são locais e só são usados durante a chamada; o
+    // bitmap é novo e este `Owned` é o único dono dele.
+    let color = unsafe { windows::core::Owned::new(CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?) };
+    if bits.is_null() {
+        return None;
     }
+    // SAFETY: o DIB criado acima tem `size`×`size` pixels de 32 bits, zerados e
+    // alinhados, e `bits` vale enquanto `color` vive (até o fim da função). Ele
+    // não está em nenhum DC: só esta fatia escreve nele.
+    let px = unsafe { std::slice::from_raw_parts_mut(bits as *mut u32, (size * size) as usize) };
+    let mut cv = Canvas::new(size as usize, size as usize, px);
+    cv.clear();
+    settings::draw_logo(&mut cv, RectF::new(0.0, 0.0, size as f32, size as f32));
+    // O CreateIconIndirect copia os dois bitmaps: os nossos caem na saída.
+    // SAFETY: sem bits iniciais, o `CreateBitmap` não lê memória nossa; a máscara é
+    // nova e só deste `Owned` (uma nula não é solta).
+    let mask = unsafe { windows::core::Owned::new(CreateBitmap(size, size, 1, 1, None)) };
+    let info = ICONINFO { fIcon: TRUE, xHotspot: 0, yHotspot: 0, hbmMask: *mask, hbmColor: *color };
+    // SAFETY: `info` e os dois bitmaps dele vivem até o fim da função; uma máscara
+    // nula só faz a chamada falhar.
+    unsafe { CreateIconIndirect(&info) }.ok().filter(|i| !i.is_invalid())
 }
 
 fn fill_wide(dst: &mut [u16], s: &str) {
@@ -207,6 +228,8 @@ fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
 
 fn add_icon(hwnd: HWND) {
     let nid = icon_data(hwnd);
+    // SAFETY: `nid` é local, com o `cbSize` do tipo e o `szTip` terminado em zero
+    // (`fill_wide`); o shell o copia antes de voltar.
     unsafe {
         let _ = Shell_NotifyIconW(NIM_ADD, &nid);
     }
@@ -214,6 +237,8 @@ fn add_icon(hwnd: HWND) {
 
 fn update_icon(hwnd: HWND) {
     let nid = icon_data(hwnd);
+    // SAFETY: `nid` vive até a chamada voltar. Vem do `wndproc`, com o ícone dele vivo:
+    // o `run` só destrói os ícones depois do laço de mensagens.
     unsafe {
         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
     }
@@ -221,6 +246,8 @@ fn update_icon(hwnd: HWND) {
 
 fn remove_icon(hwnd: HWND) {
     let nid = NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() };
+    // SAFETY: `nid` é local; o shell só usa a janela e o `uID` para achar o ícone, e
+    // uma janela já destruída (fim do `run`) é erro dele, não memória inválida.
     unsafe {
         let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
     }
@@ -267,6 +294,7 @@ fn menu_entries() -> Vec<Entry> {
 
 fn show_menu(hwnd: HWND) {
     let mut pt = POINT::default();
+    // SAFETY: a posição é escrita em `pt`, local e já iniciado.
     unsafe {
         let _ = GetCursorPos(&mut pt);
     }
@@ -318,6 +346,8 @@ fn handle_command(hwnd: HWND, cmd: usize) {
             }
             settings::close();
             s.running.store(false, Ordering::Relaxed);
+            // SAFETY: chega aqui pelo `wndproc` ou pelo menu dele, na thread principal, que
+            // criou `hwnd` (o `DestroyWindow` exige a dona); já destruída, só falha.
             unsafe {
                 let _ = DestroyWindow(hwnd);
             }
@@ -326,6 +356,8 @@ fn handle_command(hwnd: HWND, cmd: usize) {
     }
 }
 
+/// # Safety
+/// Só o Windows a chama, como procedimento da janela criada no `run`.
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let tc = TASKBAR_CREATED.load(Ordering::Relaxed);
     match msg {
@@ -349,6 +381,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             LRESULT(0)
         }
         WM_DESTROY => {
+            // SAFETY: sem ponteiros; o `WM_QUIT` vai para a fila desta thread, a do laço do
+            // `run` (o procedimento roda na thread que criou a janela).
             unsafe { PostQuitMessage(0) };
             LRESULT(0)
         }
@@ -358,6 +392,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             add_icon(hwnd);
             LRESULT(0)
         }
+        // SAFETY: repassa sem mudança os quatro valores que o Windows entregou a este
+        // procedimento; nenhum `lParam` é lido como ponteiro aqui.
         _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
 }

@@ -49,6 +49,9 @@ fn save_png(name: &str, w: usize, h: usize, px: &[u32]) {
         buf.extend_from_slice(&[un(p & 0xff), un((p >> 8) & 0xff), un((p >> 16) & 0xff), a as u8]);
     }
     let path = out_dir().join(name);
+    // SAFETY: o COM fica ligado na thread do teste (sem `CoUninitialize`), e os objetos do WIC são locais
+    // dela. `buf` vai como fatia, com o tamanho que o `WritePixels` confere contra as linhas pedidas;
+    // `frame` e `fmt` são desta pilha e o `HSTRING` dura a chamada.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).unwrap();
@@ -521,6 +524,8 @@ fn control_colors() {
 #[ignore]
 fn card_mixer() {
     use crate::ui::Hit;
+    // SAFETY: o argumento reservado vai nulo. Sem `CoUninitialize`, o COM segue ligado até a thread do
+    // teste acabar, depois dos objetos de áudio que o `mixer::snapshot` cria.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
@@ -602,6 +607,8 @@ fn card_bars_cost() {
 #[ignore]
 fn readme_mixer() {
     use crate::shared::{MixApp, MixerState};
+    // SAFETY: o argumento reservado vai nulo. STA porque os ícones vêm do shell; sem `CoUninitialize`, o
+    // apartamento dura mais que os objetos que o `appicon` cria e solta.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
@@ -713,6 +720,8 @@ fn pill_covers() {
 #[ignore]
 fn card_launchers() {
     use crate::ui::Hit;
+    // SAFETY: o argumento reservado vai nulo. STA porque o `launchers::scan` lê a pasta Aplicativos do
+    // shell; o apartamento fica até a thread do teste acabar (sem `CoUninitialize`).
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
@@ -859,6 +868,9 @@ fn live_card() {
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::{PCWSTR, w};
     let name = std::env::var("TASKBEAT_LIVE_NAME").unwrap_or_else(|_| "card".into());
+    // SAFETY: as janelas são de outros processos e podem sumir: um `HWND` velho só dá erro, e os cliques
+    // postados levam números, não ponteiros. As saídas são desta pilha, com o tamanho; o `screen` é solto
+    // nesta thread. O `BitBlt` cai no DC do `surf`, e o `GdiFlush` o termina antes de ler os bits.
     unsafe {
         // Jogo ou vídeo em tela cheia em primeiro plano: não abre o card.
         let fg = GetForegroundWindow();
@@ -961,6 +973,9 @@ fn live_settings() {
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::{PCWSTR, w};
+    // SAFETY: a janela das configurações é de outro processo: se ela fechar, as chamadas falham, e as
+    // mensagens levam só coordenadas. `cr`, `c` e `o` são desta pilha; o `screen` é solto nesta thread, e
+    // o `GdiFlush` termina o `BitBlt` no `surf` antes de os bits serem lidos.
     unsafe {
         let win = FindWindowW(w!("TaskbeatSettings"), PCWSTR::null()).expect("abra as configurações antes");
         let s = GetDpiForWindow(win) as f32 / 96.0;

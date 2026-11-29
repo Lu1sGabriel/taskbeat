@@ -64,6 +64,8 @@ fn run(secs: Option<u64>) -> windows::core::Result<()> {
     use windows::core::HSTRING;
 
     // O WinRT pede o COM ligado na thread (MTA: o MediaPlayer tem as próprias).
+    // SAFETY: o argumento reservado vai nulo. Sem `CoUninitialize`, o COM segue ligado até o processo
+    // sair, depois de o `player` cair no fim desta função.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let path = std::env::temp_dir().join(format!("taskbeat-ci-{}.wav", std::process::id()));
     std::fs::write(&path, wav()).map_err(|e| windows::core::Error::new(windows::core::HRESULT(0x8000_4005u32 as i32), e.to_string()))?;

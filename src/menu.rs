@@ -477,94 +477,98 @@ impl State {
 
 // ---------------------------------------------------------------- janela
 
+/// # Safety
+/// Só o Windows chama, com as mensagens da janela do menu.
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    unsafe {
-        let xy = || ((lp.0 & 0xffff) as i16 as f32, ((lp.0 >> 16) & 0xffff) as i16 as f32);
-        match msg {
-            WM_MOUSEACTIVATE => return LRESULT(MA_ACTIVATE as isize),
-            WM_MOUSEMOVE => {
-                let (x, y) = xy();
-                with_state(|st| {
-                    let h = st.hit(x, y);
-                    if h != st.hot && (h.is_some() || !st.keyboard) {
-                        st.hot = h;
-                        st.keyboard = false;
-                        st.render();
-                    }
-                });
-                return LRESULT(0);
-            }
-            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_LBUTTONDBLCLK => {
-                let (x, y) = xy();
-                with_state(|st| {
-                    // Fora do cartão: fecha (o clique é "gasto" aqui, como nos menus do Windows).
-                    if !st.l.card.contains(x, y) {
-                        st.result = Some(None);
-                        return;
-                    }
-                    st.pressed = st.hit(x, y);
+    let xy = || ((lp.0 & 0xffff) as i16 as f32, ((lp.0 >> 16) & 0xffff) as i16 as f32);
+    match msg {
+        WM_MOUSEACTIVATE => return LRESULT(MA_ACTIVATE as isize),
+        WM_MOUSEMOVE => {
+            let (x, y) = xy();
+            with_state(|st| {
+                let h = st.hit(x, y);
+                if h != st.hot && (h.is_some() || !st.keyboard) {
+                    st.hot = h;
+                    st.keyboard = false;
                     st.render();
-                });
-                return LRESULT(0);
-            }
-            WM_LBUTTONUP | WM_RBUTTONUP => {
-                let (x, y) = xy();
-                with_state(|st| {
-                    let h = st.hit(x, y);
-                    if let Some(h) = h
-                        && st.pressed == Some(h)
-                    {
+                }
+            });
+            return LRESULT(0);
+        }
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_LBUTTONDBLCLK => {
+            let (x, y) = xy();
+            with_state(|st| {
+                // Fora do cartão: fecha (o clique é "gasto" aqui, como nos menus do Windows).
+                if !st.l.card.contains(x, y) {
+                    st.result = Some(None);
+                    return;
+                }
+                st.pressed = st.hit(x, y);
+                st.render();
+            });
+            return LRESULT(0);
+        }
+        WM_LBUTTONUP | WM_RBUTTONUP => {
+            let (x, y) = xy();
+            with_state(|st| {
+                let h = st.hit(x, y);
+                if let Some(h) = h
+                    && st.pressed == Some(h)
+                {
+                    st.activate(h);
+                }
+                st.pressed = None;
+                st.render();
+            });
+            return LRESULT(0);
+        }
+        WM_KEYDOWN => {
+            let vk = wp.0 as u16;
+            with_state(|st| {
+                if vk == VK_ESCAPE.0 {
+                    st.result = Some(None);
+                } else if vk == VK_DOWN.0 {
+                    st.move_key(1);
+                } else if vk == VK_UP.0 {
+                    st.move_key(-1);
+                } else if vk == VK_RETURN.0 || vk == VK_SPACE.0 {
+                    if let Some(h) = st.hot {
                         st.activate(h);
                     }
-                    st.pressed = None;
-                    st.render();
-                });
-                return LRESULT(0);
-            }
-            WM_KEYDOWN => {
-                let vk = wp.0 as u16;
-                with_state(|st| {
-                    if vk == VK_ESCAPE.0 {
-                        st.result = Some(None);
-                    } else if vk == VK_DOWN.0 {
-                        st.move_key(1);
-                    } else if vk == VK_UP.0 {
-                        st.move_key(-1);
-                    } else if vk == VK_RETURN.0 || vk == VK_SPACE.0 {
-                        if let Some(h) = st.hot {
-                            st.activate(h);
-                        }
-                    }
-                    st.render();
-                });
-                return LRESULT(0);
-            }
-            WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => {
+                }
+                st.render();
+            });
+            return LRESULT(0);
+        }
+        WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => {
+            with_state(|st| {
+                if st.result.is_none() {
+                    st.result = Some(None);
+                }
+            });
+        }
+        WM_CAPTURECHANGED => {
+            if HWND(lp.0 as *mut _) != hwnd {
                 with_state(|st| {
                     if st.result.is_none() {
                         st.result = Some(None);
                     }
                 });
             }
-            WM_CAPTURECHANGED => {
-                if HWND(lp.0 as *mut _) != hwnd {
-                    with_state(|st| {
-                        if st.result.is_none() {
-                            st.result = Some(None);
-                        }
-                    });
-                }
-                return LRESULT(0);
-            }
-            _ => {}
+            return LRESULT(0);
         }
-        DefWindowProcW(hwnd, msg, wp, lp)
+        _ => {}
     }
+    // SAFETY: os argumentos são os que o Windows entregou a este procedimento, sem mudança e na
+    // thread da janela; o código acima só lê o `lParam` como número.
+    unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
 }
 
 fn class() -> windows::core::PCWSTR {
     static ONCE: std::sync::Once = std::sync::Once::new();
     let name = w!("TaskbeatMenu");
+    // SAFETY: o nome da classe é literal e o `wndproc` é uma função, os dois `'static`; o
+    // `WNDCLASSEXW` só é lido na chamada, com o `cbSize` dele. O cursor é do sistema (compartilhado).
     ONCE.call_once(|| unsafe {
         let hinst: HINSTANCE = GetModuleHandleW(None).map(Into::into).unwrap_or_default();
         let wc = WNDCLASSEXW {
@@ -581,6 +585,8 @@ fn class() -> windows::core::PCWSTR {
 }
 
 fn monitor_info(pt: POINT) -> (RECT, f32) {
+    // SAFETY: o `MONITORINFO` (com o `cbSize` que a API confere) e os dois DPIs são desta pilha e
+    // só escritos durante as chamadas. Monitor que saiu nesse meio-tempo é erro: ficam os valores iniciais.
     unsafe {
         let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -611,6 +617,8 @@ pub fn popup(owner: HWND, entries: Vec<Entry>, anchor: Anchor, opts: Options, on
     let (x, y, dir) = place(&anchor, work, s, (cw, ch), None);
 
     let backdrop = capture_backdrop((x, y, cw, ch), 30.0 * s).map(Arc::new);
+    // SAFETY: a classe já está registrada (`class`), os textos são literais e não há `lpParam` para o
+    // `wndproc` ler. Um `owner` que já não exista faz a criação falhar.
     let hwnd = unsafe {
         let hinst: HINSTANCE = GetModuleHandleW(None).map(Into::into).unwrap_or_default();
         match CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, class(), w!("Taskbeat"), WS_POPUP, 0, 0, 1, 1, Some(owner), None, Some(hinst), None) {
@@ -646,6 +654,8 @@ pub fn popup(owner: HWND, entries: Vec<Entry>, anchor: Anchor, opts: Options, on
     });
     with_state(|st| st.render());
     let pacer = Pacer::new(Target::Event);
+    // SAFETY: a janela é desta thread, criada acima e destruída só no fim desta função. As mensagens que
+    // estas chamadas mandam voltam ao `wndproc`, e nenhum empréstimo do `STATE` está aberto aqui.
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
@@ -653,6 +663,7 @@ pub fn popup(owner: HWND, entries: Vec<Entry>, anchor: Anchor, opts: Options, on
         SetCapture(hwnd);
     }
     if let Some(p) = &pacer {
+        // SAFETY: só um ponto por valor; fora de todas as telas, vem o monitor mais perto.
         p.set_monitor(unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) });
     }
 
@@ -668,7 +679,11 @@ pub fn popup(owner: HWND, entries: Vec<Entry>, anchor: Anchor, opts: Options, on
         }
         let handles: Vec<HANDLE> = pacer.as_ref().map(|p| vec![p.event()]).unwrap_or_default();
         let timeout = if animating && pacer.is_none() { 16 } else { INFINITE };
+        // SAFETY: o evento em `handles` é do `pacer`, que só é solto depois do laço, e a fatia vai com o
+        // tamanho dela, viva até a espera voltar.
         let r = unsafe { MsgWaitForMultipleObjects(if handles.is_empty() { None } else { Some(&handles) }, false, timeout, QS_ALLINPUT) };
+        // SAFETY: `msg` é desta pilha, e cada mensagem vai ao `DispatchMessageW` como o `PeekMessageW` a
+        // deixou, na thread dona da fila.
         unsafe {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 if msg.message == WM_QUIT {
@@ -687,6 +702,7 @@ pub fn popup(owner: HWND, entries: Vec<Entry>, anchor: Anchor, opts: Options, on
         for id in keep {
             if let Some(new) = on_keep(id) {
                 let mut p = POINT::default();
+                // SAFETY: `p` é desta pilha e a API só escreve nele durante a chamada.
                 let cursor = unsafe { GetCursorPos(&mut p).is_ok() };
                 with_state(|st| {
                     st.replace_entries(new);
@@ -703,6 +719,8 @@ pub fn popup(owner: HWND, entries: Vec<Entry>, anchor: Anchor, opts: Options, on
         });
     }
     let result = STATE.with(|st| st.borrow_mut().take()).and_then(|st| st.result).flatten();
+    // SAFETY: a janela foi criada nesta thread, que é a única que pode destruí-la. O `STATE` já saiu do
+    // lugar: as mensagens do fim (`WM_CAPTURECHANGED`, `WM_DESTROY`) não acham estado nenhum.
     unsafe {
         if GetCapture() == hwnd {
             let _ = ReleaseCapture();

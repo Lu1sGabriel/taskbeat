@@ -173,6 +173,8 @@ mod imp {
     impl Drop for Handle {
         fn drop(&mut self) {
             if !self.0.is_null() {
+                // SAFETY: só o `open` cria um `Handle`, de um HINTERNET recém-aberto, e o tipo não tem `Clone`:
+                // é fechado uma vez só. Os filhos (`req`, `conn`) são declarados depois e caem antes.
                 unsafe {
                     let _ = WinHttpCloseHandle(self.0);
                 }
@@ -215,10 +217,15 @@ mod imp {
         let mut v = 0u32;
         let mut len = std::mem::size_of::<u32>() as u32;
         let mut idx = 0u32;
+        // SAFETY: o `req` emprestado está aberto. Com `WINHTTP_QUERY_FLAG_NUMBER` a API escreve um u32, e o
+        // `len` diz que é só isso que cabe em `v`; os três são desta pilha.
         unsafe { WinHttpQueryHeaders(req.0, info | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut v as *mut u32 as *mut _), &mut len, &mut idx).ok().map(|_| v) }
     }
 
     pub fn get(u: &Url, ua: &str, headers: &[(&str, &str)], max: usize, t: Timeouts) -> Result<Response, HttpError> {
+        // SAFETY: sessão síncrona (sem `WINHTTP_FLAG_ASYNC`): nenhum buffer é lido ou escrito depois que a
+        // chamada volta, e os textos temporários duram a instrução. Os três handles vivem até o fim. O
+        // `WinHttpReadData` escreve até `avail` bytes, o espaço que o `resize` acabou de abrir no `body`.
         unsafe {
             let session = open(WinHttpOpen(&HSTRING::from(ua), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0), "WinHttpOpen")?;
             let _ = WinHttpSetTimeouts(session.0, t.resolve_ms, t.connect_ms, t.send_ms, t.receive_ms);

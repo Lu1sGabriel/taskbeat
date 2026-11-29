@@ -17,6 +17,8 @@ use windows::core::{PCWSTR, w};
 /// Marca a thread atual como trabalho de segundo plano: EcoQoS (núcleos e
 /// frequências mais econômicos no Windows 11) e prioridade abaixo do normal.
 pub fn background_thread() {
+    // SAFETY: o pseudo-handle é sempre o desta thread e não se fecha; o `st` é o tipo que o
+    // `ThreadPowerThrottling` lê, com o tamanho dele, e vive até a chamada voltar.
     unsafe {
         let st = THREAD_POWER_THROTTLING_STATE {
             Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
@@ -52,11 +54,15 @@ pub fn windows_build() -> u32 {
         windows_core::link!("ntdll.dll" "system" fn RtlGetVersion(info: *mut OsVersionInfoW) -> i32);
         let mut info = OsVersionInfoW { size: std::mem::size_of::<OsVersionInfoW>() as u32, major: 0, minor: 0, build: 0, platform: 0, csd: [0; 128] };
         // STATUS_SUCCESS = 0.
+        // SAFETY: o `OsVersionInfoW` tem o desenho (`repr(C)`) do RTL_OSVERSIONINFOW, e o `size` dele diz
+        // ao sistema até onde pode escrever; `info` é desta pilha.
         if unsafe { RtlGetVersion(&mut info) } == 0 { info.build } else { 0 }
     })
 }
 
 pub fn trim_memory() {
+    // SAFETY: o pseudo-handle é o do próprio processo. Esvaziar o conjunto de trabalho não tira
+    // endereço nenhum do ar: as páginas voltam quando alguém as lê.
     unsafe {
         let _ = SetProcessWorkingSetSizeEx(GetCurrentProcess(), usize::MAX, usize::MAX, SETPROCESSWORKINGSETSIZEEX_FLAGS(0));
     }
@@ -157,11 +163,15 @@ fn ensure_luma(c: Rgb, brighten: bool, target: f32) -> Rgb {
 
 pub fn autostart_enabled() -> bool {
     let mut size: u32 = 0;
+    // SAFETY: chave predefinida e textos literais; sem buffer para os dados, a API só escreve o
+    // tamanho, no `size` desta pilha.
     let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, RRF_RT_REG_SZ, None, None, Some(&mut size)) };
     r == ERROR_SUCCESS
 }
 
 pub fn set_autostart(enable: bool) {
+    // SAFETY: chave predefinida e nomes literais. O `wide` vive até o `RegSetKeyValueW` voltar, e o
+    // tamanho passado é o dele em bytes (u16, com o NUL que o REG_SZ pede).
     unsafe {
         if enable {
             let Ok(exe) = std::env::current_exe() else { return };

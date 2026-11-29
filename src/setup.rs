@@ -166,6 +166,8 @@ fn opt_labels(mode: Mode) -> &'static [&'static str] {
 // ---------------------------------------------------------------- caminhos
 
 fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
+    // SAFETY: sem token, vale o usuário do processo, e `id` é só lido. O texto devolvido
+    // é nosso, termina em zero e é copiado para `s` antes do `CoTaskMemFree`.
     unsafe {
         let p = SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None).ok()?;
         let s = p.to_string().ok();
@@ -198,27 +200,33 @@ fn config_dir() -> Option<PathBuf> {
 
 pub(crate) fn reg_set_sz(key: &str, name: &str, value: &str) -> windows::core::Result<()> {
     let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `wide` vive até a chamada voltar e o tamanho é o dele em bytes (2 por
+    // letra), com o zero final que o `REG_SZ` pede.
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), REG_SZ.0, Some(wide.as_ptr() as _), (wide.len() * 2) as u32).ok() }
 }
 
 pub(crate) fn reg_set_dword(key: &str, name: &str, value: u32) -> windows::core::Result<()> {
+    // SAFETY: os 4 bytes lidos são os de `value` (um `u32`, o tamanho do `REG_DWORD`),
+    // que vive até a chamada voltar.
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), REG_DWORD.0, Some(&value as *const u32 as _), 4).ok() }
 }
 
 pub(crate) fn reg_get_sz(key: &str, name: &str) -> Option<String> {
-    unsafe {
-        let mut buf = vec![0u16; 1024];
-        let mut size = (buf.len() * 2) as u32;
-        let r = RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size));
-        if r != ERROR_SUCCESS {
-            return None;
-        }
-        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-        Some(String::from_utf16_lossy(&buf[..n]))
+    let mut buf = vec![0u16; 1024];
+    let mut size = (buf.len() * 2) as u32;
+    // SAFETY: `size` diz os bytes de `buf` (2 por letra), e um valor maior falha com
+    // `ERROR_MORE_DATA` sem escrever além deles; os dois são locais.
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as _), Some(&mut size)) };
+    if r != ERROR_SUCCESS {
+        return None;
     }
+    let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(String::from_utf16_lossy(&buf[..n]))
 }
 
 fn reg_delete_value(key: &str, name: &str) {
+    // SAFETY: o `HKEY_CURRENT_USER` é predefinido (não se abre nem fecha) e os dois
+    // `HSTRING` vivem até a chamada voltar; um valor que não existe é só um erro.
     unsafe {
         let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name));
     }
@@ -227,8 +235,11 @@ fn reg_delete_value(key: &str, name: &str) {
 // ---------------------------------------------------------------- app aberto
 
 fn other_taskbeat_pids() -> Vec<u32> {
+    // SAFETY: sem parâmetros; só lê o número deste processo.
     let me = unsafe { GetCurrentProcessId() };
     let mut out = Vec::new();
+    // SAFETY: o `dwSize` é o do tipo, então as duas consultas escrevem só em `e`, local.
+    // O `snap` é desta função: nada sai entre a criação e o `CloseHandle`.
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
         let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
@@ -248,6 +259,8 @@ fn other_taskbeat_pids() -> Vec<u32> {
 /// Fecha o Taskbeat aberto: pede pelo item "Sair" da bandeja e, se não fechar
 /// em 3 s, encerra o processo.
 fn stop_running_app() {
+    // SAFETY: a classe é um texto estático e o título nulo quer dizer "qualquer um". O
+    // `WM_COMMAND` leva só um número; se a janela fechar antes, o envio falha.
     unsafe {
         if let Ok(tray) = FindWindowW(w!("TaskbeatTray"), PCWSTR::null()) {
             let _ = PostMessageW(Some(tray), WM_COMMAND, WPARAM(ID_EXIT), LPARAM(0));
@@ -260,6 +273,8 @@ fn stop_running_app() {
         std::thread::sleep(Duration::from_millis(100));
     }
     for pid in other_taskbeat_pids() {
+        // SAFETY: `h` é aberto e fechado aqui, com os direitos que as duas chamadas
+        // pedem (`TERMINATE` e `SYNCHRONIZE`); um `pid` que já saiu falha ao abrir.
         unsafe {
             if let Ok(h) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) {
                 let _ = TerminateProcess(h, 0);
@@ -273,6 +288,9 @@ fn stop_running_app() {
 // ---------------------------------------------------------------- trabalho
 
 fn create_shortcut(link_path: &Path, exe: &Path, dir: &Path) -> windows::core::Result<()> {
+    // SAFETY: só o `install` chama isto, na thread do `start_work`, com o COM em STA: o
+    // `_com` de lá cai depois de `link` e `file`. Cada `HSTRING` vive até o método
+    // que o lê voltar, e o atalho copia os textos.
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         link.SetPath(&HSTRING::from(exe.as_os_str()))?;
@@ -394,6 +412,8 @@ pub(crate) fn register_browser_host(dir: &Path, exe: &Path) -> Result<(), String
 
 fn unregister_browser_host() {
     for key in crate::webext::registry_keys() {
+        // SAFETY: o nome da subchave vive até a chamada voltar, e a raiz predefinida não é
+        // fechada; se a chave não existe, é só um erro.
         unsafe {
             let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(key));
         }
@@ -405,6 +425,8 @@ fn uninstall(dir: &Path, wipe: bool) -> Result<(), String> {
     unregister_browser_host();
     stop_running_app();
     reg_delete_value(RUN_KEY, "Taskbeat");
+    // SAFETY: o `UNINSTALL_KEY` vira um `HSTRING` terminado em zero, vivo durante a
+    // chamada; sem ponteiro de saída.
     unsafe {
         let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(UNINSTALL_KEY));
     }
@@ -433,6 +455,9 @@ fn schedule_self_delete(dir: &Path) {
 }
 
 fn pick_folder(hwnd: HWND, current: &Path) -> Option<PathBuf> {
+    // SAFETY: chamado do `wndproc`, na thread do `run`, que tem o COM em STA até o `_com`
+    // cair. O diálogo e os itens têm contagem própria; o caminho do `GetDisplayName` é
+    // nosso, termina em zero e é copiado para `s` antes do `CoTaskMemFree`.
     unsafe {
         let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let opts = dlg.GetOptions().unwrap_or_default();
@@ -458,13 +483,17 @@ fn pick_folder(hwnd: HWND, current: &Path) -> Option<PathBuf> {
 
 pub fn run(mode: Mode) {
     let _com = crate::win::guard::ComInit::new(COINIT_APARTMENTTHREADED);
-    unsafe {
-        // Se já houver configurações (atualização), respeita o idioma escolhido.
-        if let Some(p) = Config::path() {
-            if let Some(cfg) = std::fs::read_to_string(p).ok().and_then(|s| toml::from_str::<Config>(&s).ok()) {
-                crate::i18n::apply(cfg.language);
-            }
+    // Se já houver configurações (atualização), respeita o idioma escolhido.
+    if let Some(p) = Config::path() {
+        if let Some(cfg) = std::fs::read_to_string(p).ok().and_then(|s| toml::from_str::<Config>(&s).ok()) {
+            crate::i18n::apply(cfg.language);
         }
+    }
+    // SAFETY: a thread que cria a janela é a que roda o laço e o `wndproc`. `wc` (com o
+    // `cbSize` do tipo), `rc`, `msg` e os textos vivem além das chamadas que os leem;
+    // o `resource_id(1)` é um número. O ícone não é `LR_SHARED`: é nosso e só é
+    // destruído depois do laço, com a janela já fechada.
+    unsafe {
         let Ok(module) = GetModuleHandleW(None) else { return };
         let hinst: HINSTANCE = module.into();
         let dpi = GetDpiForSystem().max(96);
@@ -884,6 +913,8 @@ impl St {
 // ---------------------------------------------------------------- eventos
 
 fn invalidate(hwnd: HWND) {
+    // SAFETY: sem retângulo, nenhum ponteiro é lido; `hwnd` é a janela do `wndproc` que
+    // chamou e, se já caiu, a chamada só falha.
     unsafe {
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
@@ -892,6 +923,8 @@ fn invalidate(hwnd: HWND) {
 fn start_work(st: &mut St) {
     st.phase = Phase::Working(Instant::now());
     st.result = None;
+    // SAFETY: sem função de callback, o timer só posta `WM_TIMER` para `st.hwnd`, e cai
+    // no `WM_DESTROY` dela.
     unsafe {
         SetTimer(Some(st.hwnd), TIMER, 16, None);
     }
@@ -904,6 +937,8 @@ fn start_work(st: &mut St) {
             Mode::Uninstall => uninstall(&dir, opts[0]),
         };
         *PENDING.lock().unwrap() = Some(r);
+        // SAFETY: `PostMessageW` aceita a janela de outra thread, e a mensagem não leva
+        // ponteiro (o resultado vai no `PENDING`); se a janela fechou, só falha.
         unsafe {
             let _ = PostMessageW(Some(HWND(hwnd as _)), WM_APP_DONE, WPARAM(0), LPARAM(0));
         }
@@ -940,7 +975,12 @@ fn primary(st: &mut St) -> bool {
     }
 }
 
+/// # Safety
+/// Só o Windows a chama, como procedimento da janela criada no `run`.
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // SAFETY: roda na thread do `run`, dona de `hwnd`, e nenhum `lParam` é lido como
+    // ponteiro. O `hdc` vale do `BeginPaint` ao `EndPaint`, o `surf.dc` enquanto a
+    // `surf` vive, e `ps`, `rc` e `tme` são locais; os cursores são do sistema.
     unsafe {
         match msg {
             WM_PAINT => {

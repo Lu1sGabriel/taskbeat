@@ -29,6 +29,9 @@ pub fn fetch(url: &str, max: u32) -> Option<Image> {
 fn decode_square(bytes: &[u8], max: u32) -> Option<Image> {
     use windows::Win32::Graphics::Imaging::*;
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    // SAFETY: o stream do WIC não copia os `bytes`, mas ele e tudo que o lê (`dec`, `frame`, `scaler`,
+    // `conv`) são locais e caem antes da volta, com `bytes` ainda emprestado. `buf` cobre exatamente o
+    // `px` (u8 não pede alinhamento), que ninguém mais toca até o `CopyPixels` voltar.
     unsafe {
         let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
         let stream = f.CreateStream().ok()?;
@@ -75,6 +78,8 @@ mod tests {
     /// Um PNG em memória vira o quadrado do meio, reduzido.
     #[test]
     fn decodifica_o_quadrado_do_meio() {
+        // SAFETY: o argumento reservado vai nulo. Sem `CoUninitialize`, o COM fica ligado até a thread do
+        // teste acabar, depois de os objetos do `decode_square` caírem.
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         }

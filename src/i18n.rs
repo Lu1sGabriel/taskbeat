@@ -61,6 +61,7 @@ pub fn lang() -> Lang {
 #[cfg(windows)]
 fn system_lang() -> Lang {
     // Idioma primário = 10 bits baixos do LANGID.
+    // SAFETY: sem argumentos: devolve o LANGID por valor e vale em qualquer thread.
     match unsafe { GetUserDefaultUILanguage() } & 0x3ff {
         0x16 => Lang::Pt,
         0x0a => Lang::Es,
