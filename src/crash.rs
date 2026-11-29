@@ -4,8 +4,9 @@
 //!
 //! - **Só falhas:** a mensagem, a linha do código, a thread e a pilha. Nada de
 //!   música, título ou caminho de arquivo: a mensagem de um panic pode citar o
-//!   texto que o causou (`&s[1..]` num título, o `Err` de um `unwrap`), então o
-//!   que vem entre aspas ou crases sai antes de gravar ([`redact`]).
+//!   que o causou (o `Err` de um `unwrap`, os dois lados de um `assert_eq`; as
+//!   versões antigas do Rust, até o texto de uma fatia inválida), então o que vem
+//!   entre aspas ou crases sai antes de gravar ([`redact`]).
 //! - **O gancho não pode falhar nem travar:** nenhuma trava nossa, nenhum
 //!   `unwrap`, nada na saída padrão (no host da extensão ela é o protocolo do
 //!   navegador). O que ele precisa do sistema é lido na instalação.
@@ -170,10 +171,16 @@ mod tests {
 
     #[test]
     fn a_mensagem_nao_leva_o_texto_citado() {
-        // Uma fatia no meio de um caractere cita o texto inteiro.
+        // Mensagens de verdade, do Rust em uso.
         let title = "Canção Secreta";
-        let r = std::panic::catch_unwind(|| title[..4].len());
-        assert!(r.is_err());
+        let text = |r: std::thread::Result<usize>| {
+            let e = r.unwrap_err();
+            e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap()
+        };
+        let slice = text(std::panic::catch_unwind(|| title[..4].len()));
+        assert!(slice.contains("char boundary") && !redact(&slice).contains("Secreta"), "{slice}");
+        let unwrap = text(std::panic::catch_unwind(|| std::hint::black_box(Err::<usize, String>(title.into())).unwrap()));
+        assert!(unwrap.contains("Secreta") && !redact(&unwrap).contains("Secreta"), "{unwrap}");
         let cases = [
             ("byte index 4 is not a char boundary; it is inside 'ç' (bytes 3..5) of `Canção Secreta`", "byte index 4 is not a char boundary; it is inside … (bytes 3..5) of …"),
             ("called `Result::unwrap()` on an `Err` value: Error { path: \"C:\\\\Músicas\\\\a.mp3\" }", "called Result::unwrap() on an Err value: Error { path: … }"),

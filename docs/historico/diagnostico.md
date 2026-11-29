@@ -64,8 +64,8 @@ no Mac.
   `~/Library/Logs/Taskbeat`, como antes.
 - Mensagem, linha, thread e pilha com endereços (a release não tem símbolos); o
   endereço de `crash::install` dá a base do executável.
-- `redact`: o que a mensagem cita entre aspas ou crases sai (uma fatia inválida
-  cita o texto inteiro, que pode ser um título).
+- `redact`: o que a mensagem cita entre aspas ou crases sai (o `Err` de um
+  `unwrap` e os lados de um `assert_eq` podem levar um título ou um caminho).
 - Instalado antes de qualquer thread no app, no instalador, no modo só
   configurações e no host da extensão. Teto de 256 KB, com uma cópia `.old`.
 - **Só panics do Rust:** violação de acesso, pilha estourada ou `abort` de outra
