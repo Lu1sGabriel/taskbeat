@@ -597,9 +597,17 @@ thread_local! {
     static FADE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
 }
 
+/// Como a letra é pintada: cor, opacidade e sombra (texto sem fundo).
+#[derive(Clone, Copy)]
+struct Paint {
+    c: Rgb,
+    a: f32,
+    shadow: bool,
+}
+
 /// Máscara com sombra (texto sem fundo).
-#[allow(clippy::too_many_arguments)]
-fn blit_text(cv: &mut Canvas, m: &crate::render::Mask, x: f32, y: f32, c: Rgb, a: f32, shadow: bool, s: f32) {
+fn blit_text(cv: &mut Canvas, m: &crate::render::Mask, x: f32, y: f32, p: Paint, s: f32) {
+    let Paint { c, a, shadow } = p;
     let a = a * FADE.with(|f| f.get());
     if a <= 0.003 {
         return;
@@ -636,10 +644,19 @@ fn font_px(tr: &mut TextRenderer, f: Font) -> f32 {
 }
 
 /// Máscara escalada `k` vezes em volta do ponto (`px`, `py`) dela, com canto
-/// superior esquerdo (sem escala) em (`x`, `y`). Bilinear, só na caixa de
-/// destino (a troca de linha dura uns 300 ms).
-#[allow(clippy::too_many_arguments)]
-fn blit_scaled(cv: &mut Canvas, m: &crate::render::Mask, x: f32, y: f32, px: f32, py: f32, k: f32, c: Rgb, a: f32) {
+/// superior esquerdo (sem escala) em (`x`, `y`).
+struct Scaled {
+    x: f32,
+    y: f32,
+    px: f32,
+    py: f32,
+    k: f32,
+}
+
+/// Máscara escalada. Bilinear, só na caixa de destino (a troca de linha dura
+/// uns 300 ms).
+fn blit_scaled(cv: &mut Canvas, m: &crate::render::Mask, at: &Scaled, c: Rgb, a: f32) {
+    let Scaled { x, y, px, py, k } = *at;
     let a = a * FADE.with(|f| f.get());
     if a <= 0.003 || m.w == 0 || m.h == 0 || k <= 0.01 {
         return;
@@ -668,25 +685,26 @@ fn blit_scaled(cv: &mut Canvas, m: &crate::render::Mask, x: f32, y: f32, px: f32
     }
 }
 
-/// Letra sincronizada em `r`: a linha em foco grande (em `anchor`, 0..1 da
-/// altura), as outras menores, apagadas e mais fracas quanto mais longe. As
-/// linhas apagadas quebram na mesma proporção da grande, então a troca é a
-/// mesma máscara crescendo ou encolhendo (e parada, cada uma na sua nitidez).
-#[allow(clippy::too_many_arguments)]
-fn synced(
-    cv: &mut Canvas,
-    tr: &mut TextRenderer,
-    r: RectF,
-    lines: &[Line],
-    focus: f32,
+/// Como as linhas da letra são desenhadas.
+struct LyrStyle {
+    /// Fonte da linha em foco e das outras (a letra simples usa a segunda).
     big: Font,
     dim: Font,
     center: bool,
     fg: Rgb,
+    /// Onde fica a linha em foco (0..1 da altura).
     anchor: f32,
     shadow: bool,
-    s: f32,
-) {
+}
+
+/// Letra sincronizada em `r`: a linha em foco grande (em `anchor`, 0..1 da
+/// altura), as outras menores, apagadas e mais fracas quanto mais longe. As
+/// linhas apagadas quebram na mesma proporção da grande, então a troca é a
+/// mesma máscara crescendo ou encolhendo (e parada, cada uma na sua nitidez).
+fn synced(ctx: &mut DrawCtx, r: RectF, lines: &[Line], focus: f32, st: &LyrStyle) {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
+    let LyrStyle { big, dim, center, fg, anchor, shadow } = *st;
     let n = lines.len();
     if n == 0 || r.w < 10.0 || r.h < 10.0 {
         return;
@@ -764,10 +782,10 @@ fn synced(
         }
         if e >= 0.999 {
             let m = big_m(tr, i);
-            blit_text(cv, &m, r.x, y - m.h as f32 / 2.0, fg, a, shadow, s);
+            blit_text(cv, &m, r.x, y - m.h as f32 / 2.0, Paint { c: fg, a, shadow }, s);
         } else if e <= 0.001 {
             let m = dim_m(tr, i);
-            blit_text(cv, &m, xd, y - m.h as f32 / 2.0, fg, a, shadow, s);
+            blit_text(cv, &m, xd, y - m.h as f32 / 2.0, Paint { c: fg, a, shadow }, s);
         } else {
             // No meio da troca: a máscara grande, escalada.
             let m = big_m(tr, i);
@@ -775,9 +793,9 @@ fn synced(
             let (px, py) = (if center { r.w / 2.0 } else { 0.0 }, m.h as f32 / 2.0);
             let top = y - m.h as f32 / 2.0;
             if shadow {
-                blit_scaled(cv, &m, r.x, top + 1.2 * s, px, py, k, [0.0; 3], 0.55 * a);
+                blit_scaled(cv, &m, &Scaled { x: r.x, y: top + 1.2 * s, px, py, k }, [0.0; 3], 0.55 * a);
             }
-            blit_scaled(cv, &m, r.x, top, px, py, k, fg, a);
+            blit_scaled(cv, &m, &Scaled { x: r.x, y: top, px, py, k }, fg, a);
         }
     }
     cv.set_clip(clip);
@@ -788,8 +806,10 @@ pub fn plain_height(tr: &mut TextRenderer, lines: &[String], font: Font, w: f32,
     lines.iter().map(|l| if l.is_empty() { 12.0 * s } else { tr.mask_wrapped(l, font, w as i32, 3, Align::Left).h as f32 + 3.0 * s }).sum()
 }
 
-#[allow(clippy::too_many_arguments)]
-fn plain(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, lines: &[String], scroll: f32, font: Font, center: bool, fg: Rgb, shadow: bool, s: f32) {
+fn plain(ctx: &mut DrawCtx, r: RectF, lines: &[String], scroll: f32, st: &LyrStyle) {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
+    let LyrStyle { dim: font, center, fg, shadow, .. } = *st;
     let align = if center { Align::Center } else { Align::Left };
     let clip = cv.clip_rect();
     cv.set_clip(clip.intersect(r));
@@ -804,7 +824,7 @@ fn plain(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, lines: &[String], scr
         if y + h > r.y && y < r.bottom() {
             let cy = y + h / 2.0;
             let edge = ((cy - r.y) / (h * 0.8)).min((r.bottom() - cy) / (h * 0.8)).clamp(0.0, 1.0);
-            blit_text(cv, &m, r.x, y, fg, 0.86 * edge, shadow, s);
+            blit_text(cv, &m, r.x, y, Paint { c: fg, a: 0.86 * edge, shadow }, s);
         }
         y += h + 3.0 * s;
         if y > r.bottom() {
@@ -815,8 +835,9 @@ fn plain(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, lines: &[String], scr
 }
 
 /// Mensagem centralizada (sem letra, procurando…).
-#[allow(clippy::too_many_arguments)]
-fn message_box(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, l: &Lyrics, present: bool, fg: Rgb, shadow: bool, s: f32, small: bool) {
+fn message_box(ctx: &mut DrawCtx, r: RectF, l: &Lyrics, present: bool, fg: Rgb, shadow: bool, small: bool) {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
     let (title, sub) = message(l, present);
     if title.is_empty() {
         return;
@@ -831,37 +852,48 @@ fn message_box(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, l: &Lyrics, pre
         y += 30.0 * s;
     }
     let m = tr.mask(&title, font, r.w as i32, th as i32, Align::Center);
-    blit_text(cv, &m, r.x, y, fg, 0.72, shadow, s);
+    blit_text(cv, &m, r.x, y, Paint { c: fg, a: 0.72, shadow }, s);
     if !sub.is_empty() && !small {
         let m = tr.mask(sub, Font::Caption, r.w as i32, (18.0 * s) as i32, Align::Center);
-        blit_text(cv, &m, r.x, y + th, fg, 0.5, shadow, s);
+        blit_text(cv, &m, r.x, y + th, Paint { c: fg, a: 0.5, shadow }, s);
     }
 }
 
+/// Fontes, lugar da linha em foco e cor da letra numa área.
+#[derive(Clone, Copy)]
+struct AreaSpec {
+    big: Font,
+    dim: Font,
+    anchor: f32,
+    fg: Rgb,
+    /// A mensagem (sem letra, procurando…) na versão pequena.
+    small_msg: bool,
+}
+
 /// A letra (ou a mensagem) na área `r`.
-#[allow(clippy::too_many_arguments)]
-fn lyrics_area(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, v: &View, big: Font, dim: Font, anchor: f32, fg: Rgb, small_msg: bool) {
+fn lyrics_area(ctx: &mut DrawCtx, r: RectF, v: &View, at: AreaSpec) {
     FADE.with(|f| f.set(v.lyr_alpha.clamp(0.0, 1.0)));
-    lyrics_area_inner(cv, tr, r, v, big, dim, anchor, fg, small_msg);
+    lyrics_area_inner(ctx, r, v, at);
     FADE.with(|f| f.set(1.0));
 }
 
-#[allow(clippy::too_many_arguments)]
-fn lyrics_area_inner(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, v: &View, big: Font, dim: Font, anchor: f32, fg: Rgb, small_msg: bool) {
-    let (s, lc) = (v.s, v.lc);
+fn lyrics_area_inner(ctx: &mut DrawCtx, r: RectF, v: &View, at: AreaSpec) {
+    let AreaSpec { big, dim, anchor, fg, small_msg } = at;
+    let (s, lc) = (ctx.s, v.lc);
     let shadow = lc.background == Background::None && !matches!(lc.layout, Layout::Player | Layout::PlayerLyrics);
     let center = lc.centered();
+    let st = LyrStyle { big, dim, center, fg, anchor, shadow };
     match v.frame.lyrics {
-        Lyrics::Synced(_) if v.media.present() => synced(cv, tr, r, v.frame.lines, v.frame.focus, big, dim, center, fg, anchor, shadow, s),
+        Lyrics::Synced(_) if v.media.present() => synced(ctx, r, v.frame.lines, v.frame.focus, &st),
         Lyrics::Plain(lines) if v.media.present() => {
-            plain(cv, tr, r, lines, v.frame.scroll, dim, center, fg, shadow, s);
+            plain(ctx, r, lines, v.frame.scroll, &st);
             // Selo "sem sincronia" no canto de cima.
             let label = crate::i18n::tr("sem sincronia");
-            let m = tr.mask(label, Font::Small, (r.w * 0.5) as i32, (16.0 * s) as i32, Align::Left);
+            let m = ctx.tr.mask(label, Font::Small, (r.w * 0.5) as i32, (16.0 * s) as i32, Align::Left);
             let x = r.right() - m.used_width();
-            blit_text(cv, &m, x, r.y - 2.0 * s, fg, 0.42, shadow, s);
+            blit_text(ctx.cv, &m, x, r.y - 2.0 * s, Paint { c: fg, a: 0.42, shadow }, s);
         }
-        l => message_box(cv, tr, r, l, v.media.present(), fg, shadow, s, small_msg),
+        l => message_box(ctx, r, l, v.media.present(), fg, shadow, small_msg),
     }
 }
 
@@ -985,10 +1017,10 @@ fn compact_header(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th:
             mi.title.clone()
         };
         let tm = tr.mask(&title, Font::Title, g.title.w as i32, g.title.h as i32, Align::Left);
-        blit_text(cv, &tm, g.title.x, g.title.y + dy, th.fg, alpha, shadow, s);
+        blit_text(cv, &tm, g.title.x, g.title.y + dy, Paint { c: th.fg, a: alpha, shadow }, s);
         if !mi.artist.is_empty() {
             let am = tr.mask(&mi.artist, Font::Subtitle, g.artist.w as i32, g.artist.h as i32, Align::Left);
-            blit_text(cv, &am, g.artist.x, g.artist.y + dy, th.fg, 0.7 * alpha, shadow, s);
+            blit_text(cv, &am, g.artist.x, g.artist.y + dy, Paint { c: th.fg, a: 0.7 * alpha, shadow }, s);
         }
     };
     if let Some((old, _)) = v.change {
@@ -1086,18 +1118,9 @@ thread_local! {
 
 /// Capa, título e artista da tela cheia (guardados entre quadros), com
 /// opacidade `alpha` e deslocados `dy` px (troca de música).
-#[allow(clippy::too_many_arguments)]
-fn fullscreen_left(
-    cv: &mut Canvas,
-    tr: &mut TextRenderer,
-    g: &Geo,
-    m: &MediaInfo,
-    art: Option<&crate::render::Image>,
-    th: &Theme,
-    s: f32,
-    alpha: f32,
-    dy: f32,
-) {
+fn fullscreen_left(ctx: &mut DrawCtx, g: &Geo, m: &MediaInfo, art: Option<&crate::render::Image>, th: &Theme, alpha: f32, dy: f32) {
+    let DrawCtx { cv, tr, s } = ctx;
+    let s = *s;
     if alpha <= 0.003 {
         return;
     }
@@ -1146,9 +1169,9 @@ fn fullscreen(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th: &Th
     let (s, m) = (v.s, v.media);
     let e = v.change.map(|(_, p)| ui::ease_out_cubic(p)).unwrap_or(1.0);
     if let Some((old, _)) = v.change {
-        fullscreen_left(cv, tr, g, old, old.art.as_deref(), th, s, 1.0 - e, -24.0 * s * e);
+        fullscreen_left(&mut DrawCtx { cv, tr, s }, g, old, old.art.as_deref(), th, 1.0 - e, -24.0 * s * e);
     }
-    fullscreen_left(cv, tr, g, m, v.hires.or(m.art.as_deref()), th, s, e, 24.0 * s * (1.0 - e));
+    fullscreen_left(&mut DrawCtx { cv, tr, s }, g, m, v.hires.or(m.art.as_deref()), th, e, 24.0 * s * (1.0 - e));
     let fg = [1.0; 3];
     // Progresso (clicável) e tempos.
     let hot = m.can_seek && (v.hover == Some(LHit::Card(Hit::Seek)) || v.it.drag == Some(Hit::Seek));
@@ -1209,17 +1232,25 @@ fn fullscreen(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th: &Th
         toggle(cv, tr, g.repeat, gl, v.pb.repeat != 0, Hit::Repeat);
     }
     // A letra, grande.
-    lyrics_area(cv, tr, g.lyr, v, g.big, g.dim, 0.44, fg, false);
+    lyrics_area(&mut DrawCtx { cv, tr, s }, g.lyr, v, AreaSpec { big: g.big, dim: g.dim, anchor: 0.44, fg, small_msg: false });
     // Sair da tela cheia.
     let hot = v.hover == Some(LHit::Full);
     cv.fill_round(g.full, g.full.h / 2.0, [1.0; 3], if hot { 0.20 } else { 0.10 });
     ui::solid_glyph(&mut DrawCtx { cv, tr, s }, g.full, "\u{E73F}", Ink { font: Font::IconSmall, c: fg, a: 1.0 });
 }
 
+/// Tracejado: grossura, traço e espaço (px).
+#[derive(Clone, Copy)]
+struct Dash {
+    width: f32,
+    dash: f32,
+    gap: f32,
+}
+
 /// Borda tracejada de um retângulo arredondado (os cantos inteiros, as
 /// retas em traços).
-#[allow(clippy::too_many_arguments)]
-fn dashed(cv: &mut Canvas, r: RectF, radius: f32, width: f32, dash: f32, gap: f32, c: Rgb, a: f32) {
+fn dashed(cv: &mut Canvas, r: RectF, radius: f32, d: Dash, c: Rgb, a: f32) {
+    let Dash { width, dash, gap } = d;
     let clip = cv.clip_rect();
     for (cx, cy) in [(r.x, r.y), (r.right() - radius, r.y), (r.x, r.bottom() - radius), (r.right() - radius, r.bottom() - radius)] {
         cv.set_clip(clip.intersect(RectF::new(cx - width, cy - width, radius + 2.0 * width, radius + 2.0 * width)));
@@ -1265,10 +1296,10 @@ pub fn draw_guides(cv: &mut Canvas, tr: &mut TextRenderer, slots: &[(RectF, &str
     for &(r, name, on) in slots {
         if on {
             cv.fill_round(r, radius, accent, 0.20);
-            dashed(cv, r, radius, 2.5 * s, 10.0 * s, 6.0 * s, accent, 1.0);
+            dashed(cv, r, radius, Dash { width: 2.5 * s, dash: 10.0 * s, gap: 6.0 * s }, accent, 1.0);
         } else {
             cv.fill_round(r, radius, [0.05, 0.05, 0.06], 0.28);
-            dashed(cv, r, radius, 2.0 * s, 9.0 * s, 7.0 * s, [1.0; 3], 0.70);
+            dashed(cv, r, radius, Dash { width: 2.0 * s, dash: 9.0 * s, gap: 7.0 * s }, [1.0; 3], 0.70);
         }
         let label = if on { crate::i18n::tr("Solte aqui") } else { name };
         let font = if on { Font::BodyStrong } else { Font::Caption };
@@ -1313,15 +1344,15 @@ pub fn draw(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View) {
                 if lc.layout == Layout::PlayerLyrics {
                     let top = g.lyr.y - 8.0 * v.s;
                     cv.fill_rrect(Edges { x0: g.lyr.x, y0: top, x1: g.lyr.right(), y1: top + v.s }, 0.0, 0.10, th.fg);
-                    lyrics_area(cv, tr, g.lyr, v, g.big, g.dim, 0.42, th.fg, false);
+                    lyrics_area(&mut DrawCtx { cv, tr, s: v.s }, g.lyr, v, AreaSpec { big: g.big, dim: g.dim, anchor: 0.42, fg: th.fg, small_msg: false });
                 }
             }
         }
         Layout::Compact => {
             compact_header(cv, tr, g, v, &th);
-            lyrics_area(cv, tr, g.lyr, v, g.big, g.dim, 0.40, th.fg, true);
+            lyrics_area(&mut DrawCtx { cv, tr, s: v.s }, g.lyr, v, AreaSpec { big: g.big, dim: g.dim, anchor: 0.40, fg: th.fg, small_msg: true });
         }
-        Layout::Lyrics => lyrics_area(cv, tr, g.lyr, v, g.big, g.dim, 0.5, th.fg, false),
+        Layout::Lyrics => lyrics_area(&mut DrawCtx { cv, tr, s: v.s }, g.lyr, v, AreaSpec { big: g.big, dim: g.dim, anchor: 0.5, fg: th.fg, small_msg: false }),
         Layout::Caption => caption(cv, tr, g, v, &th),
     }
     draw_toolbar(cv, tr, g, v);
@@ -1340,7 +1371,7 @@ fn caption(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th: &Theme
     if a.is_none() && b.is_none() {
         let (title, _) = message(v.frame.lyrics, v.media.present());
         let m = tr.mask(&title, g.big, r.w as i32, r.h as i32, Align::Center);
-        blit_text(cv, &m, r.x, r.y, th.fg, 0.75, shadow, s);
+        blit_text(cv, &m, r.x, r.y, Paint { c: th.fg, a: 0.75, shadow }, s);
         return;
     }
     let frac = v.frame.focus - v.frame.focus.floor();
@@ -1354,9 +1385,9 @@ fn caption(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th: &Theme
         let total = m.h as f32 + if next.is_empty() { 0.0 } else { n.h as f32 + 2.0 * s };
         let y = r.cy() - total / 2.0 + dy;
         let x = r.cx() - maxw as f32 / 2.0;
-        blit_text(cv, &m, x, y, th.fg, alpha, shadow, s);
+        blit_text(cv, &m, x, y, Paint { c: th.fg, a: alpha, shadow }, s);
         if !next.is_empty() {
-            blit_text(cv, &n, x, y + m.h as f32 + 2.0 * s, th.fg, 0.55 * alpha, shadow, s);
+            blit_text(cv, &n, x, y + m.h as f32 + 2.0 * s, Paint { c: th.fg, a: 0.55 * alpha, shadow }, s);
         }
     };
     let e = ui::ease_out_cubic(frac);

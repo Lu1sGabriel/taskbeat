@@ -111,8 +111,19 @@ fn sample(src: &[[f32; 3]], u: f32, v: f32) -> [f32; 3] {
 
 /// Uma camada: a capa girada `rot`, com lado `size` (px da grade), centrada
 /// em (cx, cy), misturada com opacidade `alpha` que some em círculo nas bordas.
-#[allow(clippy::too_many_arguments)]
-fn layer(field: &mut [[f32; 3]], lw: usize, lh: usize, src: &[[f32; 3]], cx: f32, cy: f32, size: f32, rot: f32, alpha: f32, flip: bool) {
+struct Spin {
+    cx: f32,
+    cy: f32,
+    size: f32,
+    rot: f32,
+    alpha: f32,
+    /// Espelhada na horizontal.
+    flip: bool,
+}
+
+/// Mistura a camada `at` no campo.
+fn layer(field: &mut [[f32; 3]], lw: usize, lh: usize, src: &[[f32; 3]], at: &Spin) {
+    let Spin { cx, cy, size, rot, alpha, flip } = *at;
     let (sn, cs) = rot.sin_cos();
     let half = size / 2.0;
     // Raios ao quadrado: até `r0` a camada é inteira (d ≤ 0,7); de `r1` (d ≥
@@ -185,11 +196,11 @@ fn field_into(src: &[[f32; 3]], lw: usize, lh: usize, t: f64, s: &mut Scratch, o
         (w / 2.0 + rx * a.cos(), h / 2.0 + ry * a.sin())
     };
     let (x1, y1) = orbit(26.0, 0.0, w * 0.30, h * 0.30);
-    layer(f, lw, lh, src, x1, y1, big * 0.95, -turn(t, 0.08), 0.85, false);
+    layer(f, lw, lh, src, &Spin { cx: x1, cy: y1, size: big * 0.95, rot: -turn(t, 0.08), alpha: 0.85, flip: false });
     let (x2, y2) = orbit(-34.0, 2.1, w * 0.34, h * 0.26);
-    layer(f, lw, lh, src, x2, y2, big * 0.80, turn(t, 0.06) + 1.3, 0.75, true);
+    layer(f, lw, lh, src, &Spin { cx: x2, cy: y2, size: big * 0.80, rot: turn(t, 0.06) + 1.3, alpha: 0.75, flip: true });
     let (x3, y3) = orbit(41.0, 4.2, w * 0.22, h * 0.34);
-    layer(f, lw, lh, src, x3, y3, big * 0.70, turn(t, 0.11) + 2.6, 0.65, false);
+    layer(f, lw, lh, src, &Spin { cx: x3, cy: y3, size: big * 0.70, rot: turn(t, 0.11) + 2.6, alpha: 0.65, flip: false });
     smooth(f, &mut s.tmp, lw, lh);
     // Película: escurece (mais embaixo e nas bordas) e satura um pouco.
     let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
