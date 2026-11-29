@@ -205,10 +205,10 @@ auditoria e deve ser confirmado ao abrir o PR.
 
    A Etapa 2 (páginas no card) já mexe em `ui.rs` e `overlay.rs`, então dividir
    antes evita conflito.
-8. **Funções com 8-11 argumentos** (23 casos marcados com
-   `#[allow(clippy::too_many_arguments)]`). Agrupar em structs de contexto
-   (`DrawCtx { cv, tr, s, look, cfg }`), o que também simplifica as assinaturas
-   das features novas.
+8. **Funções com 8-12 argumentos** (57 no Windows, e não 23: esse número só
+   contava o que não tinha `allow`). Agrupadas na etapa 2c em `DrawCtx { cv, tr,
+   s }`, `Ink` e structs com sentido próprio, o que também simplifica as
+   assinaturas das features novas.
 9. **Formatação.** `cargo fmt --check` aponta 2.383 trechos: o código segue um
    estilo próprio, com linhas longas. A decisão fica com você (ver "Decisões em
    aberto"). A recomendação é um `rustfmt.toml` (`max_width = 160`,

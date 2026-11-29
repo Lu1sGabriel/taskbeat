@@ -86,3 +86,8 @@ hora, memória, timers, o diálogo de Automação e o Core Audio.
 conta do `continuous`; não verificado); `media::shutdown` pode mandar SIGTERM a um PID reciclado (janela
 mínima); `licenses:` no `Target` sem uso.
 **Não verificado:** tudo em execução (só o CI compila, testa e tira prints).
+
+## 2.0 (branch `m2c`, etapa 2c, M2)
+
+- A divisão do `ui` e o `DrawCtx` (ver `windows.md`): mudam as chamadas do aviso de
+  Caps Lock (`OsdFrame`) e das prévias da ilha nas configurações (`PreviewSpec`).

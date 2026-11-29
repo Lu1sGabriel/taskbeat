@@ -66,6 +66,32 @@ feito, por área, em `docs/historico/`.
   roda o clippy com `CARGO_BUILD_WARNINGS=deny`: nenhum aviso passa. Nada de
   `cargo clippy --fix`, nem de `allow(dead_code)` do crate inteiro.
 
+- **A privacidade que sustenta um `SAFETY` não abre.** Um tipo fechado (`Class`,
+  `Surface`, `Msg`, `Plain`) fica inteiro num módulo só: tipo, campos e quem o
+  constrói. Nada de `pub(super)` em campo dele, nem de `pub(crate)` novo para
+  alcançá-lo de outro arquivo.
+
+## Módulos divididos
+
+- Em `ui`, `overlay`, `lyrics_overlay` e `settings`, os estados e os tipos comuns
+  ficam no `mod.rs`, com os campos privados (um filho enxerga o que é privado no
+  pai); entre irmãos, só `pub(super)`, e nunca no campo de um estado. O caminho de fora
+  é o do módulo
+  (`ui::text`, `overlay::spawn`), reexportado no `mod.rs`.
+
+## Desenho
+
+- `ui::DrawCtx { cv, tr, s }` vai por `&mut`; o texto e o ícone recebem um `Ink`
+  (fonte, cor, opacidade). Dentro de `cached_layer` o canvas é outro: monte um
+  `DrawCtx` com o `cv` da camada e o `tr` do de fora. O `s` costuma ser a escala do
+  `tr`, mas não sempre: os ícones em vetor escalam só por ele (a tela cheia da letra
+  passa `s * 1.6` e `s * 1.5`).
+- **Muitos `f32` seguidos trocados compilam:** structs de parâmetros sempre com os
+  campos nomeados, e nada de tupla ou `new` posicional com mais de três `f32`. O
+  clippy cobra o `too_many_arguments` (só a assinatura COM do `mixer.rs` sai).
+- `fill_rrect` recebe **bordas** (`Edges`), não o `RectF`: refazer `x + w` em
+  ponto flutuante muda pixel.
+
 ## Windows: recursos e COM
 
 - **Guardas:** `windows::core::Owned<T>` para `HBITMAP`, `HGDIOBJ`, `HICON`,

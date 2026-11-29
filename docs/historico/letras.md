@@ -42,3 +42,8 @@
   do app, com os prazos curtos dela e o `retry_after` do 429 (só no Windows:
   o `curl` não expõe o cabeçalho). O limite de tamanho vale durante a leitura
   também no `curl`. O cache confere a linha `#key` no `get` e poda ao gravar.
+
+## 2.0 (branch `m2c`, etapa 2c, M2)
+
+- `lyrics_overlay` dividido em módulos e o desenho da letra com `DrawCtx` e structs
+  de campos nomeados (ver `windows.md`). Nada muda na tela.

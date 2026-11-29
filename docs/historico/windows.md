@@ -160,3 +160,30 @@ ficam de fora).
 `appicon::from_apps_folder`; overlay e web-player pelo `window_aumid`); o `Drop`
 do `TextRenderer` solta o DC antes do alvo do Direct2D (sem efeito documentado);
 `update::install::restart` com `tray_hwnd` 0 não fecha o app.
+
+## 2.0 (branch `m2c`, etapa 2c, M2)
+
+Nenhum pixel, comportamento ou mensagem muda nesta etapa.
+
+**PR-35 a PR-38: divisão de `ui`, `overlay`, `lyrics_overlay` e `settings`.** Só
+código movido, por um script que separa os itens sem reescrever linha. A
+comparação dos itens por tokens (sem espaços, vírgulas finais, `pub(super)`, `use`,
+`mod` e o `//!` do topo) só acusa cabeçalhos repetidos (`impl X {`, `mod tests {`,
+`use super::*`), um `use` repetido que saiu do teste do `ui` e um comentário do
+`enum Key`, que citava um arquivo que saiu. Fora da conta: os `//!` e comentários de
+outros arquivos que citavam os arquivos antigos, os dois `#[path]` do `settings`, que
+saíram, e o `allow(unused_imports)` do Linux no reexporte do `ui/osd.rs`. Nenhum campo
+foi aberto, e nenhum `pub(crate)` novo. Arquivos além dos do plano:
+- `ui/theme.rs` e `ui/parts.rs`: cores e peças comuns;
+- `overlay/flyout.rs`: o card; o `overlay/acrylic.rs` guarda o `Surface` inteiro e
+  os cartões simples, porque o aviso de teclas lê os campos dele;
+- `lyrics_overlay/input.rs`: o mouse;
+- `settings/frames.rs`: o que anda a cada quadro.
+
+**PR-39: `DrawCtx`.** 57 funções no Windows (35 no Mac, as mesmas) tinham mais de
+7 argumentos. `DrawCtx` e `Ink`, e structs com sentido próprio: `Edges`, `Xform`,
+`FadeClip` (`render`); `PlayBtn`, `ToggleState`, `SliderPos`, `Finish`,
+`UpNextFrame`, `OsdFrame` e o `BgSpec`, que já existia (`ui`); `PreviewSpec` (ilha); `Paint`, `Scaled`,
+`LyrStyle`, `AreaSpec`, `Dash`, `Spin` (letras); `NavItem`, `Segments`, `Wall`,
+`CardSpot`, `LyricsPreview` (configurações); `Switch` (`look`). As chamadas foram
+trocadas por script, argumento a argumento, e conferidas pelas capturas.

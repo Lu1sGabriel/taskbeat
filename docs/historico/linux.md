@@ -123,3 +123,9 @@ o `pitch` do FreeType conferido antes da cópia; o tamanho do quadro conferido n
 (`has_events`, no X11 e no Wayland); sem o `ShmCompletion` ele podia não vir.
 
 **Pendente:** o `fd` do inotify não é fechado se a thread sair.
+
+## 2.0 (branch `m2c`, etapa 2c, M2)
+
+- A divisão do `ui` e o `DrawCtx` (ver `windows.md`): o Linux usa o `notch.rs` e
+  partes do `ui`. O aviso de teclas (`ui/osd.rs`) não é usado aqui, e o reexporte
+  dele leva `allow(unused_imports)` só no Linux.

@@ -89,3 +89,21 @@ script apaga o arquivo.
   `unchecked_time_subtraction`. Blocos sem `SAFETY`: Windows 336, Mac 96 e
   Linux 82 (com os `unsafe impl`) antes; 0 nos três depois.
 - Código morto: saiu o `allow` do crate inteiro.
+
+## 2.0 (branch `m2c`, etapa 2c, M2)
+
+**PR-34 `style: cargo fmt`** em dois commits:
+- `cc0f83f`: só o `rustfmt.toml` (`max_width = 160`, `use_small_heuristics =
+  "Max"`, as duas estáveis) e a saída do `cargo fmt` (72 arquivos). Conferido
+  numa cópia: o `cargo fmt` sobre o pai dele dá a mesma árvore.
+- `3a3b1e2`: `.git-blame-ignore-revs` com o hash completo do primeiro,
+  `cargo fmt --all --check` num passo só do `linux.yml` e a regra do merge commit.
+  Um arquivo desformatado de propósito (do Windows, do Mac e do Linux) derrubou o
+  comando, um por vez.
+
+**`too_many_arguments` volta a valer** no `[lints]`: o CI cobra.
+
+**Soak local:** o `LOCALAPPDATA` também vai para a pasta temporária e o
+`crash.log` é copiado antes de ela ser apagada. No `soak-local.sh`, o
+`XDG_STATE_HOME` (onde fica o `crash.log` do Linux) passa a ser temporário, e o do
+Mac tem a mesma cópia.

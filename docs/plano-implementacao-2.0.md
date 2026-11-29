@@ -480,18 +480,21 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
 
   | PR | De | Para |
   |---|---|---|
-  | PR-35 | `settings.rs` | `settings/{mod, window, layout, pages, preview, input, search}.rs` |
-  | PR-36 | `ui.rs` | `ui/{mod, layers, widget, card, mixer, hit}.rs` |
-  | PR-37 | `overlay.rs` | `overlay/{mod, window, frame_loop, input, acrylic}.rs` |
-  | PR-38 | `lyrics_overlay.rs` | `lyrics_overlay/{mod, window, draw}.rs` |
+  | PR-35 | `settings.rs` | `settings/{mod, model, window, layout, pages, preview, frames, input, search, lyrics_page, controls}.rs` |
+  | PR-36 | `ui.rs` | `ui/{mod, theme, parts, layers, icons, widget, card, mixer, osd, hit}.rs` |
+  | PR-37 | `overlay.rs` | `overlay/{mod, window, acrylic, frame_loop, flyout, input}.rs` |
+  | PR-38 | `lyrics_overlay.rs` | `lyrics_overlay/{mod, window, input, draw}.rs` |
 
 - Ordem: o 36 e o 37 antes do M3, que mexe em `ui` e `overlay`; o 35 antes do
   M7.
 
 **PR-39 `refactor(render): DrawCtx no lugar de 8-11 argumentos`** — M
-- `struct DrawCtx<'a> { cv: &'a mut Canvas, tr: &'a mut TextRenderer, s: f32,
-  look: &'a Look, cfg: &'a Config }`.
-- Remove os 23 `#[allow(clippy::too_many_arguments)]`.
+- `struct DrawCtx<'a, 'c> { cv: &'a mut Canvas<'c>, tr: &'a mut TextRenderer,
+  s: f32 }` e `struct Ink { font, c, a }`. Sem `look` nem `cfg`: as funções de
+  desenho comuns não usam a config, e textos e ícones não usam tema (ver a etapa
+  2c). O resto vira struct com sentido próprio.
+- São 57 funções no Windows (35 no Mac), e não 23: o primeiro número só contava o
+  que não tinha `allow`. Fica o da assinatura COM do `mixer.rs`.
 
 **Fim do M2:**
 - clippy limpo com `-D warnings` e fmt no CI;
