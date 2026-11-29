@@ -149,8 +149,15 @@ pub struct Island {
     /// Rascunho da asa direita (`nd::draw`).
     wing: Vec<u32>,
     last_pos_sec: u64,
-    /// Quadro desenhado mas ainda não mostrado (a janela não estava pronta).
+    /// Quadro desenhado mas ainda não mostrado (o `present` falhou), ou um pedido
+    /// de desenhar sem comparar com o último: o próximo não é pulado.
     dirty: bool,
+    /// A janela não estava pronta: só tentar de novo daqui a pouco, e desenhar
+    /// apenas se algo mudou.
+    retry: bool,
+    /// O último quadro mostrado era de uma animação: o seguinte mostra o fim dela
+    /// na área inteira.
+    last_moving: bool,
     full: bool,
     hidden: bool,
     /// Quadros por segundo pedidos (0 = parado).
@@ -215,6 +222,8 @@ impl Island {
             wing: Vec::new(),
             last_pos_sec: 0,
             dirty: false,
+            retry: false,
+            last_moving: false,
             full: true,
             hidden: true,
             rate: 0,
@@ -469,7 +478,7 @@ impl Island {
         if self.open_target {
             t = if t < 0 { 500 } else { t.min(500) };
         }
-        if self.dirty {
+        if self.dirty || self.retry {
             t = if t < 0 { 100 } else { t.min(100) };
         }
         t.min(i32::MAX as i64) as i32
@@ -500,9 +509,15 @@ impl Island {
 
     fn render(&mut self, force: bool) {
         if !self.win.ready() {
-            self.dirty = true;
+            // Nada foi desenhado: só falta tentar de novo. O `dirty` pularia a
+            // comparação com o último quadro, e um aviso do compositor com um
+            // quadro ainda pendente (o `release` do outro buffer chega logo
+            // depois do `commit`) virava um desenho igual por vblank, sem fim.
+            self.retry = true;
+            self.dirty |= force;
             return;
         }
+        self.retry = false;
         // No ritmo pedido: 30 quadros/s para as barras, 120 nas animações
         // (cada vblank do compositor acorda o laço; não desenha em todos).
         // Antes de tudo: o espectro avança uma vez por quadro desenhado.
@@ -563,7 +578,7 @@ impl Island {
         let it_same = self.last_it == Some(self.it);
         let pos_sec = if self.open_target { self.media.position_now() as u64 } else { 0 };
         // Card aberto e parado: só as barras mudam (e o tempo, a cada segundo).
-        let quiet_open = !force && !self.full && !self.dirty && !animating && open >= 0.999 && peek <= 0.0005 && it_same && self.last_still == Some(still);
+        let quiet_open = !force && !self.full && !self.dirty && !animating && !self.last_moving && open >= 0.999 && peek <= 0.0005 && it_same && self.last_still == Some(still);
         let region = if self.full {
             RectF::new(0.0, 0.0, l.w, l.h)
         } else if quiet_open {
@@ -663,6 +678,7 @@ impl Island {
         if shown {
             self.last_sig = Some(sig);
             self.last_still = Some(still);
+            self.last_moving = animating;
             self.last_it = Some(self.it);
             self.last_pos_sec = pos_sec;
             self.dirty = false;
@@ -898,4 +914,129 @@ pub fn run(shared: Arc<Shared>, rx: Receiver<App>) {
         }
     }
     shared.running.store(false, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::os::fd::RawFd;
+    use std::rc::Rc;
+
+    /// Uma janela de mentira: pronta ou não quando o teste manda, e anota cada
+    /// região mostrada.
+    #[derive(Clone, Default)]
+    struct Fake {
+        ready: Rc<Cell<bool>>,
+        shown: Rc<RefCell<Vec<(usize, usize, usize, usize)>>>,
+    }
+
+    impl Window for Fake {
+        fn name(&self) -> &'static str {
+            "teste"
+        }
+        fn fd(&self) -> RawFd {
+            -1
+        }
+        fn before_poll(&mut self) {}
+        fn after_poll(&mut self, _readable: bool) {}
+        fn take_events(&mut self) -> Vec<WinEv> {
+            Vec::new()
+        }
+        fn scale(&self) -> f32 {
+            1.0
+        }
+        fn fit(&self, w: f32, h: f32) -> (usize, usize) {
+            (w.ceil() as usize, h.ceil() as usize)
+        }
+        fn set_size(&mut self, _w: usize, _h: usize) {}
+        fn ready(&self) -> bool {
+            self.ready.get()
+        }
+        fn present(&mut self, _f: &[u32], _w: usize, _h: usize, region: (usize, usize, usize, usize)) -> bool {
+            self.shown.borrow_mut().push(region);
+            true
+        }
+        fn set_input(&mut self, _r: Option<RectF>) {}
+    }
+
+    /// A ilha parada, com o primeiro quadro (a área inteira) e o da área fechada
+    /// já mostrados.
+    fn island() -> (Island, Fake) {
+        let w = Fake::default();
+        w.ready.set(true);
+        let cfg = Config { always_show_widget: true, ..Config::default() };
+        let mut n = Island::new(Arc::new(Shared::new(cfg)), Box::new(w.clone()));
+        n.render(true);
+        n.render(false);
+        n.render(false);
+        assert_eq!(w.shown.borrow().len(), 2);
+        w.shown.borrow_mut().clear();
+        (n, w)
+    }
+
+    /// O compositor acorda o laço com um quadro ainda pendente (o `release` do
+    /// outro buffer): parada, a ilha não desenha de novo quando ele termina.
+    #[test]
+    fn parada_com_quadro_pendente_nao_redesenha() {
+        let (mut n, w) = island();
+        for _ in 0..10 {
+            w.ready.set(false);
+            n.schedule();
+            n.render(false);
+            assert_eq!(n.timeout(), 100, "só tenta de novo daqui a pouco");
+            w.ready.set(true);
+            n.schedule();
+            n.render(false);
+            assert_eq!(n.timeout(), -1, "nada a fazer: espera um evento");
+        }
+        assert_eq!(w.shown.borrow().len(), 0);
+    }
+
+    /// O que muda com a janela ocupada aparece quando ela libera.
+    #[test]
+    fn mudanca_com_a_janela_ocupada_nao_se_perde() {
+        let (mut n, w) = island();
+        w.ready.set(false);
+        n.volume.level = 0.37;
+        n.render(false);
+        w.ready.set(true);
+        n.render(false);
+        assert_eq!(w.shown.borrow().len(), 1, "volume");
+        // Um pedido sem comparar (`force`) também espera.
+        w.ready.set(false);
+        n.render(true);
+        w.ready.set(true);
+        n.render(false);
+        assert_eq!(w.shown.borrow().len(), 2, "force");
+        // E a superfície nova (`full`), na área inteira.
+        w.ready.set(false);
+        n.window_event(WinEv::Expose);
+        n.render(false);
+        w.ready.set(true);
+        n.render(false);
+        let full = (0, 0, n.layout.w as usize, n.layout.h as usize);
+        assert_eq!(w.shown.borrow().last(), Some(&full));
+    }
+
+    /// Card aberto e parado desenha só as barras; mas o quadro logo depois de uma
+    /// animação mostra o fim dela na área inteira.
+    #[test]
+    fn o_fim_da_animacao_aparece_com_o_card_aberto() {
+        let (mut n, w) = island();
+        n.media = crate::ui::sample_media();
+        n.media.playing = false;
+        n.open_target = true;
+        n.open = Anim { from: 1.0, to: 1.0, start: Instant::now(), dur: 0.0 };
+        n.change = Some((n.media.clone(), Instant::now()));
+        n.render(true);
+        let moving = *w.shown.borrow().last().unwrap();
+        n.change = None;
+        n.render(false);
+        assert_eq!(w.shown.borrow().last(), Some(&moving), "o último quadro é da mesma área");
+        let shown = w.shown.borrow().len();
+        n.render(false);
+        n.render(false);
+        assert!(w.shown.borrow().len() <= shown + 1, "e parado de novo");
+    }
 }
