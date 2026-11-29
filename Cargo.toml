@@ -5,6 +5,8 @@ license = "MIT"
 repository = "https://github.com/Lu1sGabriel/taskbeat"
 version = "1.4.2"
 edition = "2024"
+# A do rust-toolchain.toml: outra versão não é testada.
+rust-version = "1.100"
 
 [dependencies]
 realfft = "3.5"
@@ -51,7 +53,6 @@ objc2-core-text = "0.3.2"
 objc2-quartz-core = "0.3.2"
 objc2-core-audio = "0.3.2"
 objc2-core-audio-types = "0.3.2"
-objc2-core-video = "0.3.2"
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
 
@@ -77,6 +78,19 @@ image-webp = "0.2"
 # Teste de ponta a ponta do atualizador: aceita um servidor local e uma chave
 # de teste (variáveis TASKBEAT_UPDATE_*). Nunca usar nas releases.
 e2e = []
+
+# Um atributo no código vence estas linhas. Os outros avisos são os padrões.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+# Subtrair `Duration` de `Instant` pode dar panic (veja `clock.rs`).
+unchecked_time_subtraction = "warn"
+# O projeto prefere `if`s separados, cada um com o seu comentário.
+collapsible_if = "allow"
+# Até o `DrawCtx` (PR-39).
+too_many_arguments = "allow"
 
 [profile.release]
 opt-level = 3
