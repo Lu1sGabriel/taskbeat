@@ -68,7 +68,15 @@ pub fn trim_memory() {
     }
 }
 
-const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+/// Chave de "Iniciar com o Windows". Na instância de teste
+/// (`update::test_instance`) é outra, que o Windows não lê.
+fn run_key(instance: Option<&str>) -> String {
+    match instance {
+        Some(i) => format!(r"Software\Taskbeat-Test\{i}\Run"),
+        None => r"Software\Microsoft\Windows\CurrentVersion\Run".to_string(),
+    }
+}
+
 const RUN_VALUE: PCWSTR = w!("Taskbeat");
 const LEGACY_RUN_VALUE: PCWSTR = w!("TaskbarVisualizer");
 
@@ -167,15 +175,18 @@ fn ensure_luma(c: Rgb, brighten: bool, target: f32) -> Rgb {
 
 pub fn autostart_enabled() -> bool {
     let mut size: u32 = 0;
-    // SAFETY: chave predefinida e textos literais; sem buffer para os dados, a API só escreve o
-    // tamanho, no `size` desta pilha.
-    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, RRF_RT_REG_SZ, None, None, Some(&mut size)) };
+    let key = HSTRING::from(run_key(crate::update::test_instance().as_deref()));
+    // SAFETY: raiz predefinida, o `key` (com NUL) vive até a chamada voltar e o nome é literal;
+    // sem buffer para os dados, a API só escreve o tamanho, no `size` desta pilha.
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, &key, RUN_VALUE, RRF_RT_REG_SZ, None, None, Some(&mut size)) };
     r == ERROR_SUCCESS
 }
 
 pub fn set_autostart(enable: bool) {
-    // SAFETY: chave predefinida e nomes literais. O `wide` vive até o `RegSetKeyValueW` voltar, e o
-    // tamanho passado é o dele em bytes (u16, com o NUL que o REG_SZ pede).
+    let key = HSTRING::from(run_key(crate::update::test_instance().as_deref()));
+    // SAFETY: raiz predefinida, `key` (com NUL) viva até o fim da função e nomes literais. O
+    // `wide` vive até o `RegSetKeyValueW` voltar, e o tamanho passado é o dele em bytes (u16,
+    // com o NUL que o REG_SZ pede).
     unsafe {
         if enable {
             let Ok(exe) = std::env::current_exe() else { return };
@@ -183,15 +194,26 @@ pub fn set_autostart(enable: bool) {
             let wide: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
             let _ = RegSetKeyValueW(
                 HKEY_CURRENT_USER,
-                RUN_KEY,
+                &key,
                 RUN_VALUE,
                 REG_SZ.0,
                 Some(wide.as_ptr() as _),
                 (wide.len() * 2) as u32,
             );
         } else {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE);
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, RUN_VALUE);
         }
-        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, LEGACY_RUN_VALUE);
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, LEGACY_RUN_VALUE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_da_instancia_de_teste() {
+        assert_eq!(run_key(None), r"Software\Microsoft\Windows\CurrentVersion\Run");
+        assert_eq!(run_key(Some("e2e")), r"Software\Taskbeat-Test\e2e\Run");
     }
 }

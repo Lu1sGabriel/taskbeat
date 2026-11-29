@@ -399,6 +399,17 @@ pub fn test_env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
+/// Instância de teste (`TASKBEAT_INSTANCE`, o teste de ponta a ponta do
+/// atualizador): o que é da máquina ou da sessão e poderia tocar o Taskbeat de
+/// verdade ganha um nome próprio. Nas releases é sempre `None`.
+pub fn test_instance() -> Option<String> {
+    #[cfg(any(debug_assertions, feature = "e2e"))]
+    let i = test_env("TASKBEAT_INSTANCE");
+    #[cfg(not(any(debug_assertions, feature = "e2e")))]
+    let i = None;
+    i
+}
+
 fn config_dir() -> Option<PathBuf> {
     crate::config::Config::path().and_then(|p| p.parent().map(|d| d.to_path_buf()))
 }

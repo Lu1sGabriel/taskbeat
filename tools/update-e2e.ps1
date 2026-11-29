@@ -1,13 +1,20 @@
 # Teste de ponta a ponta do atualizador (Windows), num diretório de teste e
 # com um "GitHub" falso em 127.0.0.1. Nada é publicado; o Taskbeat instalado,
-# a config e "Apps instalados" de verdade não são tocados.
+# a config, o registro da extensão nos navegadores, "Iniciar com o Windows" e
+# "Apps instalados" de verdade não são tocados (e a última conferência lê o
+# registro de verdade, antes e depois, e falha se algo mudou; ela nunca escreve
+# nele, nem para desfazer). O que ainda aparece fora da pasta: um segundo ícone
+# na bandeja e o pop-up, enquanto roda, e a entrada que o Windows guarda de cada
+# executável que já pôs um ícone lá.
 #
 # 1. Compila duas cópias com `--features e2e` (aceita o servidor local e uma
 #    chave de teste): a "instalada", na versão do Cargo.toml, e a "nova".
 # 2. Gera uma chave descartável e assina a nova com o mesmo código do
 #    build-installer.ps1.
-# 3. Abre a cópia instalada isolada: APPDATA, LOCALAPPDATA, instância única e
-#    chave de "Apps instalados" próprias; sem widget nem aviso de teclas.
+# 3. Abre a cópia instalada isolada: APPDATA, LOCALAPPDATA e, pelo
+#    TASKBEAT_INSTANCE, instância única, pipe e evento da extensão e as chaves
+#    do registro (Software\Taskbeat-Test) próprios; sem widget, aviso de teclas
+#    nem atalho global.
 # 4. Espera o pop-up, clica em "Atualizar agora" e confere: exe trocado,
 #    processo novo na versão nova, "Apps instalados", Taskbeat.old apagado.
 # 5. Releases com o exe alterado depois de assinado, sem .sig, assinada por
@@ -15,7 +22,8 @@
 #    o registro diz por quê.
 #
 # Uso (PowerShell 7): .\tools\update-e2e.ps1 [-Root pasta] [-Port 8765] [-SkipBuild]
-# Capturas do pop-up e registros ficam em <Root>.
+# Capturas do pop-up e registros ficam em <Root>, que é esvaziada no começo (só
+# uma pasta nova, vazia ou criada por este script).
 param(
     [string]$Root = (Join-Path ([System.IO.Path]::GetTempPath()) 'taskbeat-update-e2e'),
     [int]$Port = 8765,
@@ -25,6 +33,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 . (Join-Path $PSScriptRoot 'update-signing.ps1')
+
+# Caminho completo: o Stop-TestApps só fecha o que roda dentro dele.
+$Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root).TrimEnd('\')
+if ([WildcardPattern]::ContainsWildcardCharacters($Root) -or $Root -match '^[A-Za-z]:$') { throw "-Root inválido: $Root (curinga ou raiz de unidade)" }
+$marker = Join-Path $Root '.taskbeat-e2e'
+if ((Get-ChildItem -LiteralPath $Root -Force -ErrorAction SilentlyContinue) -and -not (Test-Path -LiteralPath $marker)) { throw "$Root não está vazia e não é uma pasta deste teste: não esvazio" }
 
 Add-Type -AssemblyName System.Drawing
 if (-not ('E2E' -as [type])) {
@@ -103,10 +117,42 @@ function Click([IntPtr]$hwnd, [int]$x, [int]$y) {
 }
 
 function Stop-TestApps {
-    $ps = @(Get-Process taskbeat -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase) })
+    $ps = @(Get-Process taskbeat -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$Root\", [StringComparison]::OrdinalIgnoreCase) })
     $ps | Stop-Process -Force
     $ps | ForEach-Object { $_.WaitForExit(5000) | Out-Null }
     Start-Sleep -Milliseconds 300
+}
+
+# O que a cópia de teste não pode mudar no registro de verdade (só leitura).
+$browsers = 'Google\Chrome', 'Chromium', 'Microsoft\Edge'
+$hostKey = 'NativeMessagingHosts\com.taskbeat.ytmusic'
+function Get-RealRegistry {
+    $values = {
+        param($key, $names)
+        $k = Get-Item -LiteralPath $key -ErrorAction SilentlyContinue
+        if (-not $k) { return "$key = (sem a chave)" }
+        foreach ($n in ($names ?? ($k.GetValueNames() | Sort-Object))) {
+            # Cru: sem isto, um REG_EXPAND_SZ viria com as variáveis trocadas.
+            $v = $k.GetValue($n, $null, 'DoNotExpandEnvironmentNames')
+            "$key [$n] = $(if ($null -eq $v) { '(sem o valor)' } else { "$($k.GetValueKind($n)): $v" })"
+        }
+    }
+    foreach ($b in $browsers) { & $values "HKCU:\Software\$b\$hostKey" }
+    # Os dois valores que o app grava ou limpa; os dos outros programas mudam sozinhos.
+    & $values 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' @('Taskbeat', 'TaskbarVisualizer')
+    & $values 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Taskbeat'
+}
+
+# Os executáveis do -SkipBuild têm de ser os deste código: a pasta padrão é a
+# mesma em todos os worktrees, e um de antes do isolamento mexeria no registro
+# de verdade.
+function Get-SourceHash {
+    # (O `-Recurse` num arquivo procuraria o nome dele no repositório inteiro.)
+    $files = @('src', 'assets', 'extension' | ForEach-Object { Get-ChildItem (Join-Path $repo $_) -Recurse -File }) +
+        @('Cargo.toml', 'Cargo.lock', 'build.rs' | ForEach-Object { Get-Item (Join-Path $repo $_) })
+    $lines = $files | ForEach-Object { "$($_.FullName) $([Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($_.FullName))))" } | Sort-Object
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($lines -join "`n")
+    [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes))
 }
 
 # ---------------------------------------------------------------- preparo
@@ -121,14 +167,19 @@ $bad = "$($Matches[1]).$($Matches[2]).$([int]$Matches[3] + 2)"
 Stop-TestApps
 # Com -SkipBuild, reaproveita os executáveis da última vez (pasta bin).
 $clean = Wait-Until {
-    if (Test-Path $Root) { Get-ChildItem $Root -Force | Where-Object { -not ($SkipBuild -and $_.Name -eq 'bin') } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
-    -not (Test-Path $Root) -or -not (Get-ChildItem $Root -Force | Where-Object { $_.Name -ne 'bin' })
+    if (Test-Path $Root) { Get-ChildItem $Root -Force | Where-Object { $_.Name -ne '.taskbeat-e2e' -and -not ($SkipBuild -and $_.Name -eq 'bin') } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+    -not (Test-Path $Root) -or -not (Get-ChildItem $Root -Force | Where-Object { $_.Name -notin 'bin', '.taskbeat-e2e' })
 } 10
 if (-not $clean) { throw "não deu para limpar $Root (algum arquivo em uso?)" }
+New-Item -ItemType Directory -Force $Root | Out-Null
+New-Item -ItemType File -Force $marker | Out-Null
 foreach ($d in 'bin', 'keys', 'install', 'appdata\Taskbeat', 'localappdata', 'www', 'shots') { New-Item -ItemType Directory -Force (Join-Path $Root $d) | Out-Null }
 
 $target = Join-Path $repo 'target\e2e'
+$built = Join-Path $Root 'bin\codigo.txt'
 if (-not $SkipBuild) {
+    if (Test-Path -LiteralPath $built) { Remove-Item -LiteralPath $built }
+    $source = Get-SourceHash
     foreach ($v in $old, $new) {
         "Compilando $v (release, --features e2e)…"
         $env:TASKBEAT_E2E_VERSION = $v
@@ -137,8 +188,12 @@ if (-not $SkipBuild) {
         Copy-Item (Join-Path $target 'release\taskbeat.exe') (Join-Path $Root "bin\$v.exe")
     }
     Remove-Item Env:TASKBEAT_E2E_VERSION
+    if ((Get-SourceHash) -ne $source) { throw 'o código mudou durante a compilação' }
+    Set-Content -LiteralPath $built $source
 } elseif (-not ((Test-Path (Join-Path $Root "bin\$old.exe")) -and (Test-Path (Join-Path $Root "bin\$new.exe")))) {
     throw "sem executáveis de uma execução anterior em $Root (pasta bin): rode sem -SkipBuild"
+} elseif ((Get-Content -LiteralPath $built -ErrorAction SilentlyContinue) -ne (Get-SourceHash)) {
+    throw "os executáveis de $Root não são deste código: rode sem -SkipBuild"
 }
 
 & (Join-Path $PSScriptRoot 'new-update-key.ps1') -KeyFile (Join-Path $Root 'keys\e2e.pem') -PublicFile (Join-Path $Root 'keys\e2e-pub.txt') -NoPassword | Out-Null
@@ -146,7 +201,8 @@ if (-not $SkipBuild) {
 $pub = Get-EmbeddedPublicKey (Join-Path $Root 'keys\e2e-pub.txt')
 $otherPub = Get-EmbeddedPublicKey (Join-Path $Root 'keys\outra-pub.txt')
 
-# Config isolada: sem widget, sem aviso de teclas, sem barras; em português.
+# Config isolada: sem widget, sem aviso de teclas, sem barras, sem atalho
+# global; em português.
 @"
 show_media = false
 always_show_widget = false
@@ -160,9 +216,14 @@ language = "pt"
 update_check = true
 update_auto = false
 version = 5
+
+[lyrics]
+show = false
+hotkey = "off"
 "@ | Set-Content (Join-Path $Root 'appdata\Taskbeat\config.toml') -Encoding utf8NoBOM
 
-$regKey = 'HKCU:\Software\Taskbeat-Test\e2e\Uninstall'
+$testKey = 'HKCU:\Software\Taskbeat-Test\e2e'
+$regKey = "$testKey\Uninstall"
 $api = "http://127.0.0.1:$Port/repos/Lu1sGabriel/taskbeat"
 $appEnv = @{
     APPDATA                = (Join-Path $Root 'appdata')
@@ -211,6 +272,11 @@ function Reset-Install {
     Remove-Item (Join-Path $Root 'appdata\Taskbeat\update.toml'), $log -ErrorAction SilentlyContinue
 }
 
+# Logo antes de abrir a cópia de teste (a compilação leva minutos).
+[string[]]$realBefore = Get-RealRegistry
+$stuck = @($realBefore | Where-Object { $_.Contains("$Root\", [StringComparison]::OrdinalIgnoreCase) })
+if ($stuck) { throw "o registro de verdade aponta para a pasta de teste (uma execução antiga?); não mexo nele: $($stuck -join '; ')" }
+
 $server = Start-Process python -ArgumentList '-I', '-m', 'http.server', $Port, '--bind', '127.0.0.1', '--directory', (Join-Path $Root 'www') -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $Root 'server.log')
 Start-Sleep -Seconds 1
 try {
@@ -255,6 +321,9 @@ try {
     $oldGone = Wait-Until { -not (Test-Path (Join-Path $Root 'install\Taskbeat.old')) } 15
     Check 'Taskbeat.old apagado na abertura' ([bool]$oldGone)
     Check 'licenças gravadas pela versão nova' (Test-Path (Join-Path $Root 'install\LICENSE.txt'))
+    $manifest = Join-Path $Root 'install\browser-host.json'
+    $hosts = Wait-Until { @($browsers | Where-Object { (Get-Item "$testKey\$_\$hostKey" -ErrorAction SilentlyContinue)?.GetValue('') -eq $manifest }).Count -eq $browsers.Count } 15
+    Check 'extensão registrada só nas chaves de teste' ([bool]$hosts -and (Test-Path $manifest))
     Check 'download apagado depois de instalar' (-not (Test-Path (Join-Path $Root 'localappdata\Taskbeat\Updates')))
     $text = Get-Content $log -Raw -ErrorAction SilentlyContinue
     Check 'registro: instalado e atualizado' ($text -match "instalado: $([regex]::Escape($new))" -and $text -match "atualizado de $([regex]::Escape($old)) para $([regex]::Escape($new))")
@@ -295,6 +364,11 @@ finally {
     Stop-TestApps
     if ($server -and -not $server.HasExited) { Stop-Process $server -Force }
     Remove-Item -Recurse -Force 'HKCU:\Software\Taskbeat-Test' -ErrorAction SilentlyContinue
+    # Letra por letra (o Compare-Object ignora maiúsculas).
+    [string[]]$realAfter = Get-RealRegistry
+    $changed = @($realBefore | Where-Object { [Array]::IndexOf($realAfter, $_) -lt 0 } | ForEach-Object { "antes: $_" }) +
+        @($realAfter | Where-Object { [Array]::IndexOf($realBefore, $_) -lt 0 } | ForEach-Object { "depois: $_" })
+    Check 'registro de verdade igual (extensão, Run, "Apps instalados")' ($changed.Count -eq 0) ($changed -join '; ')
 }
 
 $failed = @($results | Where-Object { -not $_.Ok })

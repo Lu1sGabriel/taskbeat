@@ -35,3 +35,20 @@
   próprio (`View::Installed`), que manda sair pela bandeja antes (a antiga segura
   a instância única). A versão já instalada não é baixada nem oferecida de novo
   enquanto o executável estiver no lugar.
+
+**`fix(atualizacao): teste de ponta a ponta sem tocar o registro da extensão`**
+- O registro da extensão na abertura (`install::after_start`, da 1.4) não olhava o
+  `TASKBEAT_INSTANCE`: a cópia de teste punha as chaves de verdade do Chrome, do
+  Chromium e do Edge apontando para a pasta de teste, e o script não desfazia.
+- `update::test_instance` (`None` fixo nas releases): as chaves da extensão, o
+  pipe e o evento dela (`webext.rs`) e o "Iniciar com o Windows" (`system.rs`) têm
+  nome próprio na instância de teste, como a instância única e "Apps instalados"
+  já tinham. Recurso novo que grave fora da pasta do app entra nessa lista.
+- `tools/update-e2e.ps1`: lê o registro de verdade antes e depois e falha se algo
+  mudou (nunca escreve nele); só fecha o que roda **dentro** do `-Root` (a
+  comparação não tinha a barra); só esvazia uma pasta nova, vazia ou com o marcador
+  dele; recusa no `-SkipBuild` executáveis de outro código (hash: a pasta padrão é
+  comum a todos os worktrees); sem o atalho global da letra.
+- Fora do caminho do teste e ainda sem instância: o instalador e o desinstalador
+  (`setup.rs`: `Run`, "Apps instalados", atalhos e fechar o app aberto). Continua
+  aparecendo um segundo ícone na bandeja enquanto o teste roda.

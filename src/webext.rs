@@ -510,14 +510,24 @@ fn user_and_session() -> Option<(String, u32)> {
     Some((user?, if ok { session } else { 0 }))
 }
 
-/// Pipe desta sessão do Windows (o nome de pipe vale para a máquina toda).
-fn pipe_name(session: u32) -> String {
-    format!(r"\\.\pipe\Taskbeat.Extension.{session}")
+/// Pipe desta sessão do Windows (o nome de pipe vale para a máquina toda). Na
+/// instância de teste (`update::test_instance`) é outro: o navegador não chega
+/// nela, nem com o Taskbeat de verdade fechado.
+fn pipe_name(session: u32, instance: Option<&str>) -> String {
+    match instance {
+        Some(i) => format!(r"\\.\pipe\Taskbeat.Extension.{session}.{i}"),
+        None => format!(r"\\.\pipe\Taskbeat.Extension.{session}"),
+    }
 }
 
 /// Evento que o Taskbeat sinaliza a cada vez que o pipe fica pronto para uma
 /// conexão nova (o host espera por ele em vez de tentar de tempos em tempos).
-const READY_EVENT: &str = r"Local\Taskbeat.Extension.Ready";
+fn ready_event(instance: Option<&str>) -> String {
+    match instance {
+        Some(i) => format!(r"Local\Taskbeat.Extension.Ready.{i}"),
+        None => r"Local\Taskbeat.Extension.Ready".to_string(),
+    }
+}
 
 // ---------------------------------------------------------------- Taskbeat (servidor)
 
@@ -534,7 +544,8 @@ pub fn spawn(shared: Arc<Shared>) {
 
 fn serve(shared: &Arc<Shared>) -> io::Result<()> {
     let (sid, session) = user_and_session().ok_or_else(|| io::Error::other("usuário"))?;
-    let name = HSTRING::from(pipe_name(session));
+    let instance = crate::update::test_instance();
+    let name = HSTRING::from(pipe_name(session, instance.as_deref()));
     // Só este usuário (e o sistema) abre o pipe.
     let mut sd = PSECURITY_DESCRIPTOR::default();
     // SAFETY: o texto é um `HSTRING` temporário, vivo até a chamada voltar, e `sd` é local; o
@@ -547,7 +558,7 @@ fn serve(shared: &Arc<Shared>) -> io::Result<()> {
     let sa = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: false.into() };
     // SAFETY: se um host já criou o evento com este nome, o Windows abre o mesmo, mas o handle
     // devolvido é só nosso, e o `Owned` o fecha no fim de `serve()`.
-    let ready = unsafe { Owned::new(CreateEventW(None, true, false, &HSTRING::from(READY_EVENT)).map_err(win_err)?) };
+    let ready = unsafe { Owned::new(CreateEventW(None, true, false, &HSTRING::from(ready_event(instance.as_deref()))).map_err(win_err)?) };
     let mut first = true;
     let mut tries = 0;
     while shared.is_running() {
@@ -701,9 +712,10 @@ fn host_pipe(slot: &Mutex<Option<Arc<Pipe>>>) {
         std::process::exit(0);
     }
     let Some((_, session)) = user_and_session() else { return };
-    let name = HSTRING::from(pipe_name(session));
+    let instance = crate::update::test_instance();
+    let name = HSTRING::from(pipe_name(session, instance.as_deref()));
     // SAFETY: o nome é um `HSTRING` temporário, vivo até a chamada voltar; sem atributos.
-    let Ok(ready) = (unsafe { CreateEventW(None, true, false, &HSTRING::from(READY_EVENT)) }) else { return };
+    let Ok(ready) = (unsafe { CreateEventW(None, true, false, &HSTRING::from(ready_event(instance.as_deref()))) }) else { return };
     // SAFETY: o handle da linha acima, que ninguém mais tem; fecha quando o `host_pipe` sai.
     let ready = unsafe { Owned::new(ready) };
     loop {
@@ -776,9 +788,18 @@ pub fn host_manifest(exe: &std::path::Path) -> String {
 
 /// Chaves do registro (em HKCU) onde os navegadores procuram o host. O Brave
 /// e outros Chromium no Windows leem a do Chrome (conferido no `chrome.dll`
-/// do Brave: só `Google\Chrome` e `Chromium`); o Edge tem a dele.
+/// do Brave: só `Google\Chrome` e `Chromium`); o Edge tem a dele. Na instância
+/// de teste ficam onde nenhum navegador lê.
 pub fn registry_keys() -> [String; 3] {
-    [r"Software\Google\Chrome", r"Software\Chromium", r"Software\Microsoft\Edge"].map(|b| format!(r"{b}\NativeMessagingHosts\{HOST_NAME}"))
+    registry_keys_for(crate::update::test_instance().as_deref())
+}
+
+fn registry_keys_for(instance: Option<&str>) -> [String; 3] {
+    let root = match instance {
+        Some(i) => format!(r"Software\Taskbeat-Test\{i}"),
+        None => "Software".to_string(),
+    };
+    [r"Google\Chrome", "Chromium", r"Microsoft\Edge"].map(|b| format!(r"{root}\{b}\NativeMessagingHosts\{HOST_NAME}"))
 }
 
 #[cfg(test)]
@@ -874,6 +895,28 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sem instância, os nomes de sempre, por extenso (o navegador e as versões
+    /// já instaladas contam com eles); com ela, nenhum dos de verdade.
+    #[test]
+    fn nomes_da_instancia_de_teste() {
+        let real = [
+            r"Software\Google\Chrome\NativeMessagingHosts\com.taskbeat.ytmusic",
+            r"Software\Chromium\NativeMessagingHosts\com.taskbeat.ytmusic",
+            r"Software\Microsoft\Edge\NativeMessagingHosts\com.taskbeat.ytmusic",
+        ];
+        assert_eq!(registry_keys_for(None), real);
+        let test = registry_keys_for(Some("e2e"));
+        for k in &test {
+            assert!(k.starts_with(r"Software\Taskbeat-Test\e2e\"), "{k}");
+        }
+        assert!(test[0] != test[1] && test[1] != test[2] && test[0] != test[2]);
+
+        assert_eq!(pipe_name(1, None), r"\\.\pipe\Taskbeat.Extension.1");
+        assert_eq!(ready_event(None), r"Local\Taskbeat.Extension.Ready");
+        assert_eq!(pipe_name(1, Some("e2e")), r"\\.\pipe\Taskbeat.Extension.1.e2e");
+        assert_eq!(ready_event(Some("e2e")), r"Local\Taskbeat.Extension.Ready.e2e");
+    }
 
     #[test]
     fn mensagens_com_tamanho() {
