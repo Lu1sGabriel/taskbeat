@@ -263,8 +263,18 @@ impl Ui {
                 cv.fill_round(RectF::new(ix, bar.cy() - 11.0 * sp, 22.0 * sp, 22.0 * sp), 5.0 * sp, icon_c, if k == 0 { 0.9 } else { 0.35 });
             }
             self.preview_text.set_scale(sp);
-            ui::text(cv, &mut self.preview_text, "12:34", Font::Caption, bar.right() - 58.0 * sp, bar.y + 6.0 * sp, 52.0 * sp, 18.0 * sp, icon_c, 0.9);
-            ui::text(cv, &mut self.preview_text, "26/11", Font::Caption, bar.right() - 58.0 * sp, bar.y + 24.0 * sp, 52.0 * sp, 18.0 * sp, icon_c, 0.7);
+            ui::text(
+                &mut DrawCtx { cv, tr: &mut self.preview_text, s: sp },
+                "12:34",
+                RectF::new(bar.right() - 58.0 * sp, bar.y + 6.0 * sp, 52.0 * sp, 18.0 * sp),
+                Ink { font: Font::Caption, c: icon_c, a: 0.9 },
+            );
+            ui::text(
+                &mut DrawCtx { cv, tr: &mut self.preview_text, s: sp },
+                "26/11",
+                RectF::new(bar.right() - 58.0 * sp, bar.y + 24.0 * sp, 52.0 * sp, 18.0 * sp),
+                Ink { font: Font::Caption, c: icon_c, a: 0.7 },
+            );
         }
     }
 
@@ -781,13 +791,10 @@ impl Ui {
         cv.fill_round(mk, (mk.h / 2.0).min(3.0 * s), self.accent, 1.0);
         let label = tr("Onde aparece");
         ui::text_center(
-            cv,
-            &mut self.preview_text,
+            &mut DrawCtx { cv, tr: &mut self.preview_text, s },
             label,
-            Font::Caption,
             RectF::new(map.x - 20.0 * s, map.bottom() + 4.0 * s, map.w + 40.0 * s, 18.0 * s),
-            line,
-            0.8,
+            Ink { font: Font::Caption, c: line, a: 0.8 },
         );
     }
 
@@ -855,13 +862,10 @@ impl Ui {
         let names = ["Principal", "Segundo monitor", "Terceiro monitor", "Quarto monitor"];
         let label = format!("{} · {}", tr("Onde fica"), tr(names[(cfg.lyrics.monitor.max(0) as usize).min(3)]));
         ui::text_center(
-            cv,
-            &mut self.preview_text,
+            &mut DrawCtx { cv, tr: &mut self.preview_text, s },
             &label,
-            Font::Caption,
             RectF::new(map.x - 40.0 * s, map.bottom() + 4.0 * s, map.w + 80.0 * s, 18.0 * s),
-            line,
-            0.8,
+            Ink { font: Font::Caption, c: line, a: 0.8 },
         );
     }
 
@@ -874,7 +878,12 @@ impl Ui {
         let r = RectF::new((x - w * anchor).round(), (cy - h / 2.0).round(), w, h);
         cv.fill_round(r, h / 2.0, if dark { [0.0; 3] } else { [1.0; 3] }, if dark { 0.55 } else { 0.75 });
         cv.stroke_round(r, h / 2.0, s, if dark { [1.0; 3] } else { [0.0; 3] }, 0.12);
-        ui::text_center(cv, &mut self.preview_text, text, Font::Caption, r, if dark { [1.0; 3] } else { [0.05, 0.06, 0.12] }, 0.92);
+        ui::text_center(
+            &mut DrawCtx { cv, tr: &mut self.preview_text, s },
+            text,
+            r,
+            Ink { font: Font::Caption, c: if dark { [1.0; 3] } else { [0.05, 0.06, 0.12] }, a: 0.92 },
+        );
     }
 
     /// Acrílico da prévia: o "papel de parede" (em cache) atrás de `card`

@@ -13,7 +13,7 @@ use crate::overlay::{Surface, capture_backdrop};
 use crate::render::{Canvas, Image, RectF, Rgb, lerp3, on_color};
 
 use crate::text::{Align, Font, G_NEXT, G_PAUSE, G_PLAY, G_PREV, TextRenderer};
-use crate::ui;
+use crate::ui::{self, DrawCtx, Ink};
 use crate::vsync::{Pacer, Target};
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -391,10 +391,20 @@ impl State {
                     }
                     let a = if it.enabled { 1.0 } else { 0.38 };
                     if !it.icon.is_empty() {
-                        ui::glyph(cv, tr, RectF::new(r.x + 12.0 * s, r.y, 22.0 * s, r.h), it.icon, Font::IconMd, fg, 0.88 * a);
+                        ui::glyph(
+                            &mut DrawCtx { cv, tr, s },
+                            RectF::new(r.x + 12.0 * s, r.y, 22.0 * s, r.h),
+                            it.icon,
+                            Ink { font: Font::IconMd, c: fg, a: 0.88 * a },
+                        );
                     }
                     let right_pad = if matches!(it.kind, Kind::Toggle(_)) { 64.0 * s } else { 14.0 * s };
-                    ui::text(cv, tr, &it.text, if selected { Font::BodyStrong } else { Font::Body }, r.x + tx0, r.y, r.w - tx0 - right_pad, r.h, fg, 0.95 * a);
+                    ui::text(
+                        &mut DrawCtx { cv, tr, s },
+                        &it.text,
+                        RectF::new(r.x + tx0, r.y, r.w - tx0 - right_pad, r.h),
+                        Ink { font: if selected { Font::BodyStrong } else { Font::Body }, c: fg, a: 0.95 * a },
+                    );
                     if let Kind::Toggle(_) = it.kind {
                         let k = self.knobs.get(row.entry).copied().unwrap_or(0.0);
                         let sw = RectF::new(r.right() - 16.0 * s - 36.0 * s, r.cy() - 9.0 * s, 36.0 * s, 18.0 * s);
@@ -416,13 +426,13 @@ impl State {
             }
             None => {
                 cv.fill_round(art, 6.0 * s, accent, 0.22);
-                ui::glyph(cv, tr, art, crate::text::G_MUSIC, Font::Icon, fg, 0.9);
+                ui::glyph(&mut DrawCtx { cv, tr, s }, art, crate::text::G_MUSIC, Ink { font: Font::Icon, c: fg, a: 0.9 });
             }
         }
         let tx = art.right() + 12.0 * s;
         let tw = self.l.media.first().map(|m| m.1.x).unwrap_or(r.right()) - tx - 8.0 * s;
-        ui::text(cv, tr, &hd.title, Font::BodyStrong, tx, r.cy() - 20.0 * s, tw, 20.0 * s, fg, 1.0);
-        ui::text(cv, tr, &hd.subtitle, Font::Caption, tx, r.cy() + 1.0 * s, tw, 18.0 * s, fg, 0.66);
+        ui::text(&mut DrawCtx { cv, tr, s }, &hd.title, RectF::new(tx, r.cy() - 20.0 * s, tw, 20.0 * s), Ink { font: Font::BodyStrong, c: fg, a: 1.0 });
+        ui::text(&mut DrawCtx { cv, tr, s }, &hd.subtitle, RectF::new(tx, r.cy() + 1.0 * s, tw, 18.0 * s), Ink { font: Font::Caption, c: fg, a: 0.66 });
         for (id, b) in &self.l.media {
             let hot = self.hot == Some(Hot::Media(*id));
             let enabled = match *id {
@@ -442,12 +452,12 @@ impl State {
                 let d = 30.0 * s * k;
                 let c = RectF::new(b.cx() - d / 2.0, b.cy() - d / 2.0, d, d);
                 cv.fill_circle(c.cx(), c.cy(), d / 2.0, accent, a);
-                ui::glyph(cv, tr, c, if hd.playing { G_PAUSE } else { G_PLAY }, Font::IconSmall, on_color(accent), a);
+                ui::glyph(&mut DrawCtx { cv, tr, s }, c, if hd.playing { G_PAUSE } else { G_PLAY }, Ink { font: Font::IconSmall, c: on_color(accent), a });
             } else {
                 if hot && enabled {
                     cv.fill_circle(b.cx(), b.cy(), 15.0 * s, fg, if self.opts.dark { 0.08 } else { 0.06 });
                 }
-                ui::glyph(cv, tr, *b, if *id == ID_PREV { G_PREV } else { G_NEXT }, Font::IconSmall, fg, 0.9 * a);
+                ui::glyph(&mut DrawCtx { cv, tr, s }, *b, if *id == ID_PREV { G_PREV } else { G_NEXT }, Ink { font: Font::IconSmall, c: fg, a: 0.9 * a });
             }
         }
         // Linha sutil separando o cabeçalho dos itens.

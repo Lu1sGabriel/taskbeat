@@ -263,11 +263,11 @@ fn widget_text(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, m: &MediaInfo, 
     let scroll = cfg.marquee && f.pb.playing;
     if sub.is_empty() {
         let rr = RectF::new(r.x, (r.y + (r.h - line) / 2.0).round(), r.w, line);
-        marquee(cv, tr, &title, ft, rr, th.fg, alpha, s, f.time, scroll);
+        marquee(&mut DrawCtx { cv, tr, s }, &title, rr, Ink { font: ft, c: th.fg, a: alpha }, f.time, scroll);
     } else {
         let top = (r.y + (r.h - 2.0 * line) / 2.0).round();
-        marquee(cv, tr, &title, ft, RectF::new(r.x, top, r.w, line), th.fg, alpha, s, f.time, scroll);
-        text(cv, tr, &sub, fs, r.x, top + line, r.w, line, th.fg, 0.68 * alpha);
+        marquee(&mut DrawCtx { cv, tr, s }, &title, RectF::new(r.x, top, r.w, line), Ink { font: ft, c: th.fg, a: alpha }, f.time, scroll);
+        text(&mut DrawCtx { cv, tr, s }, &sub, RectF::new(r.x, top + line, r.w, line), Ink { font: fs, c: th.fg, a: 0.68 * alpha });
     }
 }
 
@@ -507,8 +507,10 @@ pub fn draw_widget(cv: &mut Canvas, tr: &mut TextRenderer, l: &WLayout, f: &Widg
             Some(size) => play_button(cv, tr, r, size, f.cfg.play_shape, &ct, &it, f.pb.playing, m.can_toggle, s),
             // Só o ícone (opção, ou barra fina sem lugar para o círculo): na
             // barra fina, na cor dos botões do lado, do tamanho deles.
-            None if cfg.taskbar_play == TaskbarPlay::Filled => play_glyph(cv, tr, r, f.pb.playing, Font::Icon, side.c, dim(m.can_toggle), &it, s),
-            None => play_glyph(cv, tr, r, f.pb.playing, Font::Icon, ct.fg, dim(m.can_toggle), &it, s),
+            None if cfg.taskbar_play == TaskbarPlay::Filled => {
+                play_glyph(&mut DrawCtx { cv, tr, s }, r, f.pb.playing, Ink { font: Font::Icon, c: side.c, a: dim(m.can_toggle) }, &it)
+            }
+            None => play_glyph(&mut DrawCtx { cv, tr, s }, r, f.pb.playing, Ink { font: Font::Icon, c: ct.fg, a: dim(m.can_toggle) }, &it),
         }
     }
     if let Some(r) = l.next {
@@ -531,7 +533,7 @@ pub fn draw_widget(cv: &mut Canvas, tr: &mut TextRenderer, l: &WLayout, f: &Widg
             hover_bg(cv, RectF::new(r.cx() - k / 2.0, r.cy() - k / 2.0, k, k), k / 2.0, th, it.pressed == Some(h));
         }
         let k = if hot && it.pressed == Some(h) { 15.0 * s } else { 17.0 * s };
-        launcher_icon(cv, tr, RectF::new(r.cx() - k / 2.0, r.cy() - k / 2.0, k, k), app, th, 1.0);
+        launcher_icon(&mut DrawCtx { cv, tr, s }, RectF::new(r.cx() - k / 2.0, r.cy() - k / 2.0, k, k), app, th, 1.0);
     }
     if let (Some(r), Some((values, peaks))) = (l.viz, f.viz) {
         draw(

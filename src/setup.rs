@@ -15,7 +15,7 @@ use crate::overlay::Surface;
 use crate::render::{Canvas, RectF, Rgb, lerp3};
 use crate::system;
 use crate::text::{Align, Font, TextRenderer};
-use crate::ui;
+use crate::ui::{self, DrawCtx, Ink};
 use std::cell::RefCell;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -688,7 +688,7 @@ impl St {
     fn paragraph(&mut self, cv: &mut Canvas, text: &str, font: Font, x: f32, y: f32, w: f32, line_h: f32, c: Rgb, a: f32) -> f32 {
         let mut yy = y;
         for line in self.wrap(text, font, w) {
-            ui::text(cv, &mut self.text, &line, font, x, yy, w + 40.0 * self.scale, line_h, c, a);
+            ui::text(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, &line, RectF::new(x, yy, w + 40.0 * self.scale, line_h), Ink { font, c, a });
             yy += line_h;
         }
         yy
@@ -730,22 +730,21 @@ impl St {
             cv.fill_rrect(x, b.bottom() - 28.0 * s - hgt, x + 7.0 * s, b.bottom() - 28.0 * s, 3.5 * s, 0.16, [1.0; 3]);
         }
         crate::settings::draw_logo(cv, RectF::new(b.x + 28.0 * s, b.cy() - 34.0 * s, 68.0 * s, 68.0 * s));
-        ui::text(cv, &mut self.text, "Taskbeat", Font::Heading, b.x + 114.0 * s, b.cy() - 34.0 * s, 300.0 * s, 40.0 * s, [1.0; 3], 1.0);
         ui::text(
-            cv,
-            &mut self.text,
+            &mut DrawCtx { cv, tr: &mut self.text, s },
+            "Taskbeat",
+            RectF::new(b.x + 114.0 * s, b.cy() - 34.0 * s, 300.0 * s, 40.0 * s),
+            Ink { font: Font::Heading, c: [1.0; 3], a: 1.0 },
+        );
+        ui::text(
+            &mut DrawCtx { cv, tr: &mut self.text, s },
             tr("Widget de música para a barra de tarefas"),
-            Font::Body,
-            b.x + 115.0 * s,
-            b.cy() + 6.0 * s,
-            330.0 * s,
-            22.0 * s,
-            [1.0; 3],
-            0.85,
+            RectF::new(b.x + 115.0 * s, b.cy() + 6.0 * s, 330.0 * s, 22.0 * s),
+            Ink { font: Font::Body, c: [1.0; 3], a: 0.85 },
         );
         let chip = RectF::new(b.x + 115.0 * s, b.cy() + 34.0 * s, 58.0 * s, 20.0 * s);
         cv.fill_round(chip, 10.0 * s, [1.0; 3], 0.18);
-        ui::text_center(cv, &mut self.text, &format!("v{VERSION}"), Font::Caption, chip, [1.0; 3], 0.95);
+        ui::text_center(&mut DrawCtx { cv, tr: &mut self.text, s }, &format!("v{VERSION}"), chip, Ink { font: Font::Caption, c: [1.0; 3], a: 0.95 });
 
         let x0 = 24.0 * s;
         let body_w = (W - 48.0) * s;
@@ -754,49 +753,57 @@ impl St {
                 self.paint_update(cv, &l);
             }
             (Phase::Ready, Mode::Install) => {
-                ui::text(cv, &mut self.text, tr("Pasta de instalação"), Font::BodyStrong, x0, 184.0 * s, body_w, 24.0 * s, fg, 1.0);
+                ui::text(
+                    &mut DrawCtx { cv, tr: &mut self.text, s },
+                    tr("Pasta de instalação"),
+                    RectF::new(x0, 184.0 * s, body_w, 24.0 * s),
+                    Ink { font: Font::BodyStrong, c: fg, a: 1.0 },
+                );
                 self.draw_box(cv, l.path, false);
                 let path = self.dir.display().to_string();
-                ui::glyph(cv, &mut self.text, RectF::new(l.path.x + 6.0 * s, l.path.y, 28.0 * s, l.path.h), "\u{E8B7}", Font::IconMd, fg, 0.8);
-                ui::text(cv, &mut self.text, &path, Font::Body, l.path.x + 38.0 * s, l.path.y, l.path.w - 48.0 * s, l.path.h, fg, 0.95);
+                ui::glyph(
+                    &mut DrawCtx { cv, tr: &mut self.text, s },
+                    RectF::new(l.path.x + 6.0 * s, l.path.y, 28.0 * s, l.path.h),
+                    "\u{E8B7}",
+                    Ink { font: Font::IconMd, c: fg, a: 0.8 },
+                );
+                ui::text(
+                    &mut DrawCtx { cv, tr: &mut self.text, s },
+                    &path,
+                    RectF::new(l.path.x + 38.0 * s, l.path.y, l.path.w - 48.0 * s, l.path.h),
+                    Ink { font: Font::Body, c: fg, a: 0.95 },
+                );
                 let hot = self.hover == Some(Hit::Change);
                 self.draw_box(cv, l.change, hot);
-                ui::text_center(cv, &mut self.text, tr("Alterar…"), Font::Body, l.change, fg, 1.0);
+                ui::text_center(&mut DrawCtx { cv, tr: &mut self.text, s }, tr("Alterar…"), l.change, Ink { font: Font::Body, c: fg, a: 1.0 });
                 self.draw_options(cv, &l);
                 let note_w = (l.cancel.map(|c| c.x).unwrap_or(l.primary.x) - x0 - 12.0 * s).max(10.0);
                 ui::text(
-                    cv,
-                    &mut self.text,
+                    &mut DrawCtx { cv, tr: &mut self.text, s },
                     tr("Instala só para você; não precisa de administrador."),
-                    Font::Caption,
-                    x0,
-                    l.primary.y + 1.0 * s,
-                    note_w,
-                    18.0 * s,
-                    fg,
-                    0.55,
+                    RectF::new(x0, l.primary.y + 1.0 * s, note_w, 18.0 * s),
+                    Ink { font: Font::Caption, c: fg, a: 0.55 },
                 );
                 // Link para a licença e os avisos de terceiros.
                 let hot = self.hover == Some(Hit::Licenses);
                 let lr = l.licenses;
                 ui::text(
-                    cv,
-                    &mut self.text,
+                    &mut DrawCtx { cv, tr: &mut self.text, s },
                     tr("Licença MIT e avisos de terceiros"),
-                    Font::Caption,
-                    lr.x,
-                    lr.y,
-                    note_w,
-                    lr.h,
-                    self.accent,
-                    if hot { 1.0 } else { 0.9 },
+                    RectF::new(lr.x, lr.y, note_w, lr.h),
+                    Ink { font: Font::Caption, c: self.accent, a: if hot { 1.0 } else { 0.9 } },
                 );
                 if hot {
                     cv.fill_round(RectF::new(lr.x, lr.bottom() - 2.0 * s, lr.w - 2.0 * s, 1.0 * s), 0.0, self.accent, 0.9);
                 }
             }
             (Phase::Ready, Mode::Uninstall) => {
-                ui::text(cv, &mut self.text, tr("Remover o Taskbeat?"), Font::Display, x0, 184.0 * s, body_w, 28.0 * s, fg, 1.0);
+                ui::text(
+                    &mut DrawCtx { cv, tr: &mut self.text, s },
+                    tr("Remover o Taskbeat?"),
+                    RectF::new(x0, 184.0 * s, body_w, 28.0 * s),
+                    Ink { font: Font::Display, c: fg, a: 1.0 },
+                );
                 self.paragraph(
                     cv,
                     tr("O app, os atalhos e a inicialização com o Windows serão removidos."),
@@ -812,7 +819,12 @@ impl St {
             }
             (Phase::Working(start), _) => {
                 let label = tr(self.primary_label());
-                ui::text(cv, &mut self.text, label, Font::Display, x0, 196.0 * s, body_w, 28.0 * s, fg, 1.0);
+                ui::text(
+                    &mut DrawCtx { cv, tr: &mut self.text, s },
+                    label,
+                    RectF::new(x0, 196.0 * s, body_w, 28.0 * s),
+                    Ink { font: Font::Display, c: fg, a: 1.0 },
+                );
                 let p = (start.elapsed().as_secs_f32() / 0.9).min(if self.result.is_some() { 1.0 } else { 0.85 });
                 let p = ui::ease_out_cubic(p);
                 let (tx0, tx1, ty) = (x0, x0 + body_w, 244.0 * s);
@@ -822,15 +834,30 @@ impl St {
             (Phase::Done, mode) => {
                 let c = RectF::new(x0, 190.0 * s, 44.0 * s, 44.0 * s);
                 cv.fill_circle(c.cx(), c.cy(), 22.0 * s, self.accent, 1.0);
-                ui::glyph(cv, &mut self.text, c, "\u{E73E}", Font::IconLg, crate::render::on_color(self.accent), 1.0);
+                ui::glyph(
+                    &mut DrawCtx { cv, tr: &mut self.text, s },
+                    c,
+                    "\u{E73E}",
+                    Ink { font: Font::IconLg, c: crate::render::on_color(self.accent), a: 1.0 },
+                );
                 let tx = x0 + 60.0 * s;
                 let tw = body_w - 60.0 * s;
                 if mode == Mode::Install && self.update {
-                    ui::text(cv, &mut self.text, tr("Pronto! O Taskbeat foi atualizado."), Font::Display, tx, 192.0 * s, tw, 28.0 * s, fg, 1.0);
+                    ui::text(
+                        &mut DrawCtx { cv, tr: &mut self.text, s },
+                        tr("Pronto! O Taskbeat foi atualizado."),
+                        RectF::new(tx, 192.0 * s, tw, 28.0 * s),
+                        Ink { font: Font::Display, c: fg, a: 1.0 },
+                    );
                     let line = format!("{} v{VERSION}. {}", tr("Agora na versão"), tr("Suas configurações foram mantidas."));
                     self.paragraph(cv, &line, Font::Body, tx, 226.0 * s, tw, 22.0 * s, fg, 0.78);
                 } else if mode == Mode::Install {
-                    ui::text(cv, &mut self.text, tr("Pronto! O Taskbeat foi instalado."), Font::Display, tx, 192.0 * s, tw, 28.0 * s, fg, 1.0);
+                    ui::text(
+                        &mut DrawCtx { cv, tr: &mut self.text, s },
+                        tr("Pronto! O Taskbeat foi instalado."),
+                        RectF::new(tx, 192.0 * s, tw, 28.0 * s),
+                        Ink { font: Font::Display, c: fg, a: 1.0 },
+                    );
                     let y = self.paragraph(
                         cv,
                         tr("A música aparece na barra de tarefas, ao lado do relógio, sempre que algo estiver tocando."),
@@ -854,18 +881,33 @@ impl St {
                         0.78,
                     );
                 } else {
-                    ui::text(cv, &mut self.text, tr("O Taskbeat foi removido."), Font::Display, tx, 192.0 * s, tw, 28.0 * s, fg, 1.0);
-                    ui::text(cv, &mut self.text, tr("Obrigado por usar!"), Font::Body, tx, 226.0 * s, tw, 22.0 * s, fg, 0.78);
+                    ui::text(
+                        &mut DrawCtx { cv, tr: &mut self.text, s },
+                        tr("O Taskbeat foi removido."),
+                        RectF::new(tx, 192.0 * s, tw, 28.0 * s),
+                        Ink { font: Font::Display, c: fg, a: 1.0 },
+                    );
+                    ui::text(
+                        &mut DrawCtx { cv, tr: &mut self.text, s },
+                        tr("Obrigado por usar!"),
+                        RectF::new(tx, 226.0 * s, tw, 22.0 * s),
+                        Ink { font: Font::Body, c: fg, a: 0.78 },
+                    );
                 }
             }
             (Phase::Failed(msg), _) => {
                 let msg = msg.clone();
                 let c = RectF::new(x0, 190.0 * s, 44.0 * s, 44.0 * s);
                 cv.fill_circle(c.cx(), c.cy(), 22.0 * s, [0.86, 0.22, 0.27], 1.0);
-                ui::glyph(cv, &mut self.text, c, "\u{E711}", Font::IconLg, [1.0; 3], 1.0);
+                ui::glyph(&mut DrawCtx { cv, tr: &mut self.text, s }, c, "\u{E711}", Ink { font: Font::IconLg, c: [1.0; 3], a: 1.0 });
                 let tx = x0 + 60.0 * s;
                 let tw = body_w - 60.0 * s;
-                ui::text(cv, &mut self.text, tr("Não foi possível instalar"), Font::Display, tx, 192.0 * s, tw, 28.0 * s, fg, 1.0);
+                ui::text(
+                    &mut DrawCtx { cv, tr: &mut self.text, s },
+                    tr("Não foi possível instalar"),
+                    RectF::new(tx, 192.0 * s, tw, 28.0 * s),
+                    Ink { font: Font::Display, c: fg, a: 1.0 },
+                );
                 self.paragraph(cv, &msg, Font::Body, tx, 226.0 * s, tw, 22.0 * s, fg, 0.78);
             }
         }
@@ -874,7 +916,7 @@ impl St {
         if let Some(c) = l.cancel {
             let hot = self.hover == Some(Hit::Cancel);
             self.draw_box(cv, c, hot);
-            ui::text_center(cv, &mut self.text, tr("Cancelar"), Font::Body, c, fg, 1.0);
+            ui::text_center(&mut DrawCtx { cv, tr: &mut self.text, s }, tr("Cancelar"), c, Ink { font: Font::Body, c: fg, a: 1.0 });
         }
         let busy = matches!(self.phase, Phase::Working(_));
         let hot = self.hover == Some(Hit::Primary) && !busy;
@@ -894,7 +936,7 @@ impl St {
         cv.fill_round(l.primary, 6.0 * s, col, if busy { 0.55 } else { 1.0 });
         let on = crate::render::on_color(base);
         let label = tr(self.primary_label());
-        ui::text_center(cv, &mut self.text, label, Font::BodyStrong, l.primary.offset(0.0, -s), on, 1.0);
+        ui::text_center(&mut DrawCtx { cv, tr: &mut self.text, s }, label, l.primary.offset(0.0, -s), Ink { font: Font::BodyStrong, c: on, a: 1.0 });
     }
 
     /// Já instalado: compara as versões e atualiza no lugar (sem desinstalar).
@@ -919,7 +961,12 @@ impl St {
             ),
             Found::Fresh => ("", None, ""),
         };
-        ui::text(cv, &mut self.text, tr(title), Font::Display, x0, 182.0 * s, body_w, 28.0 * s, fg, 1.0);
+        ui::text(
+            &mut DrawCtx { cv, tr: &mut self.text, s },
+            tr(title),
+            RectF::new(x0, 182.0 * s, body_w, 28.0 * s),
+            Ink { font: Font::Display, c: fg, a: 1.0 },
+        );
 
         // Versões: instalada → deste instalador.
         let y = 220.0 * s;
@@ -929,12 +976,22 @@ impl St {
             let r = RectF::new(x, y, tw + 28.0 * s, h);
             if strong {
                 cv.fill_round(r, h / 2.0, st.accent, 1.0);
-                ui::text_center(cv, &mut st.text, label, Font::BodyStrong, r, crate::render::on_color(st.accent), 1.0);
+                ui::text_center(
+                    &mut DrawCtx { cv, tr: &mut st.text, s },
+                    label,
+                    r,
+                    Ink { font: Font::BodyStrong, c: crate::render::on_color(st.accent), a: 1.0 },
+                );
             } else {
                 st.draw_box(cv, r, false);
-                ui::text_center(cv, &mut st.text, label, Font::BodyStrong, r, fg, 0.9);
+                ui::text_center(&mut DrawCtx { cv, tr: &mut st.text, s }, label, r, Ink { font: Font::BodyStrong, c: fg, a: 0.9 });
             }
-            ui::text(cv, &mut st.text, caption, Font::Small, r.x + 2.0 * s, r.bottom() + 2.0 * s, 160.0 * s, 16.0 * s, fg, 0.55);
+            ui::text(
+                &mut DrawCtx { cv, tr: &mut st.text, s },
+                caption,
+                RectF::new(r.x + 2.0 * s, r.bottom() + 2.0 * s, 160.0 * s, 16.0 * s),
+                Ink { font: Font::Small, c: fg, a: 0.55 },
+            );
             r.right()
         };
         let mine = format!("v{VERSION}");
@@ -944,7 +1001,7 @@ impl St {
                 let newer = matches!(self.found, Found::Older(_));
                 let x = pill(self, cv, x0, &old, tr("instalada"), !newer);
                 let arrow = RectF::new(x + 6.0 * s, y, 28.0 * s, h);
-                ui::glyph(cv, &mut self.text, arrow, "\u{E72A}", Font::IconSmall, fg, 0.7);
+                ui::glyph(&mut DrawCtx { cv, tr: &mut self.text, s }, arrow, "\u{E72A}", Ink { font: Font::IconSmall, c: fg, a: 0.7 });
                 pill(self, cv, arrow.right() + 6.0 * s, &mine, tr("este instalador"), newer);
             }
             None => {
@@ -955,20 +1012,19 @@ impl St {
         self.draw_options(cv, l);
         let note_w = (l.cancel.map(|c| c.x).unwrap_or(l.primary.x) - x0 - 12.0 * s).max(10.0);
         let place = format!("{} {}", tr("Pasta:"), self.dir.display());
-        ui::text(cv, &mut self.text, &place, Font::Caption, x0, l.primary.y + 1.0 * s, note_w, 18.0 * s, fg, 0.55);
+        ui::text(
+            &mut DrawCtx { cv, tr: &mut self.text, s },
+            &place,
+            RectF::new(x0, l.primary.y + 1.0 * s, note_w, 18.0 * s),
+            Ink { font: Font::Caption, c: fg, a: 0.55 },
+        );
         let hot = self.hover == Some(Hit::Licenses);
         let lr = l.licenses;
         ui::text(
-            cv,
-            &mut self.text,
+            &mut DrawCtx { cv, tr: &mut self.text, s },
             tr("Licença MIT e avisos de terceiros"),
-            Font::Caption,
-            lr.x,
-            lr.y,
-            note_w,
-            lr.h,
-            self.accent,
-            if hot { 1.0 } else { 0.9 },
+            RectF::new(lr.x, lr.y, note_w, lr.h),
+            Ink { font: Font::Caption, c: self.accent, a: if hot { 1.0 } else { 0.9 } },
         );
     }
 
@@ -1006,7 +1062,12 @@ impl St {
                 cv.stroke_round(sw, 10.0 * s, s, fg, 0.6);
                 cv.fill_circle(sw.x + 10.0 * s, sw.cy(), knob, fg, 0.8);
             }
-            ui::text(cv, &mut self.text, tr(labels[i]), Font::Body, sw.right() + 14.0 * s, r.y, r.w - 70.0 * s, r.h, fg, 1.0);
+            ui::text(
+                &mut DrawCtx { cv, tr: &mut self.text, s },
+                tr(labels[i]),
+                RectF::new(sw.right() + 14.0 * s, r.y, r.w - 70.0 * s, r.h),
+                Ink { font: Font::Body, c: fg, a: 1.0 },
+            );
         }
     }
 }

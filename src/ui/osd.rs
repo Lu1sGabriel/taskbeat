@@ -122,16 +122,21 @@ pub fn draw_osd(
     cv.fill_round(c, icon_r, th.accent, lit);
     let sym_c = lerp3(th.fg, th.on_accent, lit);
     match cfg.osd_icon {
-        OsdIcon::Letter => text_center(cv, tr, if num { "1" } else { "A" }, f_sym, c, sym_c, 1.0),
-        OsdIcon::Lock => glyph(cv, tr, c, if on { G_LOCK } else { G_UNLOCK }, f_icon, sym_c, 1.0),
-        OsdIcon::Keyboard => glyph(cv, tr, c, if num { G_NUMPAD } else { G_KEYBOARD }, f_icon, sym_c, 1.0),
+        OsdIcon::Letter => text_center(&mut DrawCtx { cv, tr, s }, if num { "1" } else { "A" }, c, Ink { font: f_sym, c: sym_c, a: 1.0 }),
+        OsdIcon::Lock => glyph(&mut DrawCtx { cv, tr, s }, c, if on { G_LOCK } else { G_UNLOCK }, Ink { font: f_icon, c: sym_c, a: 1.0 }),
+        OsdIcon::Keyboard => glyph(&mut DrawCtx { cv, tr, s }, c, if num { G_NUMPAD } else { G_KEYBOARD }, Ink { font: f_icon, c: sym_c, a: 1.0 }),
     }
 
     let tx = card.x + 64.0 * k;
     let right = if cfg.osd_switch { card.right() - 64.0 * k } else { card.right() - 14.0 * k };
-    text(cv, tr, key, f_key, tx, card.y + 11.0 * k, right - tx, 22.0 * k, th.fg, 1.0);
+    text(&mut DrawCtx { cv, tr, s }, key, RectF::new(tx, card.y + 11.0 * k, right - tx, 22.0 * k), Ink { font: f_key, c: th.fg, a: 1.0 });
     let state = crate::i18n::tr(if on { "Ativado" } else { "Desativado" });
-    text(cv, tr, state, f_state, tx, card.y + 33.0 * k, right - tx, 19.0 * k, if on { th.accent } else { th.fg }, if on { 1.0 } else { 0.65 });
+    text(
+        &mut DrawCtx { cv, tr, s },
+        state,
+        RectF::new(tx, card.y + 33.0 * k, right - tx, 19.0 * k),
+        Ink { font: f_state, c: if on { th.accent } else { th.fg }, a: if on { 1.0 } else { 0.65 } },
+    );
 
     if cfg.osd_switch {
         let sw = RectF::new(card.right() - 56.0 * k, card.cy() - 10.0 * k, 40.0 * k, 20.0 * k);

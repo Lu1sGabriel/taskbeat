@@ -13,7 +13,7 @@ use crate::lyrics::{Line, Lyrics};
 use crate::render::{Canvas, Colors, RectF, Rgb};
 use crate::shared::MediaInfo;
 use crate::text::*;
-use crate::ui::{self, CLayout, CardFrame, Hit, Interact, Playback, Theme};
+use crate::ui::{self, CLayout, CardFrame, DrawCtx, Hit, Ink, Interact, Playback, Theme};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -825,7 +825,7 @@ fn message_box(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, l: &Lyrics, pre
     let total = if small { th } else { 30.0 * s + th + if sub.is_empty() { 0.0 } else { 18.0 * s } };
     let mut y = r.cy() - total / 2.0;
     if !small {
-        ui::glyph(cv, tr, RectF::new(r.x, y, r.w, 26.0 * s), icon, Font::IconLg, fg, 0.5);
+        ui::glyph(&mut DrawCtx { cv, tr, s }, RectF::new(r.x, y, r.w, 26.0 * s), icon, Ink { font: Font::IconLg, c: fg, a: 0.5 });
         y += 30.0 * s;
     }
     let m = tr.mask(&title, font, r.w as i32, th as i32, Align::Center);
@@ -912,7 +912,7 @@ fn draw_toolbar(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View) {
             cv.fill_round(r.inset(2.5 * s * k), 11.0 * s * k, [0.27, 0.27, 0.29], 1.0);
         }
         // Ícones cheios, de traço grosso e opacos (os glifos de contorno ficavam ralos).
-        ui::solid_glyph(cv, tr, r, glyph, Font::IconMd, [1.0; 3], 1.0, s * k);
+        ui::solid_glyph(&mut DrawCtx { cv, tr, s: s * k }, r, glyph, Ink { font: Font::IconMd, c: [1.0; 3], a: 1.0 });
     }
     // Dica do botão sob o mouse, logo abaixo da barrinha.
     if let (Some((msg, ta)), Some(b)) = (v.tip, tool_buttons(g).iter().find(|(_, h)| v.hover == Some(*h)).map(|(r, _)| *r)) {
@@ -928,7 +928,7 @@ fn draw_toolbar(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View) {
         cv.drop_shadow(r, rr, 12.0 * s, 3.0 * s, 0.45 * ta);
         cv.fill_round(r, rr, [0.12, 0.12, 0.13], 0.97 * ta);
         cv.stroke_round(r, rr, s, [1.0; 3], 0.12 * ta);
-        ui::text_center(cv, tr, msg, Font::Caption, r, [1.0; 3], 0.94 * ta);
+        ui::text_center(&mut DrawCtx { cv, tr, s }, msg, r, Ink { font: Font::Caption, c: [1.0; 3], a: 0.94 * ta });
     }
 }
 
@@ -948,8 +948,8 @@ fn draw_toast(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, msg: &str, a: f32
     cv.drop_shadow(r, rad, 16.0 * s, 4.0 * s, 0.5 * a);
     cv.fill_round(r, rad, [0.08, 0.08, 0.09], 0.94 * a);
     cv.stroke_round(r, rad, s, [1.0; 3], 0.14 * a);
-    ui::glyph(cv, tr, RectF::new(r.x + 12.0 * s, r.y, 20.0 * s, r.h), "\u{E72E}", Font::IconSmall, [1.0; 3], 0.9 * a);
-    ui::text(cv, tr, msg, Font::BodyStrong, r.x + 36.0 * s, r.y, r.w - 46.0 * s, r.h, [1.0; 3], 0.95 * a);
+    ui::glyph(&mut DrawCtx { cv, tr, s }, RectF::new(r.x + 12.0 * s, r.y, 20.0 * s, r.h), "\u{E72E}", Ink { font: Font::IconSmall, c: [1.0; 3], a: 0.9 * a });
+    ui::text(&mut DrawCtx { cv, tr, s }, msg, RectF::new(r.x + 36.0 * s, r.y, r.w - 46.0 * s, r.h), Ink { font: Font::BodyStrong, c: [1.0; 3], a: 0.95 * a });
 }
 
 /// Mini player do compacto: capa, título, artista, botões e progresso.
@@ -1002,9 +1002,23 @@ fn compact_header(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th:
             ui::hover_bg(cv, RectF::new(r.cx() - k / 2.0, r.cy() - k / 2.0, k, k), k / 2.0, th, v.it.pressed == Some(h));
         }
     }
-    ui::ctrl_glyph(cv, tr, g.prev, G_PREV, Font::IconSmall, ct.fg, if m.can_prev || !m.present() { 1.0 } else { 0.35 }, &it, Hit::Prev, s);
+    ui::ctrl_glyph(
+        &mut DrawCtx { cv, tr, s },
+        g.prev,
+        G_PREV,
+        Ink { font: Font::IconSmall, c: ct.fg, a: if m.can_prev || !m.present() { 1.0 } else { 0.35 } },
+        &it,
+        Hit::Prev,
+    );
     ui::play_button(cv, tr, g.play, g.play_size, v.card_cfg.play_shape, &ct, &it, v.pb.playing, m.can_toggle, s);
-    ui::ctrl_glyph(cv, tr, g.next, G_NEXT, Font::IconSmall, ct.fg, if m.can_next || !m.present() { 1.0 } else { 0.35 }, &it, Hit::Next, s);
+    ui::ctrl_glyph(
+        &mut DrawCtx { cv, tr, s },
+        g.next,
+        G_NEXT,
+        Ink { font: Font::IconSmall, c: ct.fg, a: if m.can_next || !m.present() { 1.0 } else { 0.35 } },
+        &it,
+        Hit::Next,
+    );
     // Progresso: fino; com o mouse em cima (dá para clicar e arrastar), engrossa e mostra a bolinha.
     let b = g.bar;
     let mut t = if m.dur > 0.0 { (v.pb.pos / m.dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
@@ -1015,8 +1029,20 @@ fn compact_header(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th:
     ui::slider(cv, b.x, b.right(), b.cy(), t, th, hot, hot, s * 0.8);
     if v.lc.show_time && m.dur > 0.0 {
         let pos = t as f64 * m.dur;
-        ui::text(cv, tr, &ui::fmt_time(pos), Font::Small, b.x, b.bottom() + 3.0 * s, 60.0 * s, 14.0 * s, th.fg, 0.6);
-        ui::text_right(cv, tr, &format!("-{}", ui::fmt_time((m.dur - pos).max(0.0))), Font::Small, b.right(), b.bottom() + 3.0 * s, 14.0 * s, th.fg, 0.6, s);
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            &ui::fmt_time(pos),
+            RectF::new(b.x, b.bottom() + 3.0 * s, 60.0 * s, 14.0 * s),
+            Ink { font: Font::Small, c: th.fg, a: 0.6 },
+        );
+        ui::text_right(
+            &mut DrawCtx { cv, tr, s },
+            &format!("-{}", ui::fmt_time((m.dur - pos).max(0.0))),
+            b.right(),
+            b.bottom() + 3.0 * s,
+            14.0 * s,
+            Ink { font: Font::Small, c: th.fg, a: 0.6 },
+        );
     }
     // Volume: o mudo e o slider, fino como o progresso (a bolinha com o mouse em cima).
     if g.vol.w > 0.0 {
@@ -1034,7 +1060,7 @@ fn compact_header(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th:
             let k = g.vol_btn.h - 2.0 * s;
             ui::hover_bg(cv, RectF::new(g.vol_btn.cx() - k / 2.0, g.vol_btn.cy() - k / 2.0, k, k), k / 2.0, th, v.it.pressed == Some(Hit::VolBtn));
         }
-        ui::ctrl_glyph(cv, tr, g.vol_btn, gl, Font::IconSmall, th.fg, 0.9, &it, Hit::VolBtn, s);
+        ui::ctrl_glyph(&mut DrawCtx { cv, tr, s }, g.vol_btn, gl, Ink { font: Font::IconSmall, c: th.fg, a: 0.9 }, &it, Hit::VolBtn);
         if let Some((x0, x1)) = vol_track(g, s) {
             let hot = v.it.hover == Some(Hit::Vol) || v.it.drag == Some(Hit::Vol);
             let fill = if v.pb.muted { 0.0 } else { lv };
@@ -1094,8 +1120,8 @@ fn fullscreen_left(
                 m.title.clone()
             };
             let (t, a) = (off(g.title), off(g.artist));
-            ui::text(&mut lc, tr, &title, Font::TitleXl, t.x, t.y, t.w, t.h, [1.0; 3], 1.0);
-            ui::text(&mut lc, tr, &ui::artist_album(m), Font::SubtitleXl, a.x, a.y, a.w, a.h, [1.0; 3], 0.7);
+            ui::text(&mut DrawCtx { cv: &mut lc, tr, s }, &title, t, Ink { font: Font::TitleXl, c: [1.0; 3], a: 1.0 });
+            ui::text(&mut DrawCtx { cv: &mut lc, tr, s }, &ui::artist_album(m), a, Ink { font: Font::SubtitleXl, c: [1.0; 3], a: 0.7 });
         }
         let px = Rc::new(px);
         FS_LEFT.with(|c| {
@@ -1125,18 +1151,19 @@ fn fullscreen(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th: &Th
     ui::slider(cv, g.bar.x, g.bar.right(), g.bar.cy(), t, th, hot, hot, s);
     let pos = t as f64 * m.dur;
     if v.lc.show_time {
-        ui::text(cv, tr, &ui::fmt_time(pos), Font::Body, g.bar.x, g.bar.bottom() + 8.0 * s, 90.0 * s, 20.0 * s, fg, 0.6);
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            &ui::fmt_time(pos),
+            RectF::new(g.bar.x, g.bar.bottom() + 8.0 * s, 90.0 * s, 20.0 * s),
+            Ink { font: Font::Body, c: fg, a: 0.6 },
+        );
         ui::text_right(
-            cv,
-            tr,
+            &mut DrawCtx { cv, tr, s },
             &format!("-{}", ui::fmt_time((m.dur - pos).max(0.0))),
-            Font::Body,
             g.bar.right(),
             g.bar.bottom() + 8.0 * s,
             20.0 * s,
-            fg,
-            0.6,
-            s,
+            Ink { font: Font::Body, c: fg, a: 0.6 },
         );
     }
     // Controles.
@@ -1152,7 +1179,7 @@ fn fullscreen(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th: &Th
     let k = s * 1.6;
     let toggle = |cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, gl: &str, on: bool, h: Hit| {
         let c = if on { ct.accent } else { ct.fg };
-        ui::ctrl_glyph(cv, tr, r, gl, Font::Icon, c, if on { 1.0 } else { 0.8 }, &it, h, k);
+        ui::ctrl_glyph(&mut DrawCtx { cv, tr, s: k }, r, gl, Ink { font: Font::Icon, c, a: if on { 1.0 } else { 0.8 } }, &it, h);
         if on {
             cv.fill_circle(r.cx(), r.bottom() - 4.0 * s, 2.4 * s, ct.accent, 1.0);
         }
@@ -1160,9 +1187,9 @@ fn fullscreen(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th: &Th
     if m.can_shuffle {
         toggle(cv, tr, g.shuffle, G_SHUFFLE, v.pb.shuffle, Hit::Shuffle);
     }
-    ui::ctrl_glyph(cv, tr, g.prev, G_PREV, Font::Icon, ct.fg, 1.0, &it, Hit::Prev, k);
+    ui::ctrl_glyph(&mut DrawCtx { cv, tr, s: k }, g.prev, G_PREV, Ink { font: Font::Icon, c: ct.fg, a: 1.0 }, &it, Hit::Prev);
     ui::play_button(cv, tr, g.play, g.play_size, v.card_cfg.play_shape, &ct, &it, v.pb.playing, m.can_toggle, s * 1.5);
-    ui::ctrl_glyph(cv, tr, g.next, G_NEXT, Font::Icon, ct.fg, 1.0, &it, Hit::Next, k);
+    ui::ctrl_glyph(&mut DrawCtx { cv, tr, s: k }, g.next, G_NEXT, Ink { font: Font::Icon, c: ct.fg, a: 1.0 }, &it, Hit::Next);
     if m.can_repeat {
         let gl = if v.pb.repeat == 1 { G_REPEAT_ONE } else { G_REPEAT_ALL };
         toggle(cv, tr, g.repeat, gl, v.pb.repeat != 0, Hit::Repeat);
@@ -1172,7 +1199,7 @@ fn fullscreen(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, th: &Th
     // Sair da tela cheia.
     let hot = v.hover == Some(LHit::Full);
     cv.fill_round(g.full, g.full.h / 2.0, [1.0; 3], if hot { 0.20 } else { 0.10 });
-    ui::solid_glyph(cv, tr, g.full, "\u{E73F}", Font::IconSmall, fg, 1.0, s);
+    ui::solid_glyph(&mut DrawCtx { cv, tr, s }, g.full, "\u{E73F}", Ink { font: Font::IconSmall, c: fg, a: 1.0 });
 }
 
 /// Borda tracejada de um retângulo arredondado (os cantos inteiros, as

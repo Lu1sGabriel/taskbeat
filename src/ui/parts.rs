@@ -18,7 +18,7 @@ impl Sides {
     }
 
     pub(super) fn draw(&self, cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, g: &str, font: Font, h: Hit) {
-        ctrl_glyph(cv, tr, r, g, font, self.c, self.a, &self.it, h, self.s);
+        ctrl_glyph(&mut DrawCtx { cv, tr, s: self.s }, r, g, Ink { font, c: self.c, a: self.a }, &self.it, h);
     }
 
     /// Aleatório/repetir: ligado, ganha o pontinho embaixo.
@@ -34,40 +34,41 @@ impl Sides {
     }
 }
 
-pub fn glyph(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, g: &str, font: Font, c: Rgb, a: f32) {
-    let m = tr.mask(g, font, r.w.round().max(1.0) as i32, r.h.round().max(1.0) as i32, Align::Center);
-    cv.blit_mask(r.x.round() as i32, r.y.round() as i32, &m, c, a);
+pub fn glyph(ctx: &mut DrawCtx, r: RectF, g: &str, ink: Ink) {
+    let m = ctx.tr.mask(g, ink.font, r.w.round().max(1.0) as i32, r.h.round().max(1.0) as i32, Align::Center);
+    ctx.cv.blit_mask(r.x.round() as i32, r.y.round() as i32, &m, ink.c, ink.a);
 }
 
-pub fn text(cv: &mut Canvas, tr: &mut TextRenderer, t: &str, font: Font, x: f32, y: f32, w: f32, h: f32, c: Rgb, a: f32) {
+pub fn text(ctx: &mut DrawCtx, t: &str, r: RectF, ink: Ink) {
     if t.is_empty() {
         return;
     }
-    let m = tr.mask(t, font, w.max(1.0) as i32, h.max(1.0) as i32, Align::Left);
-    cv.blit_mask(x.round() as i32, y.round() as i32, &m, c, a);
+    let m = ctx.tr.mask(t, ink.font, r.w.max(1.0) as i32, r.h.max(1.0) as i32, Align::Left);
+    ctx.cv.blit_mask(r.x.round() as i32, r.y.round() as i32, &m, ink.c, ink.a);
 }
 
-pub fn text_center(cv: &mut Canvas, tr: &mut TextRenderer, t: &str, font: Font, r: RectF, c: Rgb, a: f32) {
-    let m = tr.mask(t, font, r.w.max(1.0) as i32, r.h.max(1.0) as i32, Align::Center);
-    cv.blit_mask(r.x.round() as i32, r.y.round() as i32, &m, c, a);
+pub fn text_center(ctx: &mut DrawCtx, t: &str, r: RectF, ink: Ink) {
+    let m = ctx.tr.mask(t, ink.font, r.w.max(1.0) as i32, r.h.max(1.0) as i32, Align::Center);
+    ctx.cv.blit_mask(r.x.round() as i32, r.y.round() as i32, &m, ink.c, ink.a);
 }
 
-pub fn text_right(cv: &mut Canvas, tr: &mut TextRenderer, t: &str, font: Font, right: f32, y: f32, h: f32, c: Rgb, a: f32, s: f32) {
-    let m = tr.mask(t, font, (360.0 * s) as i32, h.max(1.0) as i32, Align::Left);
+pub fn text_right(ctx: &mut DrawCtx, t: &str, right: f32, y: f32, h: f32, ink: Ink) {
+    let m = ctx.tr.mask(t, ink.font, (360.0 * ctx.s) as i32, h.max(1.0) as i32, Align::Left);
     let used = m.used_width();
-    cv.blit_mask((right - used).round() as i32, y.round() as i32, &m, c, a);
+    ctx.cv.blit_mask((right - used).round() as i32, y.round() as i32, &m, ink.c, ink.a);
 }
 
 /// Texto que rola quando não cabe (letreiro), com bordas esmaecidas.
-pub(crate) fn marquee(cv: &mut Canvas, tr: &mut TextRenderer, t: &str, font: Font, r: RectF, c: Rgb, a: f32, s: f32, time: f32, enabled: bool) {
+pub(crate) fn marquee(ctx: &mut DrawCtx, t: &str, r: RectF, ink: Ink, time: f32, enabled: bool) {
+    let (s, Ink { font, c, a }) = (ctx.s, ink);
     if t.is_empty() {
         return;
     }
-    let wide = tr.mask(t, font, (1600.0 * s) as i32, r.h.max(1.0) as i32, Align::Left);
+    let wide = ctx.tr.mask(t, font, (1600.0 * s) as i32, r.h.max(1.0) as i32, Align::Left);
     let used = wide.used_width();
     if used <= r.w || !enabled {
-        let m = tr.mask(t, font, r.w.max(1.0) as i32, r.h.max(1.0) as i32, Align::Left);
-        cv.blit_mask(r.x.round() as i32, r.y.round() as i32, &m, c, a);
+        let m = ctx.tr.mask(t, font, r.w.max(1.0) as i32, r.h.max(1.0) as i32, Align::Left);
+        ctx.cv.blit_mask(r.x.round() as i32, r.y.round() as i32, &m, c, a);
         return;
     }
     let (pause, speed, gap) = (2.5f32, 30.0 * s, 42.0 * s);
@@ -77,7 +78,7 @@ pub(crate) fn marquee(cv: &mut Canvas, tr: &mut TextRenderer, t: &str, font: Fon
     let fade = 12.0 * s;
     let fl = if off > 0.5 { fade } else { 0.0 };
     for k in [0.0, used + gap] {
-        cv.blit_mask_faded(r.x - off + k, r.y.round() as i32, &wide, c, a, r, fl, fade);
+        ctx.cv.blit_mask_faded(r.x - off + k, r.y.round() as i32, &wide, c, a, r, fl, fade);
     }
 }
 
@@ -151,7 +152,7 @@ pub fn draw_art_a(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, media: &Medi
         }
         (None, None) => {
             cv.fill_round(r, radius, th.accent, 0.28 * alpha);
-            glyph(cv, tr, r, G_MUSIC, if r.w > 64.0 * s { Font::IconXl } else { Font::Icon }, th.fg, 0.9 * alpha);
+            glyph(&mut DrawCtx { cv, tr, s }, r, G_MUSIC, Ink { font: if r.w > 64.0 * s { Font::IconXl } else { Font::Icon }, c: th.fg, a: 0.9 * alpha });
         }
     }
 }
@@ -243,7 +244,7 @@ pub(crate) fn play_button(
     // Caixa do ícone no tamanho normal (o mesmo desenho em cache em qualquer quadro).
     let font = if size > 30.0 * s { Font::Icon } else { Font::IconSmall };
     let gb = RectF::new(r.cx() - size / 2.0, r.cy() - size / 2.0, size, size);
-    play_glyph(cv, tr, gb, playing, font, th.on_accent, en, it, s);
+    play_glyph(&mut DrawCtx { cv, tr, s }, gb, playing, Ink { font, c: th.on_accent, a: en }, it);
 }
 
 pub(crate) fn toggle_glyph(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, g: &str, on: bool, enabled: bool, th: &Theme, s: f32, it: &Interact, h: Hit) {
@@ -255,7 +256,7 @@ pub(crate) fn toggle_glyph(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, g: 
     } else {
         0.8
     };
-    ctrl_glyph(cv, tr, r, g, Font::IconSmall, c, a, it, h, s);
+    ctrl_glyph(&mut DrawCtx { cv, tr, s }, r, g, Ink { font: Font::IconSmall, c, a }, it, h);
     if on && enabled {
         on_mark(cv, r.cx(), r.bottom() - 5.0 * s, th.accent, 1.0, th.style, s);
     }
@@ -410,18 +411,18 @@ pub(super) fn tooltip(cv: &mut Canvas, tr: &mut TextRenderer, msg: &str, anchor:
     let line: Rgb = if th.dark { [1.0; 3] } else { [0.0; 3] };
     cv.stroke_round(r, radius, s, line, (if th.dark { 0.12 } else { 0.10 }) * a);
     let fg: Rgb = if th.dark { [1.0; 3] } else { [0.1, 0.1, 0.1] };
-    text_center(cv, tr, msg, Font::Caption, r, fg, 0.92 * a);
+    text_center(&mut DrawCtx { cv, tr, s }, msg, r, Ink { font: Font::Caption, c: fg, a: 0.92 * a });
 }
 
 /// Ícone de um app de música (ou a inicial dele num círculo).
-pub(crate) fn launcher_icon(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, app: &crate::shared::Launcher, th: &Theme, a: f32) {
+pub(crate) fn launcher_icon(ctx: &mut DrawCtx, r: RectF, app: &crate::shared::Launcher, th: &Theme, a: f32) {
     let ir = RectF::new(r.x.round(), r.y.round(), r.w.round(), r.h.round());
     match &app.icon {
-        Some(img) => cv.draw_image(ir, img, 0.0, a),
+        Some(img) => ctx.cv.draw_image(ir, img, 0.0, a),
         None => {
-            cv.fill_round(ir, ir.w / 2.0, th.accent, 0.9 * a);
+            ctx.cv.fill_round(ir, ir.w / 2.0, th.accent, 0.9 * a);
             let first: String = app.name.chars().take(1).collect();
-            text_center(cv, tr, &first, Font::Caption, ir, th.on_accent, a);
+            text_center(ctx, &first, ir, Ink { font: Font::Caption, c: th.on_accent, a });
         }
     }
 }

@@ -9,7 +9,7 @@ use crate::config::*;
 use crate::render::*;
 use crate::shared::MediaInfo;
 use crate::text::*;
-use crate::ui::{self, CLayout, CardFrame, Interact, Playback, WLayout, WidgetFrame};
+use crate::ui::{self, CLayout, CardFrame, DrawCtx, Ink, Interact, Playback, WLayout, WidgetFrame};
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::GENERIC_WRITE;
 use windows::Win32::Graphics::Imaging::*;
@@ -223,10 +223,25 @@ fn shots() {
             }
             // Área de notificação: ícones + relógio.
             let clock_x = bar.right() - 64.0 * S;
-            ui::text(cv, &mut tr, "12:34", Font::Caption, clock_x, bar.y + 6.0 * S, 56.0 * S, 18.0 * S, [0.92; 3], 1.0);
-            ui::text(cv, &mut tr, "23/11/2026", Font::Caption, clock_x - 8.0 * S, bar.y + 24.0 * S, 70.0 * S, 18.0 * S, [0.92; 3], 0.8);
+            ui::text(
+                &mut DrawCtx { cv, tr: &mut tr, s: S },
+                "12:34",
+                RectF::new(clock_x, bar.y + 6.0 * S, 56.0 * S, 18.0 * S),
+                Ink { font: Font::Caption, c: [0.92; 3], a: 1.0 },
+            );
+            ui::text(
+                &mut DrawCtx { cv, tr: &mut tr, s: S },
+                "23/11/2026",
+                RectF::new(clock_x - 8.0 * S, bar.y + 24.0 * S, 70.0 * S, 18.0 * S),
+                Ink { font: Font::Caption, c: [0.92; 3], a: 0.8 },
+            );
             for (k, g) in ["\u{E995}", "\u{E701}", "\u{E70E}"].iter().enumerate() {
-                ui::glyph(cv, &mut tr, RectF::new(clock_x - (k as f32 + 1.0) * 26.0 * S - 12.0 * S, bar.y, 24.0 * S, bar.h), g, Font::IconSmall, [0.9; 3], 0.9);
+                ui::glyph(
+                    &mut DrawCtx { cv, tr: &mut tr, s: S },
+                    RectF::new(clock_x - (k as f32 + 1.0) * 26.0 * S - 12.0 * S, bar.y, 24.0 * S, bar.h),
+                    g,
+                    Ink { font: Font::IconSmall, c: [0.9; 3], a: 0.9 },
+                );
             }
             let wx = clock_x - 104.0 * S - wl.width;
             blit(cv, wx, bar.y + 4.0 * S, widget);
@@ -1489,7 +1504,12 @@ fn looks_sheet() {
     let img = render(iw, ih, |cv| {
         busy_wallpaper(cv, RectF::new(0.0, 0.0, iw, ih), 0.0);
         for (k, name) in ["Palco", "Estúdio", "Ilha"].iter().enumerate() {
-            ui::text(cv, &mut tr, name, Font::Display, k as f32 * col_w + 24.0 * SC, 10.0 * SC, 300.0 * SC, 28.0 * SC, [1.0; 3], 1.0);
+            ui::text(
+                &mut DrawCtx { cv, tr: &mut tr, s: SC },
+                name,
+                RectF::new(k as f32 * col_w + 24.0 * SC, 10.0 * SC, 300.0 * SC, 28.0 * SC),
+                Ink { font: Font::Display, c: [1.0; 3], a: 1.0 },
+            );
         }
         // Barra de tarefas atrás dos widgets.
         cv.fill_rrect(0.0, 44.0 * SC + 11.0 * SC, iw, 44.0 * SC + 11.0 * SC + 48.0 * SC, 0.0, 0.96, [0.11, 0.11, 0.12]);

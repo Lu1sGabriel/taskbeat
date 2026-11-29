@@ -25,7 +25,7 @@ use crate::render::{self, Canvas, Colors, Image, RectF, Rgb, lerp3, on_color, pr
 use crate::shared::{MediaInfo, Shared};
 use crate::system;
 use crate::text::{Align, Font, TextRenderer};
-use crate::ui::{self, Interact, Playback};
+use crate::ui::{self, DrawCtx, Ink, Interact, Playback};
 use crate::vsync::{Pacer, Target};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;

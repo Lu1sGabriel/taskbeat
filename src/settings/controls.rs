@@ -210,20 +210,35 @@ impl Skin {
                 if sel {
                     cv.glow(chip, self.st.r(5.0, chip.h, s), 10.0 * s, 2.0 * s, self.accent, 0.45);
                     look::fill_accent(cv, chip, self.st.r(5.0, chip.h, s), self.st, self.accent, 1.0);
-                    ui::glyph(cv, tr, chip, icon, Font::IconSmall, on_color(self.accent), 1.0);
+                    ui::glyph(&mut DrawCtx { cv, tr, s }, chip, icon, Ink { font: Font::IconSmall, c: on_color(self.accent), a: 1.0 });
                 } else {
                     cv.fill_round(chip, self.st.r(5.0, chip.h, s), WHITE, 0.05);
-                    ui::glyph(cv, tr, chip, icon, Font::IconSmall, WHITE, 0.78);
+                    ui::glyph(&mut DrawCtx { cv, tr, s }, chip, icon, Ink { font: Font::IconSmall, c: WHITE, a: 0.78 });
                 }
                 let font = if sel { Font::BodyStrong } else { Font::Body };
-                ui::text(cv, tr, name, font, chip.right() + 12.0 * s, r.y, r.right() - chip.right() - 14.0 * s, r.h, WHITE, if sel { 1.0 } else { 0.78 });
+                ui::text(
+                    &mut DrawCtx { cv, tr, s },
+                    name,
+                    RectF::new(chip.right() + 12.0 * s, r.y, r.right() - chip.right() - 14.0 * s, r.h),
+                    Ink { font, c: WHITE, a: if sel { 1.0 } else { 0.78 } },
+                );
             }
             Look::Estudio => {
                 if hot && !sel {
                     cv.fill_round(r, row_r, WHITE, 0.03);
                 }
-                ui::glyph(cv, tr, chip, icon, Font::IconSmall, if sel { self.accent } else { WHITE }, if sel { 1.0 } else { 0.6 });
-                ui::text(cv, tr, name, Font::Body, chip.right() + 10.0 * s, r.y, r.right() - chip.right() - 12.0 * s, r.h, WHITE, if sel { 1.0 } else { 0.62 });
+                ui::glyph(
+                    &mut DrawCtx { cv, tr, s },
+                    chip,
+                    icon,
+                    Ink { font: Font::IconSmall, c: if sel { self.accent } else { WHITE }, a: if sel { 1.0 } else { 0.6 } },
+                );
+                ui::text(
+                    &mut DrawCtx { cv, tr, s },
+                    name,
+                    RectF::new(chip.right() + 10.0 * s, r.y, r.right() - chip.right() - 12.0 * s, r.h),
+                    Ink { font: Font::Body, c: WHITE, a: if sel { 1.0 } else { 0.62 } },
+                );
             }
             Look::Ilha => {
                 if hot && !sel {
@@ -233,18 +248,12 @@ impl Skin {
                 let top = lerp3(color, WHITE, 0.18);
                 let (cy0, ch) = (c.y, c.h);
                 cv.fill_rrect_ca(c.x, c.y, c.right(), c.bottom(), self.st.r(5.0, c.h, s), |_, yy| (lerp3(top, color, ((yy - cy0) / ch).clamp(0.0, 1.0)), 1.0));
-                ui::glyph(cv, tr, c, icon, Font::IconSmall, WHITE, 1.0);
+                ui::glyph(&mut DrawCtx { cv, tr, s }, c, icon, Ink { font: Font::IconSmall, c: WHITE, a: 1.0 });
                 ui::text(
-                    cv,
-                    tr,
+                    &mut DrawCtx { cv, tr, s },
                     name,
-                    if sel { Font::BodyStrong } else { Font::Body },
-                    chip.right() + 12.0 * s,
-                    r.y,
-                    r.right() - chip.right() - 14.0 * s,
-                    r.h,
-                    WHITE,
-                    if sel { 1.0 } else { 0.85 },
+                    RectF::new(chip.right() + 12.0 * s, r.y, r.right() - chip.right() - 14.0 * s, r.h),
+                    Ink { font: if sel { Font::BodyStrong } else { Font::Body }, c: WHITE, a: if sel { 1.0 } else { 0.85 } },
                 );
             }
         }
@@ -307,17 +316,27 @@ impl Skin {
                 }
             }
         }
-        ui::glyph(cv, tr, RectF::new(r.x + 8.0 * s, r.y, 22.0 * s, r.h), "\u{E721}", Font::IconSmall, WHITE, 0.6);
+        ui::glyph(&mut DrawCtx { cv, tr, s }, RectF::new(r.x + 8.0 * s, r.y, 22.0 * s, r.h), "\u{E721}", Ink { font: Font::IconSmall, c: WHITE, a: 0.6 });
         if text.is_empty() {
-            ui::text(cv, tr, tr_("Buscar opção"), Font::Body, r.x + 34.0 * s, r.y, r.w - 40.0 * s, r.h, WHITE, 0.42);
+            ui::text(
+                &mut DrawCtx { cv, tr, s },
+                tr_("Buscar opção"),
+                RectF::new(r.x + 34.0 * s, r.y, r.w - 40.0 * s, r.h),
+                Ink { font: Font::Body, c: WHITE, a: 0.42 },
+            );
             if self.look() == Look::Estudio && !focused {
                 let k = RectF::new(r.right() - 52.0 * s, r.y + 8.0 * s, 44.0 * s, r.h - 16.0 * s);
                 cv.stroke_round(k, 3.0 * s, s, WHITE, 0.2);
-                ui::text_center(cv, tr, "Ctrl F", Font::Small, k, WHITE, 0.5);
+                ui::text_center(&mut DrawCtx { cv, tr, s }, "Ctrl F", k, Ink { font: Font::Small, c: WHITE, a: 0.5 });
             }
         } else {
-            ui::text(cv, tr, text, Font::Body, r.x + 34.0 * s, r.y, r.w - 64.0 * s, r.h, WHITE, 1.0);
-            ui::glyph(cv, tr, RectF::new(r.right() - 30.0 * s, r.y, 22.0 * s, r.h), "\u{E711}", Font::IconSmall, WHITE, 0.6);
+            ui::text(&mut DrawCtx { cv, tr, s }, text, RectF::new(r.x + 34.0 * s, r.y, r.w - 64.0 * s, r.h), Ink { font: Font::Body, c: WHITE, a: 1.0 });
+            ui::glyph(
+                &mut DrawCtx { cv, tr, s },
+                RectF::new(r.right() - 30.0 * s, r.y, 22.0 * s, r.h),
+                "\u{E711}",
+                Ink { font: Font::IconSmall, c: WHITE, a: 0.6 },
+            );
         }
         if focused {
             let tw = if text.is_empty() { 0.0 } else { tr.mask(text, Font::Body, (r.w - 64.0 * s) as i32, r.h as i32, Align::Left).used_width() };
@@ -346,7 +365,12 @@ impl Skin {
                         cv.fill_round(*r, rad, WHITE, if hover == Some(k) { 0.08 } else { 0.045 });
                     }
                     let font = if on { Font::BodyStrong } else { Font::Body };
-                    ui::text_center(cv, tr, labels[k], font, r.offset(0.0, -0.5 * s), if on { INK } else { WHITE }, if on { 1.0 } else { 0.72 });
+                    ui::text_center(
+                        &mut DrawCtx { cv, tr, s },
+                        labels[k],
+                        r.offset(0.0, -0.5 * s),
+                        Ink { font, c: if on { INK } else { WHITE }, a: if on { 1.0 } else { 0.72 } },
+                    );
                 }
             }
             Look::Estudio => {
@@ -355,18 +379,19 @@ impl Skin {
                 for (k, r) in cells.iter().enumerate() {
                     let on = k == sel;
                     ui::text_center(
-                        cv,
-                        tr,
+                        &mut DrawCtx { cv, tr, s },
                         labels[k],
-                        if on { Font::BodyStrong } else { Font::Body },
                         r.offset(0.0, -s),
-                        WHITE,
-                        if on {
-                            1.0
-                        } else if hover == Some(k) {
-                            0.8
-                        } else {
-                            0.55
+                        Ink {
+                            font: if on { Font::BodyStrong } else { Font::Body },
+                            c: WHITE,
+                            a: if on {
+                                1.0
+                            } else if hover == Some(k) {
+                                0.8
+                            } else {
+                                0.55
+                            },
                         },
                     );
                     if on {
@@ -390,13 +415,10 @@ impl Skin {
                         cv.fill_round(*r, rad, WHITE, 0.08);
                     }
                     ui::text_center(
-                        cv,
-                        tr,
+                        &mut DrawCtx { cv, tr, s },
                         labels[k],
-                        if on { Font::BodyStrong } else { Font::Body },
                         r.offset(0.0, -0.5 * s),
-                        WHITE,
-                        if on { 1.0 } else { 0.75 },
+                        Ink { font: if on { Font::BodyStrong } else { Font::Body }, c: WHITE, a: if on { 1.0 } else { 0.75 } },
                     );
                 }
             }
@@ -457,7 +479,12 @@ impl Skin {
                     // Texto escuro sobre a pílula branca (onde ela está agora).
                     let cover = 1.0 - ((k as f32 - p).abs()).min(1.0);
                     let col = lerp3(WHITE, INK, cover);
-                    ui::text_center(cv, tr, opts[k], if on { Font::BodyStrong } else { Font::Body }, c.offset(0.0, -0.5 * s), col, (0.78 + 0.22 * cover) * en);
+                    ui::text_center(
+                        &mut DrawCtx { cv, tr, s },
+                        opts[k],
+                        c.offset(0.0, -0.5 * s),
+                        Ink { font: if on { Font::BodyStrong } else { Font::Body }, c: col, a: (0.78 + 0.22 * cover) * en },
+                    );
                 }
             }
             Look::Estudio => {
@@ -474,13 +501,10 @@ impl Skin {
                 for (k, c) in cells.iter().enumerate() {
                     let on = k == sel;
                     ui::text_center(
-                        cv,
-                        tr,
+                        &mut DrawCtx { cv, tr, s },
                         opts[k],
-                        if on { Font::BodyStrong } else { Font::Body },
                         c.offset(0.0, -0.5 * s),
-                        WHITE,
-                        if on { 1.0 } else { 0.66 } * en,
+                        Ink { font: if on { Font::BodyStrong } else { Font::Body }, c: WHITE, a: if on { 1.0 } else { 0.66 } * en },
                     );
                 }
             }
@@ -496,13 +520,10 @@ impl Skin {
                 for (k, c) in cells.iter().enumerate() {
                     let on = k == sel;
                     ui::text_center(
-                        cv,
-                        tr,
+                        &mut DrawCtx { cv, tr, s },
                         opts[k],
-                        if on { Font::BodyStrong } else { Font::Body },
                         c.offset(0.0, -0.5 * s),
-                        WHITE,
-                        if on { 1.0 } else { 0.75 } * en,
+                        Ink { font: if on { Font::BodyStrong } else { Font::Body }, c: WHITE, a: if on { 1.0 } else { 0.75 } * en },
                     );
                 }
             }
@@ -518,26 +539,41 @@ impl Skin {
             Look::Palco => {
                 cv.fill_round(r, rad, WHITE, (0.07 + 0.04 * hot) * ea);
                 cv.stroke_round(r, rad, s, WHITE, 0.06);
-                ui::text(cv, tr, value, Font::Body, r.x + 14.0 * s, r.y, r.w - 44.0 * s, r.h, WHITE, 0.95 * en);
-                ui::glyph(cv, tr, RectF::new(r.right() - 32.0 * s, r.y, 22.0 * s, r.h), "\u{E70D}", Font::IconSmall, WHITE, 0.7 * en);
+                ui::text(
+                    &mut DrawCtx { cv, tr, s },
+                    value,
+                    RectF::new(r.x + 14.0 * s, r.y, r.w - 44.0 * s, r.h),
+                    Ink { font: Font::Body, c: WHITE, a: 0.95 * en },
+                );
+                ui::glyph(
+                    &mut DrawCtx { cv, tr, s },
+                    RectF::new(r.right() - 32.0 * s, r.y, 22.0 * s, r.h),
+                    "\u{E70D}",
+                    Ink { font: Font::IconSmall, c: WHITE, a: 0.7 * en },
+                );
             }
             Look::Estudio => {
                 cv.fill_round(r, rad, WHITE, 0.03 + 0.04 * hot);
                 cv.stroke_round(r, rad, s, if hot > 0.5 { self.accent } else { WHITE }, if hot > 0.5 { 0.8 } else { 0.16 });
-                ui::text(cv, tr, value, Font::Body, r.x + 12.0 * s, r.y, r.w - 44.0 * s, r.h, WHITE, 0.95 * en);
+                ui::text(
+                    &mut DrawCtx { cv, tr, s },
+                    value,
+                    RectF::new(r.x + 12.0 * s, r.y, r.w - 44.0 * s, r.h),
+                    Ink { font: Font::Body, c: WHITE, a: 0.95 * en },
+                );
                 let a = RectF::new(r.right() - 28.0 * s, r.y, 28.0 * s, r.h);
                 cv.fill_rrect(a.x, r.y + 6.0 * s, a.x + s, r.bottom() - 6.0 * s, 0.0, 0.16, WHITE);
-                ui::glyph(cv, tr, a, "\u{E70D}", Font::IconSmall, WHITE, 0.7 * en);
+                ui::glyph(&mut DrawCtx { cv, tr, s }, a, "\u{E70D}", Ink { font: Font::IconSmall, c: WHITE, a: 0.7 * en });
             }
             Look::Ilha => {
                 cv.drop_shadow(r, rad, 4.0 * s, 1.0 * s, 0.18);
                 cv.fill_round(r, rad, WHITE, (0.14 + 0.06 * hot) * ea);
                 cv.stroke_round(r, rad, s, WHITE, 0.14);
-                ui::text(cv, tr, value, Font::Body, r.x + 14.0 * s, r.y, r.w - 44.0 * s, r.h, WHITE, en);
+                ui::text(&mut DrawCtx { cv, tr, s }, value, RectF::new(r.x + 14.0 * s, r.y, r.w - 44.0 * s, r.h), Ink { font: Font::Body, c: WHITE, a: en });
                 let a = RectF::new(r.right() - 28.0 * s, r.y + 5.0 * s, 20.0 * s, r.h - 10.0 * s);
                 cv.fill_round(a, self.st.r(4.0, a.h, s), self.accent, ea);
-                ui::glyph(cv, tr, a.offset(0.0, -3.0 * s), "\u{E70E}", Font::IconSmall, WHITE, 0.95);
-                ui::glyph(cv, tr, a.offset(0.0, 3.0 * s), "\u{E70D}", Font::IconSmall, WHITE, 0.95);
+                ui::glyph(&mut DrawCtx { cv, tr, s }, a.offset(0.0, -3.0 * s), "\u{E70E}", Ink { font: Font::IconSmall, c: WHITE, a: 0.95 });
+                ui::glyph(&mut DrawCtx { cv, tr, s }, a.offset(0.0, 3.0 * s), "\u{E70D}", Ink { font: Font::IconSmall, c: WHITE, a: 0.95 });
             }
         }
     }
@@ -571,7 +607,7 @@ impl Skin {
                 let tw = tr.mask(label, Font::CaptionStrong, (200.0 * s) as i32, (24.0 * s) as i32, Align::Left).used_width();
                 let p = RectF::new(r.x - tw - 30.0 * s, cy - 12.0 * s, tw + 18.0 * s, 24.0 * s);
                 cv.fill_round(p, self.st.r(4.0, p.h, s), WHITE, 0.07 * ea);
-                ui::text_center(cv, tr, label, Font::CaptionStrong, p, WHITE, 0.9 * en.max(0.4));
+                ui::text_center(&mut DrawCtx { cv, tr, s }, label, p, Ink { font: Font::CaptionStrong, c: WHITE, a: 0.9 * en.max(0.4) });
             }
             Look::Estudio => {
                 for k in 0..=10 {
@@ -587,7 +623,7 @@ impl Skin {
                 cv.fill_rrect(k.x + 2.0 * s, cy - 0.5 * s, k.right() - 2.0 * s, cy + 0.5 * s, 0.0, 0.8, INK);
                 let b = RectF::new(r.x - 66.0 * s, cy - 12.0 * s, 54.0 * s, 24.0 * s);
                 cv.stroke_round(b, self.st.r(5.0, b.h, s), s, WHITE, 0.16 * ea);
-                ui::text_center(cv, tr, label, Font::Caption, b, WHITE, 0.9 * en.max(0.4));
+                ui::text_center(&mut DrawCtx { cv, tr, s }, label, b, Ink { font: Font::Caption, c: WHITE, a: 0.9 * en.max(0.4) });
             }
             Look::Ilha => {
                 let th = 6.0 * s;
@@ -602,7 +638,14 @@ impl Skin {
                 let kr = self.st.r(4.5, k.w, s);
                 cv.drop_shadow(k, kr, 6.0 * s, 1.5 * s, 0.45 * en);
                 cv.fill_round(k, kr + hot * 0.0, WHITE, ea);
-                ui::text_right(cv, tr, label, Font::Body, r.x - 12.0 * s, cy - 11.0 * s, 22.0 * s, WHITE, 0.7 * en.max(0.4), s);
+                ui::text_right(
+                    &mut DrawCtx { cv, tr, s },
+                    label,
+                    r.x - 12.0 * s,
+                    cy - 11.0 * s,
+                    22.0 * s,
+                    Ink { font: Font::Body, c: WHITE, a: 0.7 * en.max(0.4) },
+                );
             }
         }
     }
@@ -618,11 +661,11 @@ impl Skin {
                 if primary {
                     cv.drop_shadow(r, rad, 8.0 * s, 2.0 * s, 0.35 * en);
                     cv.fill_round(r, rad, WHITE, (0.96 - 0.06 * hot) * ea);
-                    ui::text_center(cv, tr, label, Font::BodyStrong, r.offset(0.0, -0.5 * s), INK, ea);
+                    ui::text_center(&mut DrawCtx { cv, tr, s }, label, r.offset(0.0, -0.5 * s), Ink { font: Font::BodyStrong, c: INK, a: ea });
                 } else {
                     cv.fill_round(r, rad, WHITE, (0.09 + 0.05 * hot) * ea);
                     cv.stroke_round(r, rad, s, WHITE, 0.08);
-                    ui::text_center(cv, tr, label, Font::BodyStrong, r.offset(0.0, -0.5 * s), WHITE, 0.95 * ea);
+                    ui::text_center(&mut DrawCtx { cv, tr, s }, label, r.offset(0.0, -0.5 * s), Ink { font: Font::BodyStrong, c: WHITE, a: 0.95 * ea });
                 }
             }
             Look::Estudio => {
@@ -632,7 +675,7 @@ impl Skin {
                     cv.fill_round(r, rad, WHITE, 0.05 * hot);
                     cv.stroke_round(r, rad, s, WHITE, 0.3 * ea);
                 }
-                ui::text_center(cv, tr, label, Font::BodyStrong, r.offset(0.0, -0.5 * s), WHITE, ea);
+                ui::text_center(&mut DrawCtx { cv, tr, s }, label, r.offset(0.0, -0.5 * s), Ink { font: Font::BodyStrong, c: WHITE, a: ea });
             }
             Look::Ilha => {
                 cv.drop_shadow(r, rad, 5.0 * s, 1.0 * s, 0.2 * en);
@@ -642,14 +685,14 @@ impl Skin {
                     cv.fill_round(r, rad, WHITE, (0.16 + 0.06 * hot) * ea);
                     cv.stroke_round(r, rad, s, WHITE, 0.14);
                 }
-                ui::text_center(cv, tr, label, Font::BodyStrong, r.offset(0.0, -0.5 * s), WHITE, ea);
+                ui::text_center(&mut DrawCtx { cv, tr, s }, label, r.offset(0.0, -0.5 * s), Ink { font: Font::BodyStrong, c: WHITE, a: ea });
             }
         }
     }
 
     /// Setinha do "Ajuste fino" (aberto: para cima).
     pub fn chevron(&self, cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, open: bool, en: f32) {
-        ui::glyph(cv, tr, r, if open { "\u{E70E}" } else { "\u{E70D}" }, Font::IconSmall, WHITE, 0.75 * en);
+        ui::glyph(&mut DrawCtx { cv, tr, s: self.s }, r, if open { "\u{E70E}" } else { "\u{E70D}" }, Ink { font: Font::IconSmall, c: WHITE, a: 0.75 * en });
     }
 
     // ---------------------------------------------------------------- palco da prévia
@@ -699,7 +742,7 @@ impl Skin {
             cv.fill_round(pill, rad, WHITE, 0.12 * a);
         }
         let tc = if sel && self.look() != Look::Estudio { INK } else { WHITE };
-        ui::text_center(cv, tr, label, Font::Caption, r.offset(0.0, -0.5 * s), tc, if sel { 1.0 } else { 0.85 } * a);
+        ui::text_center(&mut DrawCtx { cv, tr, s }, label, r.offset(0.0, -0.5 * s), Ink { font: Font::Caption, c: tc, a: if sel { 1.0 } else { 0.85 } * a });
     }
 
     /// Legenda sobre a prévia: o que a opção sob o mouse faz.
@@ -717,9 +760,24 @@ impl Skin {
                 cv.stroke_round(r, rad, s, WHITE, 0.10 * a);
             }
         }
-        ui::glyph(cv, tr, RectF::new(r.x + 12.0 * s, r.y + 9.0 * s, 22.0 * s, 22.0 * s), "\u{E946}", Font::IconSmall, self.accent, a);
-        ui::text(cv, tr, title, Font::BodyStrong, r.x + 40.0 * s, r.y + 8.0 * s, r.w - 52.0 * s, 24.0 * s, WHITE, a);
-        ui::text(cv, tr, desc, Font::Caption, r.x + 40.0 * s, r.y + 31.0 * s, r.w - 52.0 * s, 22.0 * s, WHITE, 0.78 * a);
+        ui::glyph(
+            &mut DrawCtx { cv, tr, s },
+            RectF::new(r.x + 12.0 * s, r.y + 9.0 * s, 22.0 * s, 22.0 * s),
+            "\u{E946}",
+            Ink { font: Font::IconSmall, c: self.accent, a },
+        );
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            title,
+            RectF::new(r.x + 40.0 * s, r.y + 8.0 * s, r.w - 52.0 * s, 24.0 * s),
+            Ink { font: Font::BodyStrong, c: WHITE, a },
+        );
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            desc,
+            RectF::new(r.x + 40.0 * s, r.y + 31.0 * s, r.w - 52.0 * s, 22.0 * s),
+            Ink { font: Font::Caption, c: WHITE, a: 0.78 * a },
+        );
     }
 
     /// Dica de opção desativada (o que ligar antes).
@@ -732,8 +790,8 @@ impl Skin {
             Look::Estudio => cv.fill_rrect(r.x, r.y, r.x + 3.0 * s, r.bottom(), 0.0, a, self.accent),
             _ => cv.stroke_round(r, rad, s, WHITE, 0.12 * a),
         }
-        ui::glyph(cv, tr, RectF::new(r.x + 9.0 * s, r.y, 20.0 * s, r.h), "\u{E946}", Font::IconSmall, self.accent, a);
-        ui::text(cv, tr, msg, Font::Caption, r.x + 33.0 * s, r.y, r.w - 36.0 * s, r.h, WHITE, 0.92 * a);
+        ui::glyph(&mut DrawCtx { cv, tr, s }, RectF::new(r.x + 9.0 * s, r.y, 20.0 * s, r.h), "\u{E946}", Ink { font: Font::IconSmall, c: self.accent, a });
+        ui::text(&mut DrawCtx { cv, tr, s }, msg, RectF::new(r.x + 33.0 * s, r.y, r.w - 36.0 * s, r.h), Ink { font: Font::Caption, c: WHITE, a: 0.92 * a });
     }
 }
 

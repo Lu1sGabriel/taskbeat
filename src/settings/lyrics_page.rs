@@ -490,8 +490,13 @@ fn draw_status(cv: &mut Canvas, tr: &mut TextRenderer, band: RectF, cfg: &Config
         if warn { 0.55 } else { 0.12 },
     );
     let x = p.x + 13.0 * s;
-    ui::glyph(cv, tr, RectF::new(x, p.y, ic, h), icon, Font::IconSmall, ink, 0.95);
-    ui::text(cv, tr, &text, Font::Caption, x + ic + 8.0 * s, p.y + (h - 20.0 * s) / 2.0, max_tw, 20.0 * s, ink, 0.92);
+    ui::glyph(&mut DrawCtx { cv, tr, s }, RectF::new(x, p.y, ic, h), icon, Ink { font: Font::IconSmall, c: ink, a: 0.95 });
+    ui::text(
+        &mut DrawCtx { cv, tr, s },
+        &text,
+        RectF::new(x + ic + 8.0 * s, p.y + (h - 20.0 * s) / 2.0, max_tw, 20.0 * s),
+        Ink { font: Font::Caption, c: ink, a: 0.92 },
+    );
 }
 
 /// A sobreposição na prévia, com a música de agora (ou a de exemplo) e a letra de exemplo.

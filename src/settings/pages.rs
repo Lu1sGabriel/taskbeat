@@ -121,12 +121,12 @@ impl Ui {
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn label(&mut self, cv: &mut Canvas, t: &str, font: Font, x: f32, y: f32, w: f32, h: f32, c: Rgb, a: f32) {
-        ui::text(cv, &mut self.text, t, font, x, y, w, h, c, a);
+        ui::text(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, t, RectF::new(x, y, w, h), Ink { font, c, a });
     }
 
     #[allow(clippy::too_many_arguments)]
     fn label_right(&mut self, cv: &mut Canvas, t: &str, font: Font, right: f32, cy: f32, h: f32, c: Rgb, a: f32) {
-        ui::text_right(cv, &mut self.text, t, font, right, cy - h / 2.0, h, c, a, self.scale);
+        ui::text_right(&mut DrawCtx { cv, tr: &mut self.text, s: self.scale }, t, right, cy - h / 2.0, h, Ink { font, c, a });
     }
 
     pub(super) fn paint(&mut self, cv: &mut Canvas, w: f32, h: f32) {
@@ -462,7 +462,7 @@ impl Ui {
             } else {
                 cv.fill_round(chip, sk.st.r(5.0, chip.h, s), WHITE, 0.06);
             }
-            ui::glyph(cv, &mut self.text, chip, icon, Font::IconSmall, WHITE, 0.9);
+            ui::glyph(&mut DrawCtx { cv, tr: &mut self.text, s }, chip, icon, Ink { font: Font::IconSmall, c: WHITE, a: 0.9 });
             tx + 40.0 * s
         } else {
             tx
@@ -478,7 +478,12 @@ impl Ui {
         }
         if !st.enabled {
             let w = self.text.mask(tr(title), Font::Body, tw.max(1.0) as i32, rh as i32, Align::Left).used_width();
-            ui::glyph(cv, &mut self.text, RectF::new(tx + w + 6.0 * s, r.card.y, 20.0 * s, rh), "\u{E946}", Font::IconSmall, WHITE, 0.45);
+            ui::glyph(
+                &mut DrawCtx { cv, tr: &mut self.text, s },
+                RectF::new(tx + w + 6.0 * s, r.card.y, 20.0 * s, rh),
+                "\u{E946}",
+                Ink { font: Font::IconSmall, c: WHITE, a: 0.45 },
+            );
         }
 
         let v = st.v;
@@ -509,7 +514,9 @@ impl Ui {
                 self.label(cv, &sum, Font::Caption, sx, r.card.y, (r.ctl.x - sx - 8.0 * s).max(10.0), rh, WHITE, 0.45 * en);
                 sk.chevron(cv, &mut self.text, r.ctl, v != 0, en);
             }
-            Kind::Link(_) => ui::glyph(cv, &mut self.text, r.ctl, "\u{E76C}", Font::IconSmall, WHITE, (0.55 + 0.4 * hover) * en),
+            Kind::Link(_) => {
+                ui::glyph(&mut DrawCtx { cv, tr: &mut self.text, s }, r.ctl, "\u{E76C}", Ink { font: Font::IconSmall, c: WHITE, a: (0.55 + 0.4 * hover) * en })
+            }
         }
     }
 
@@ -696,7 +703,7 @@ impl Ui {
                 cv.fill_round(ir, sk.st.round_btn(k), self.accent, 0.9 * en);
                 let first: String = app.name.chars().take(1).collect();
                 let oa = self.on_accent();
-                ui::text_center(cv, &mut self.text, &first, Font::Caption, ir, oa, en);
+                ui::text_center(&mut DrawCtx { cv, tr: &mut self.text, s }, &first, ir, Ink { font: Font::Caption, c: oa, a: en });
             }
         }
         let (tw, th) = sk.toggle_size();

@@ -13,7 +13,7 @@ use crate::overlay::{Surface, capture_backdrop};
 use crate::render::{Canvas, Colors, Image, RectF, lerp3};
 use crate::shared::MediaInfo;
 use crate::text::{Align, Font, TextRenderer};
-use crate::ui::{self, Theme};
+use crate::ui::{self, DrawCtx, Ink, Theme};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -287,8 +287,8 @@ fn badge(cv: &mut Canvas, tr: &mut TextRenderer, (x, y): (f32, f32), label: &str
     let (by0, bh) = (b.y, b.h);
     cv.fill_rrect_ca(b.x, b.y, b.right(), b.bottom(), lh / 2.0, |_, y| (lerp3(c0, c1, ((y - by0) / bh).clamp(0.0, 1.0)), 1.0));
     cv.stroke_round(b, lh / 2.0, s, [1.0; 3], 0.14);
-    ui::glyph(cv, tr, RectF::new(b.x + 5.0 * s, b.y, 17.0 * s, lh), icon, Font::IconSmall, th.on_accent, 1.0);
-    ui::text(cv, tr, label, Font::Label, b.x + 25.5 * s, b.y, lw + 4.0 * s, lh, th.on_accent, 1.0);
+    ui::glyph(&mut DrawCtx { cv, tr, s }, RectF::new(b.x + 5.0 * s, b.y, 17.0 * s, lh), icon, Ink { font: Font::IconSmall, c: th.on_accent, a: 1.0 });
+    ui::text(&mut DrawCtx { cv, tr, s }, label, RectF::new(b.x + 25.5 * s, b.y, lw + 4.0 * s, lh), Ink { font: Font::Label, c: th.on_accent, a: 1.0 });
 }
 
 /// O que não muda com o mouse: fundo, logo, selo, textos.
@@ -304,11 +304,16 @@ fn draw_static(cv: &mut Canvas, tr: &mut TextRenderer, l: &Layout, f: &Frame) {
     let top = l.logo.y;
     let tw = l.right - l.tx;
     badge(cv, tr, (l.tx, top - 1.5 * s), crate::i18n::tr(f.texts.badge), f.texts.icon, f.th, s);
-    ui::text(cv, tr, &f.texts.title, Font::CardTitle, l.tx, top + 20.0 * s, tw, 22.0 * s, f.th.fg, 1.0);
-    ui::text(cv, tr, &f.texts.subtitle, Font::Subtitle, l.tx, top + 42.0 * s, tw, 17.0 * s, f.th.fg, 0.72);
+    ui::text(&mut DrawCtx { cv, tr, s }, &f.texts.title, RectF::new(l.tx, top + 20.0 * s, tw, 22.0 * s), Ink { font: Font::CardTitle, c: f.th.fg, a: 1.0 });
+    ui::text(&mut DrawCtx { cv, tr, s }, &f.texts.subtitle, RectF::new(l.tx, top + 42.0 * s, tw, 17.0 * s), Ink { font: Font::Subtitle, c: f.th.fg, a: 0.72 });
     for (i, line) in l.notes.iter().enumerate() {
         let y = l.notes_y + i as f32 * NOTE_H * s;
-        ui::text(cv, tr, line, Font::Caption, l.card.x + PAD * s, y, l.card.w - 2.0 * PAD * s, NOTE_H * s, f.th.fg, 0.86);
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            line,
+            RectF::new(l.card.x + PAD * s, y, l.card.w - 2.0 * PAD * s, NOTE_H * s),
+            Ink { font: Font::Caption, c: f.th.fg, a: 0.86 },
+        );
     }
 }
 
@@ -333,7 +338,7 @@ fn draw_dynamic(cv: &mut Canvas, tr: &mut TextRenderer, l: &Layout, f: &Frame) {
             cv.glow(*r, br, 8.0 * s, 1.5 * s, base, if hot { 0.30 } else { 0.20 });
             cv.fill_round(*r, br, col, 1.0);
             cv.stroke_round(*r, br, s, [1.0; 3], 0.14);
-            ui::text_center(cv, tr, label, Font::CaptionStrong, *r, th.on_accent, 1.0);
+            ui::text_center(&mut DrawCtx { cv, tr, s }, label, *r, Ink { font: Font::CaptionStrong, c: th.on_accent, a: 1.0 });
         } else {
             let a = if down {
                 0.06
@@ -344,7 +349,7 @@ fn draw_dynamic(cv: &mut Canvas, tr: &mut TextRenderer, l: &Layout, f: &Frame) {
             };
             cv.fill_round(*r, br, th.fg, a);
             cv.stroke_round(*r, br, s, th.fg, 0.10);
-            ui::text_center(cv, tr, label, Font::CaptionStrong, *r, th.fg, 0.95);
+            ui::text_center(&mut DrawCtx { cv, tr, s }, label, *r, Ink { font: Font::CaptionStrong, c: th.fg, a: 0.95 });
         }
     }
     if let Some(r) = l.link {
@@ -352,7 +357,7 @@ fn draw_dynamic(cv: &mut Canvas, tr: &mut TextRenderer, l: &Layout, f: &Frame) {
         if hot {
             ui::hover_bg(cv, r, 6.0 * s, th, f.pressed == Some(Hit::Link));
         }
-        ui::glyph(cv, tr, r, "\u{E8A7}", Font::IconSmall, th.fg, if hot { 1.0 } else { 0.72 });
+        ui::glyph(&mut DrawCtx { cv, tr, s }, r, "\u{E8A7}", Ink { font: Font::IconSmall, c: th.fg, a: if hot { 1.0 } else { 0.72 } });
     }
     // Barrinha embaixo do título, encostada na base do logo (como no "A seguir").
     let (x0, x1) = (l.tx, l.right);

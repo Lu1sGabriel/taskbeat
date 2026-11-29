@@ -13,7 +13,7 @@ use crate::config::*;
 use crate::render::*;
 use crate::shared::MediaInfo;
 use crate::text::*;
-use crate::ui::{self, CLayout, CardFrame, Interact, Playback, WLayout, WidgetFrame};
+use crate::ui::{self, CLayout, CardFrame, DrawCtx, Ink, Interact, Playback, WLayout, WidgetFrame};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Dir {
@@ -251,9 +251,14 @@ fn title_bar(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, w: f32, s: f32
         cv.fill_rrect(0.0, 0.0, w, h, 0.0, 1.0, [0.052, 0.053, 0.060]);
         cv.fill_rrect(0.0, h - s, w, h, 0.0, 0.07, WHITE);
     }
-    ui::text(cv, tr, "Taskbeat — Configurações", Font::Caption, 14.0 * s, 0.0, 400.0 * s, h, WHITE, 0.72);
+    ui::text(&mut DrawCtx { cv, tr, s }, "Taskbeat — Configurações", RectF::new(14.0 * s, 0.0, 400.0 * s, h), Ink { font: Font::Caption, c: WHITE, a: 0.72 });
     for (k, g) in ["\u{E8BB}", "\u{E922}", "\u{E921}"].iter().enumerate() {
-        ui::glyph(cv, tr, RectF::new(w - (k as f32 + 1.0) * 46.0 * s, 0.0, 46.0 * s, h), g, Font::IconSmall, WHITE, 0.8);
+        ui::glyph(
+            &mut DrawCtx { cv, tr, s },
+            RectF::new(w - (k as f32 + 1.0) * 46.0 * s, 0.0, 46.0 * s, h),
+            g,
+            Ink { font: Font::IconSmall, c: WHITE, a: 0.8 },
+        );
     }
 }
 
@@ -273,10 +278,15 @@ fn nav(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, h: f32, s: f32, sele
     // Logo e nome.
     let ly = top + 22.0 * s;
     crate::settings::draw_logo(cv, RectF::new(x0 + 20.0 * s, ly, 34.0 * s, 34.0 * s));
-    ui::text(cv, tr, "Taskbeat", Font::Display, x0 + 64.0 * s, ly - 2.0 * s, 160.0 * s, 24.0 * s, WHITE, 1.0);
+    ui::text(
+        &mut DrawCtx { cv, tr, s },
+        "Taskbeat",
+        RectF::new(x0 + 64.0 * s, ly - 2.0 * s, 160.0 * s, 24.0 * s),
+        Ink { font: Font::Display, c: WHITE, a: 1.0 },
+    );
     let sub = if look.dir == Dir::Estudio { "CONFIGURAÇÕES" } else { "Configurações" };
     let sub_font = if look.dir == Dir::Estudio { Font::Label } else { Font::Caption };
-    ui::text(cv, tr, sub, sub_font, x0 + 65.0 * s, ly + 18.0 * s, 160.0 * s, 18.0 * s, WHITE, 0.5);
+    ui::text(&mut DrawCtx { cv, tr, s }, sub, RectF::new(x0 + 65.0 * s, ly + 18.0 * s, 160.0 * s, 18.0 * s), Ink { font: sub_font, c: WHITE, a: 0.5 });
 
     // Busca.
     let sr = RectF::new(x0 + 16.0 * s, ly + 52.0 * s, nw - 2.0 * x0 - 26.0 * s, 34.0 * s);
@@ -291,7 +301,7 @@ fn nav(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, h: f32, s: f32, sele
             cv.stroke_round(sr, look.r(6.0, sr.h, s), s, if focused { look.accent } else { WHITE }, if focused { 1.0 } else { 0.14 });
             let k = RectF::new(sr.right() - 52.0 * s, sr.y + 8.0 * s, 44.0 * s, sr.h - 16.0 * s);
             cv.stroke_round(k, 3.0 * s, s, WHITE, 0.2);
-            ui::text_center(cv, tr, "Ctrl F", Font::Small, k, WHITE, 0.5);
+            ui::text_center(&mut DrawCtx { cv, tr, s }, "Ctrl F", k, Ink { font: Font::Small, c: WHITE, a: 0.5 });
         }
         Dir::Ilha => {
             cv.fill_round(sr, look.r(6.0, sr.h, s), WHITE, if focused { 0.16 } else { 0.10 });
@@ -300,15 +310,25 @@ fn nav(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, h: f32, s: f32, sele
             }
         }
     }
-    ui::glyph(cv, tr, RectF::new(sr.x + 8.0 * s, sr.y, 22.0 * s, sr.h), "\u{E721}", Font::IconSmall, WHITE, 0.6);
+    ui::glyph(&mut DrawCtx { cv, tr, s }, RectF::new(sr.x + 8.0 * s, sr.y, 22.0 * s, sr.h), "\u{E721}", Ink { font: Font::IconSmall, c: WHITE, a: 0.6 });
     match search {
         Some(q) => {
-            ui::text(cv, tr, q, Font::Body, sr.x + 34.0 * s, sr.y, sr.w - 60.0 * s, sr.h, WHITE, 1.0);
+            ui::text(&mut DrawCtx { cv, tr, s }, q, RectF::new(sr.x + 34.0 * s, sr.y, sr.w - 60.0 * s, sr.h), Ink { font: Font::Body, c: WHITE, a: 1.0 });
             let cx = sr.x + 35.0 * s + text_w(tr, q, Font::Body, s);
             cv.fill_rrect(cx, sr.y + 9.0 * s, cx + 1.5 * s, sr.bottom() - 9.0 * s, 0.5 * s, 1.0, WHITE);
-            ui::glyph(cv, tr, RectF::new(sr.right() - 30.0 * s, sr.y, 22.0 * s, sr.h), "\u{E711}", Font::IconSmall, WHITE, 0.6);
+            ui::glyph(
+                &mut DrawCtx { cv, tr, s },
+                RectF::new(sr.right() - 30.0 * s, sr.y, 22.0 * s, sr.h),
+                "\u{E711}",
+                Ink { font: Font::IconSmall, c: WHITE, a: 0.6 },
+            );
         }
-        None => ui::text(cv, tr, "Buscar opção", Font::Body, sr.x + 34.0 * s, sr.y, sr.w - 40.0 * s, sr.h, WHITE, 0.42),
+        None => ui::text(
+            &mut DrawCtx { cv, tr, s },
+            "Buscar opção",
+            RectF::new(sr.x + 34.0 * s, sr.y, sr.w - 40.0 * s, sr.h),
+            Ink { font: Font::Body, c: WHITE, a: 0.42 },
+        ),
     }
 
     // Itens.
@@ -320,7 +340,7 @@ fn nav(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, h: f32, s: f32, sele
             let (font, a) = (Font::Label, 0.45);
             let label = if look.dir == Dir::Ilha { "Para todos" } else { *name };
             let font = if look.dir == Dir::Ilha { Font::CaptionStrong } else { font };
-            ui::text(cv, tr, label, font, x0 + 24.0 * s, y, 180.0 * s, 20.0 * s, WHITE, a);
+            ui::text(&mut DrawCtx { cv, tr, s }, label, RectF::new(x0 + 24.0 * s, y, 180.0 * s, 20.0 * s), Ink { font, c: WHITE, a });
             y += 24.0 * s;
             continue;
         }
@@ -333,13 +353,18 @@ fn nav(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, h: f32, s: f32, sele
                     cv.fill_round(r, look.r(6.0, r.h, s), WHITE, 0.075);
                     cv.glow(chip, look.r(5.0, chip.h, s), 10.0 * s, 2.0 * s, look.accent, 0.45);
                     look.fill_accent(cv, chip, look.r(5.0, chip.h, s), 1.0);
-                    ui::glyph(cv, tr, chip, icon, Font::IconSmall, WHITE, 1.0);
+                    ui::glyph(&mut DrawCtx { cv, tr, s }, chip, icon, Ink { font: Font::IconSmall, c: WHITE, a: 1.0 });
                 } else {
                     cv.fill_round(chip, look.r(5.0, chip.h, s), WHITE, 0.05);
-                    ui::glyph(cv, tr, chip, icon, Font::IconSmall, WHITE, 0.78);
+                    ui::glyph(&mut DrawCtx { cv, tr, s }, chip, icon, Ink { font: Font::IconSmall, c: WHITE, a: 0.78 });
                 }
                 let font = if sel { Font::BodyStrong } else { Font::Body };
-                ui::text(cv, tr, name, font, chip.right() + 12.0 * s, r.y, 150.0 * s, r.h, WHITE, if sel { 1.0 } else { 0.78 });
+                ui::text(
+                    &mut DrawCtx { cv, tr, s },
+                    name,
+                    RectF::new(chip.right() + 12.0 * s, r.y, 150.0 * s, r.h),
+                    Ink { font, c: WHITE, a: if sel { 1.0 } else { 0.78 } },
+                );
             }
             Dir::Estudio => {
                 if sel {
@@ -349,8 +374,18 @@ fn nav(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, h: f32, s: f32, sele
                         (lerp3(BRAND_A, BRAND_B, ((yy - bar.y) / bar.h).clamp(0.0, 1.0)), 1.0)
                     });
                 }
-                ui::glyph(cv, tr, chip, icon, Font::IconSmall, if sel { look.accent } else { WHITE }, if sel { 1.0 } else { 0.6 });
-                ui::text(cv, tr, name, Font::Body, chip.right() + 10.0 * s, r.y, 150.0 * s, r.h, WHITE, if sel { 1.0 } else { 0.62 });
+                ui::glyph(
+                    &mut DrawCtx { cv, tr, s },
+                    chip,
+                    icon,
+                    Ink { font: Font::IconSmall, c: if sel { look.accent } else { WHITE }, a: if sel { 1.0 } else { 0.6 } },
+                );
+                ui::text(
+                    &mut DrawCtx { cv, tr, s },
+                    name,
+                    RectF::new(chip.right() + 10.0 * s, r.y, 150.0 * s, r.h),
+                    Ink { font: Font::Body, c: WHITE, a: if sel { 1.0 } else { 0.62 } },
+                );
             }
             Dir::Ilha => {
                 if sel {
@@ -360,18 +395,12 @@ fn nav(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, h: f32, s: f32, sele
                 let top = lerp3(*col, WHITE, 0.18);
                 let (cy0, ch) = (c.y, c.h);
                 cv.fill_rrect_ca(c.x, c.y, c.right(), c.bottom(), look.r(5.0, c.h, s), |_, yy| (lerp3(top, *col, ((yy - cy0) / ch).clamp(0.0, 1.0)), 1.0));
-                ui::glyph(cv, tr, c, icon, Font::IconSmall, WHITE, 1.0);
+                ui::glyph(&mut DrawCtx { cv, tr, s }, c, icon, Ink { font: Font::IconSmall, c: WHITE, a: 1.0 });
                 ui::text(
-                    cv,
-                    tr,
+                    &mut DrawCtx { cv, tr, s },
                     name,
-                    if sel { Font::BodyStrong } else { Font::Body },
-                    chip.right() + 12.0 * s,
-                    r.y,
-                    150.0 * s,
-                    r.h,
-                    WHITE,
-                    if sel { 1.0 } else { 0.85 },
+                    RectF::new(chip.right() + 12.0 * s, r.y, 150.0 * s, r.h),
+                    Ink { font: if sel { Font::BodyStrong } else { Font::Body }, c: WHITE, a: if sel { 1.0 } else { 0.85 } },
                 );
             }
         }
@@ -379,7 +408,12 @@ fn nav(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, h: f32, s: f32, sele
         k += 1;
     }
     let vy = h - 34.0 * s;
-    ui::text(cv, tr, "v1.3.0 · feito em Rust", Font::Caption, x0 + 24.0 * s, vy, 200.0 * s, 18.0 * s, WHITE, 0.38);
+    ui::text(
+        &mut DrawCtx { cv, tr, s },
+        "v1.3.0 · feito em Rust",
+        RectF::new(x0 + 24.0 * s, vy, 200.0 * s, 18.0 * s),
+        Ink { font: Font::Caption, c: WHITE, a: 0.38 },
+    );
 }
 
 /// Painel de vidro fosco (Ilha).
@@ -475,13 +509,10 @@ fn segmented(
             for (k, c) in cells.iter().enumerate() {
                 let on = k == sel;
                 ui::text_center(
-                    cv,
-                    tr,
+                    &mut DrawCtx { cv, tr, s },
                     opts[k],
-                    if on { Font::BodyStrong } else { Font::Body },
                     c.offset(0.0, -0.5 * s),
-                    if on { INK } else { WHITE },
-                    if on { 1.0 } else { 0.78 } * en,
+                    Ink { font: if on { Font::BodyStrong } else { Font::Body }, c: if on { INK } else { WHITE }, a: if on { 1.0 } else { 0.78 } * en },
                 );
             }
         }
@@ -500,13 +531,10 @@ fn segmented(
             for (k, c) in cells.iter().enumerate() {
                 let on = k == sel;
                 ui::text_center(
-                    cv,
-                    tr,
+                    &mut DrawCtx { cv, tr, s },
                     opts[k],
-                    if on { Font::BodyStrong } else { Font::Body },
                     c.offset(0.0, -0.5 * s),
-                    WHITE,
-                    if on { 1.0 } else { 0.66 } * en,
+                    Ink { font: if on { Font::BodyStrong } else { Font::Body }, c: WHITE, a: if on { 1.0 } else { 0.66 } * en },
                 );
             }
         }
@@ -519,13 +547,10 @@ fn segmented(
             for (k, c) in cells.iter().enumerate() {
                 let on = k == sel;
                 ui::text_center(
-                    cv,
-                    tr,
+                    &mut DrawCtx { cv, tr, s },
                     opts[k],
-                    if on { Font::BodyStrong } else { Font::Body },
                     c.offset(0.0, -0.5 * s),
-                    WHITE,
-                    if on { 1.0 } else { 0.75 } * en,
+                    Ink { font: if on { Font::BodyStrong } else { Font::Body }, c: WHITE, a: if on { 1.0 } else { 0.75 } * en },
                 );
             }
         }
@@ -540,18 +565,23 @@ fn list(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f32
             let r = RectF::new(right - w, cy - 17.0 * s, w, 34.0 * s);
             cv.fill_round(r, look.r(6.0, r.h, s), WHITE, if hot { 0.11 } else { 0.07 } * en.max(0.5));
             cv.stroke_round(r, look.r(6.0, r.h, s), s, WHITE, 0.06);
-            ui::text(cv, tr, value, Font::Body, r.x + 16.0 * s, r.y, r.w - 44.0 * s, r.h, WHITE, 0.95 * en);
-            ui::glyph(cv, tr, RectF::new(r.right() - 34.0 * s, r.y, 22.0 * s, r.h), "\u{E70D}", Font::IconSmall, WHITE, 0.7 * en);
+            ui::text(&mut DrawCtx { cv, tr, s }, value, RectF::new(r.x + 16.0 * s, r.y, r.w - 44.0 * s, r.h), Ink { font: Font::Body, c: WHITE, a: 0.95 * en });
+            ui::glyph(
+                &mut DrawCtx { cv, tr, s },
+                RectF::new(r.right() - 34.0 * s, r.y, 22.0 * s, r.h),
+                "\u{E70D}",
+                Ink { font: Font::IconSmall, c: WHITE, a: 0.7 * en },
+            );
             r
         }
         Dir::Estudio => {
             let r = RectF::new(right - w, cy - 15.0 * s, w, 30.0 * s);
             cv.fill_round(r, look.r(6.0, r.h, s), WHITE, if hot { 0.07 } else { 0.03 });
             cv.stroke_round(r, look.r(6.0, r.h, s), s, if hot { look.accent } else { WHITE }, if hot { 0.8 } else { 0.16 });
-            ui::text(cv, tr, value, Font::Body, r.x + 12.0 * s, r.y, r.w - 40.0 * s, r.h, WHITE, 0.95 * en);
+            ui::text(&mut DrawCtx { cv, tr, s }, value, RectF::new(r.x + 12.0 * s, r.y, r.w - 40.0 * s, r.h), Ink { font: Font::Body, c: WHITE, a: 0.95 * en });
             let a = RectF::new(r.right() - 28.0 * s, r.y, 28.0 * s, r.h);
             cv.fill_rrect(a.x, r.y + 6.0 * s, a.x + s, r.bottom() - 6.0 * s, 0.0, 0.16, WHITE);
-            ui::glyph(cv, tr, a, "\u{E70D}", Font::IconSmall, WHITE, 0.7 * en);
+            ui::glyph(&mut DrawCtx { cv, tr, s }, a, "\u{E70D}", Ink { font: Font::IconSmall, c: WHITE, a: 0.7 * en });
             r
         }
         Dir::Ilha => {
@@ -559,11 +589,11 @@ fn list(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f32
             cv.drop_shadow(r, look.r(6.0, r.h, s), 4.0 * s, 1.0 * s, 0.18);
             cv.fill_round(r, look.r(6.0, r.h, s), WHITE, if hot { 0.20 } else { 0.14 } * en.max(0.5));
             cv.stroke_round(r, look.r(6.0, r.h, s), s, WHITE, 0.14);
-            ui::text(cv, tr, value, Font::Body, r.x + 14.0 * s, r.y, r.w - 44.0 * s, r.h, WHITE, en);
+            ui::text(&mut DrawCtx { cv, tr, s }, value, RectF::new(r.x + 14.0 * s, r.y, r.w - 44.0 * s, r.h), Ink { font: Font::Body, c: WHITE, a: en });
             let a = RectF::new(r.right() - 28.0 * s, r.y + 5.0 * s, 20.0 * s, r.h - 10.0 * s);
             cv.fill_round(a, look.r(4.0, a.h, s), look.accent, en.max(0.5));
-            ui::glyph(cv, tr, a.offset(0.0, -3.0 * s), "\u{E70E}", Font::IconSmall, WHITE, 0.95);
-            ui::glyph(cv, tr, a.offset(0.0, 3.0 * s), "\u{E70D}", Font::IconSmall, WHITE, 0.95);
+            ui::glyph(&mut DrawCtx { cv, tr, s }, a.offset(0.0, -3.0 * s), "\u{E70E}", Ink { font: Font::IconSmall, c: WHITE, a: 0.95 });
+            ui::glyph(&mut DrawCtx { cv, tr, s }, a.offset(0.0, 3.0 * s), "\u{E70D}", Ink { font: Font::IconSmall, c: WHITE, a: 0.95 });
             r
         }
     }
@@ -597,7 +627,7 @@ fn slider(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
             let tw = text_w(tr, label, Font::CaptionStrong, s);
             let p = RectF::new(r.x - tw - 30.0 * s, cy - 12.0 * s, tw + 18.0 * s, 24.0 * s);
             cv.fill_round(p, look.r(4.0, p.h, s), WHITE, 0.07 * ea);
-            ui::text_center(cv, tr, label, Font::CaptionStrong, p, WHITE, 0.9 * en.max(0.4));
+            ui::text_center(&mut DrawCtx { cv, tr, s }, label, p, Ink { font: Font::CaptionStrong, c: WHITE, a: 0.9 * en.max(0.4) });
         }
         Dir::Estudio => {
             for k in 0..=10 {
@@ -615,7 +645,7 @@ fn slider(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
             cv.fill_rrect(k.x + 2.0 * s, cy - 0.5 * s, k.right() - 2.0 * s, cy + 0.5 * s, 0.0, 0.8, INK);
             let b = RectF::new(r.x - 62.0 * s, cy - 12.0 * s, 50.0 * s, 24.0 * s);
             cv.stroke_round(b, look.r(5.0, b.h, s), s, WHITE, 0.16 * ea);
-            ui::text_center(cv, tr, label, Font::Caption, b, WHITE, 0.9 * en.max(0.4));
+            ui::text_center(&mut DrawCtx { cv, tr, s }, label, b, Ink { font: Font::Caption, c: WHITE, a: 0.9 * en.max(0.4) });
         }
         Dir::Ilha => {
             let th = 6.0 * s;
@@ -630,7 +660,14 @@ fn slider(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
             let kr = look.r(4.5, k.w, s);
             cv.drop_shadow(k, kr, 6.0 * s, 1.5 * s, 0.45 * en);
             cv.fill_round(k, kr, WHITE, ea);
-            ui::text_right(cv, tr, label, Font::Body, r.x - 12.0 * s, cy - 11.0 * s, 22.0 * s, WHITE, 0.7 * en.max(0.4), s);
+            ui::text_right(
+                &mut DrawCtx { cv, tr, s },
+                label,
+                r.x - 12.0 * s,
+                cy - 11.0 * s,
+                22.0 * s,
+                Ink { font: Font::Body, c: WHITE, a: 0.7 * en.max(0.4) },
+            );
         }
     }
     r
@@ -645,11 +682,11 @@ fn button(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
             if primary {
                 cv.drop_shadow(r, look.r(6.0, r.h, s), 8.0 * s, 2.0 * s, 0.35 * en);
                 cv.fill_round(r, look.r(6.0, r.h, s), WHITE, 0.96 * ea);
-                ui::text_center(cv, tr, label, Font::BodyStrong, r.offset(0.0, -0.5 * s), INK, ea);
+                ui::text_center(&mut DrawCtx { cv, tr, s }, label, r.offset(0.0, -0.5 * s), Ink { font: Font::BodyStrong, c: INK, a: ea });
             } else {
                 cv.fill_round(r, look.r(6.0, r.h, s), WHITE, 0.09 * ea);
                 cv.stroke_round(r, look.r(6.0, r.h, s), s, WHITE, 0.08);
-                ui::text_center(cv, tr, label, Font::BodyStrong, r.offset(0.0, -0.5 * s), WHITE, 0.95 * ea);
+                ui::text_center(&mut DrawCtx { cv, tr, s }, label, r.offset(0.0, -0.5 * s), Ink { font: Font::BodyStrong, c: WHITE, a: 0.95 * ea });
             }
             r
         }
@@ -660,7 +697,7 @@ fn button(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
             } else {
                 cv.stroke_round(r, look.r(6.0, r.h, s), s, WHITE, 0.3 * ea);
             }
-            ui::text_center(cv, tr, label, Font::BodyStrong, r.offset(0.0, -0.5 * s), WHITE, ea);
+            ui::text_center(&mut DrawCtx { cv, tr, s }, label, r.offset(0.0, -0.5 * s), Ink { font: Font::BodyStrong, c: WHITE, a: ea });
             r
         }
         Dir::Ilha => {
@@ -673,7 +710,7 @@ fn button(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, right: f32, cy: f
                 cv.fill_round(r, rr, WHITE, 0.16 * ea);
                 cv.stroke_round(r, rr, s, WHITE, 0.14);
             }
-            ui::text_center(cv, tr, label, Font::BodyStrong, r.offset(0.0, -0.5 * s), WHITE, ea);
+            ui::text_center(&mut DrawCtx { cv, tr, s }, label, r.offset(0.0, -0.5 * s), Ink { font: Font::BodyStrong, c: WHITE, a: ea });
             r
         }
     }
@@ -716,8 +753,8 @@ fn page_head(
     sel: usize,
 ) -> f32 {
     let tfont = if look.dir == Dir::Ilha { Font::Hero } else { Font::Heading };
-    ui::text(cv, tr, title, tfont, x, y, w, 40.0 * s, WHITE, 1.0);
-    ui::text(cv, tr, subtitle, Font::Body, x + s, y + 38.0 * s, w, 22.0 * s, WHITE, 0.55);
+    ui::text(&mut DrawCtx { cv, tr, s }, title, RectF::new(x, y, w, 40.0 * s), Ink { font: tfont, c: WHITE, a: 1.0 });
+    ui::text(&mut DrawCtx { cv, tr, s }, subtitle, RectF::new(x + s, y + 38.0 * s, w, 22.0 * s), Ink { font: Font::Body, c: WHITE, a: 0.55 });
     let ty = y + 78.0 * s;
     if tabs.is_empty() {
         return ty;
@@ -736,7 +773,12 @@ fn page_head(
                 } else {
                     cv.fill_round(r, look.r(6.0, r.h, s), WHITE, 0.045);
                 }
-                ui::text_center(cv, tr, t, font, r.offset(0.0, -0.5 * s), if on { INK } else { WHITE }, if on { 1.0 } else { 0.72 });
+                ui::text_center(
+                    &mut DrawCtx { cv, tr, s },
+                    t,
+                    r.offset(0.0, -0.5 * s),
+                    Ink { font, c: if on { INK } else { WHITE }, a: if on { 1.0 } else { 0.72 } },
+                );
                 tx += tw + 8.0 * s;
             }
             ty + 34.0 * s + 22.0 * s
@@ -747,7 +789,12 @@ fn page_head(
                 let on = k == sel;
                 let tw = text_w(tr, t, Font::BodyStrong, s).round();
                 let r = RectF::new(tx, ty, tw, 30.0 * s);
-                ui::text(cv, tr, t, if on { Font::BodyStrong } else { Font::Body }, r.x, r.y, tw + 40.0 * s, r.h, WHITE, if on { 1.0 } else { 0.55 });
+                ui::text(
+                    &mut DrawCtx { cv, tr, s },
+                    t,
+                    RectF::new(r.x, r.y, tw + 40.0 * s, r.h),
+                    Ink { font: if on { Font::BodyStrong } else { Font::Body }, c: WHITE, a: if on { 1.0 } else { 0.55 } },
+                );
                 if on {
                     let u = RectF::new(r.x, r.bottom() + 4.0 * s, tw, 2.0 * s);
                     look.fill_accent(cv, u, 0.0, 1.0);
@@ -824,10 +871,15 @@ fn rows_block(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, x: f32, y: f3
             let hr = RectF::new(x0 - 3.0 * s, ry + rh / 2.0 - 12.0 * s, mw + 6.0 * s, 24.0 * s);
             cv.fill_round(hr, look.r(3.0, hr.h, s), look.accent, 0.30);
         }
-        ui::text(cv, tr, r.title, Font::Body, x + pad, ry, w * 0.5, rh, WHITE, 0.94 * en);
+        ui::text(&mut DrawCtx { cv, tr, s }, r.title, RectF::new(x + pad, ry, w * 0.5, rh), Ink { font: Font::Body, c: WHITE, a: 0.94 * en });
         if !r.enabled {
             let tw = text_w(tr, r.title, Font::Body, s);
-            ui::glyph(cv, tr, RectF::new(x + pad + tw + 6.0 * s, ry, 20.0 * s, rh), "\u{E946}", Font::IconSmall, WHITE, 0.45);
+            ui::glyph(
+                &mut DrawCtx { cv, tr, s },
+                RectF::new(x + pad + tw + 6.0 * s, ry, 20.0 * s, rh),
+                "\u{E946}",
+                Ink { font: Font::IconSmall, c: WHITE, a: 0.45 },
+            );
         }
         if r.hover && look.dir == Dir::Estudio {
             cv.fill_rrect(x, ry + 8.0 * s, x + 2.0 * s, ry + rh - 8.0 * s, 0.0, 1.0, look.accent);
@@ -852,10 +904,10 @@ fn expander(cv: &mut Canvas, tr: &mut TextRenderer, look: &Look, x: f32, y: f32,
     let pad = if look.dir == Dir::Estudio { 4.0 } else { 20.0 } * s;
     let label = if look.dir == Dir::Estudio { "AJUSTE FINO" } else { "Ajuste fino" };
     let font = if look.dir == Dir::Estudio { Font::Label } else { Font::BodyStrong };
-    ui::text(cv, tr, label, font, x + pad, y, 200.0 * s, h, WHITE, 0.85);
+    ui::text(&mut DrawCtx { cv, tr, s }, label, RectF::new(x + pad, y, 200.0 * s, h), Ink { font, c: WHITE, a: 0.85 });
     let lw = text_w(tr, label, font, s);
-    ui::text(cv, tr, summary, Font::Caption, x + pad + lw + 12.0 * s, y, w - 200.0 * s, h, WHITE, 0.45);
-    ui::glyph(cv, tr, RectF::new(x + w - pad - 24.0 * s, y, 24.0 * s, h), "\u{E70D}", Font::IconSmall, WHITE, 0.7);
+    ui::text(&mut DrawCtx { cv, tr, s }, summary, RectF::new(x + pad + lw + 12.0 * s, y, w - 200.0 * s, h), Ink { font: Font::Caption, c: WHITE, a: 0.45 });
+    ui::glyph(&mut DrawCtx { cv, tr, s }, RectF::new(x + w - pad - 24.0 * s, y, 24.0 * s, h), "\u{E70D}", Ink { font: Font::IconSmall, c: WHITE, a: 0.7 });
     y + h
 }
 
@@ -936,8 +988,18 @@ fn stage(
     cv.fill_rrect(bar.x, bar.y, bar.right(), bar.y + radius, 0.0, 0.95, bc);
     cv.fill_rrect(bar.x, bar.y, bar.right(), bar.y + s, 0.0, 0.10, WHITE);
     let clock = bar.right() - 70.0 * ps;
-    ui::text(&mut *cv, ptr, "12:34", Font::Caption, clock, bar.y + 6.0 * ps, 60.0 * ps, 18.0 * ps, [0.92; 3], 1.0);
-    ui::text(&mut *cv, ptr, "26/11", Font::Caption, clock, bar.y + 24.0 * ps, 60.0 * ps, 18.0 * ps, [0.92; 3], 0.75);
+    ui::text(
+        &mut DrawCtx { cv: &mut *cv, tr: ptr, s },
+        "12:34",
+        RectF::new(clock, bar.y + 6.0 * ps, 60.0 * ps, 18.0 * ps),
+        Ink { font: Font::Caption, c: [0.92; 3], a: 1.0 },
+    );
+    ui::text(
+        &mut DrawCtx { cv: &mut *cv, tr: ptr, s },
+        "26/11",
+        RectF::new(clock, bar.y + 24.0 * ps, 60.0 * ps, 18.0 * ps),
+        Ink { font: Font::Caption, c: [0.92; 3], a: 0.75 },
+    );
     for k in 0..4 {
         let ix = bar.x + 20.0 * ps + k as f32 * 40.0 * ps;
         cv.fill_round(RectF::new(ix, bar.cy() - 11.0 * ps, 22.0 * ps, 22.0 * ps), 5.0 * ps, [0.85; 3], if k == 0 { 0.9 } else { 0.3 });
@@ -994,7 +1056,12 @@ fn stage(
         Dir::Estudio => "PRÉVIA · 1,7×",
         _ => "PRÉVIA",
     };
-    ui::text(cv, tr, label, Font::Label, inner.x + 18.0 * s, inner.y + 14.0 * s, 200.0 * s, 16.0 * s, WHITE, 0.7);
+    ui::text(
+        &mut DrawCtx { cv, tr, s },
+        label,
+        RectF::new(inner.x + 18.0 * s, inner.y + 14.0 * s, 200.0 * s, 16.0 * s),
+        Ink { font: Font::Label, c: WHITE, a: 0.7 },
+    );
     let groups: [&[&str]; 2] = [&["Tocando", "Pausado", "Sem música"], &["Escuro", "Claro"]];
     let mut x = inner.right() - 14.0 * s;
     for (gi, g) in groups.iter().enumerate().rev() {
@@ -1015,7 +1082,7 @@ fn stage(
                 }
             }
             let tc = if on && look.dir != Dir::Estudio { INK } else { WHITE };
-            ui::text_center(cv, tr, t, Font::Caption, cr.offset(0.0, -0.5 * s), tc, if on { 1.0 } else { 0.8 });
+            ui::text_center(&mut DrawCtx { cv, tr, s }, t, cr.offset(0.0, -0.5 * s), Ink { font: Font::Caption, c: tc, a: if on { 1.0 } else { 0.8 } });
             cx += widths[k];
         }
         x = gr.x - 8.0 * s;
@@ -1037,9 +1104,24 @@ fn stage(
                 cv.stroke_round(cr, look.rp(7.0, s), s, WHITE, 0.10);
             }
         }
-        ui::glyph(cv, tr, RectF::new(cr.x + 12.0 * s, cr.y + 10.0 * s, 22.0 * s, 22.0 * s), "\u{E946}", Font::IconSmall, look.accent, 1.0);
-        ui::text(cv, tr, t, Font::BodyStrong, cr.x + 40.0 * s, cr.y + 9.0 * s, cw - 52.0 * s, 24.0 * s, WHITE, 1.0);
-        ui::text(cv, tr, d, Font::Caption, cr.x + 40.0 * s, cr.y + 32.0 * s, cw - 52.0 * s, 22.0 * s, WHITE, 0.75);
+        ui::glyph(
+            &mut DrawCtx { cv, tr, s },
+            RectF::new(cr.x + 12.0 * s, cr.y + 10.0 * s, 22.0 * s, 22.0 * s),
+            "\u{E946}",
+            Ink { font: Font::IconSmall, c: look.accent, a: 1.0 },
+        );
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            t,
+            RectF::new(cr.x + 40.0 * s, cr.y + 9.0 * s, cw - 52.0 * s, 24.0 * s),
+            Ink { font: Font::BodyStrong, c: WHITE, a: 1.0 },
+        );
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            d,
+            RectF::new(cr.x + 40.0 * s, cr.y + 32.0 * s, cw - 52.0 * s, 22.0 * s),
+            Ink { font: Font::Caption, c: WHITE, a: 0.75 },
+        );
     }
 }
 
@@ -1086,10 +1168,15 @@ fn controls_sheet(look: &Look, tr: &mut TextRenderer, s: f32, media: &MediaInfo)
             Dir::Estudio => "Estúdio",
             Dir::Ilha => "Ilha",
         };
-        ui::text(cv, tr, &format!("Controles — {name}"), Font::Display, lx, y - 12.0 * s, 600.0 * s, 28.0 * s, WHITE, 1.0);
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            &format!("Controles — {name}"),
+            RectF::new(lx, y - 12.0 * s, 600.0 * s, 28.0 * s),
+            Ink { font: Font::Display, c: WHITE, a: 1.0 },
+        );
         y += 44.0 * s;
         let label = |cv: &mut Canvas, tr: &mut TextRenderer, t: &str, y: f32| {
-            ui::text(cv, tr, t, Font::CaptionStrong, lx, y - 12.0 * s, 190.0 * s, 24.0 * s, WHITE, 0.55)
+            ui::text(&mut DrawCtx { cv, tr, s }, t, RectF::new(lx, y - 12.0 * s, 190.0 * s, 24.0 * s), Ink { font: Font::CaptionStrong, c: WHITE, a: 0.55 })
         };
         // Interruptor: desligado, ligado, mouse em cima, desativado.
         label(cv, tr, "Interruptor", y);
@@ -1119,7 +1206,7 @@ fn controls_sheet(look: &Look, tr: &mut TextRenderer, s: f32, media: &MediaInfo)
         y += 72.0 * s;
         label(cv, tr, "Texto", y);
         let tfont = if look.dir == Dir::Ilha { Font::Hero } else { Font::Heading };
-        ui::text(cv, tr, "Título da página", tfont, cx, y - 20.0 * s, 400.0 * s, 40.0 * s, WHITE, 1.0);
+        ui::text(&mut DrawCtx { cv, tr, s }, "Título da página", RectF::new(cx, y - 20.0 * s, 400.0 * s, 40.0 * s), Ink { font: tfont, c: WHITE, a: 1.0 });
         y += 40.0 * s;
         let (sec, sfont) = if look.dir == Dir::Estudio {
             ("GRUPO DE OPÇÕES", Font::Label)
@@ -1128,17 +1215,27 @@ fn controls_sheet(look: &Look, tr: &mut TextRenderer, s: f32, media: &MediaInfo)
         } else {
             ("Grupo de opções", Font::BodyStrong)
         };
-        ui::text(cv, tr, sec, sfont, cx, y - 10.0 * s, 400.0 * s, 20.0 * s, WHITE, 0.5);
+        ui::text(&mut DrawCtx { cv, tr, s }, sec, RectF::new(cx, y - 10.0 * s, 400.0 * s, 20.0 * s), Ink { font: sfont, c: WHITE, a: 0.5 });
         y += 30.0 * s;
-        ui::text(cv, tr, "Nome da opção", Font::Body, cx, y - 11.0 * s, 300.0 * s, 22.0 * s, WHITE, 0.94);
-        ui::text(cv, tr, "O que ela faz, na legenda da prévia", Font::Caption, cx + 160.0 * s, y - 10.0 * s, 400.0 * s, 20.0 * s, WHITE, 0.6);
+        ui::text(&mut DrawCtx { cv, tr, s }, "Nome da opção", RectF::new(cx, y - 11.0 * s, 300.0 * s, 22.0 * s), Ink { font: Font::Body, c: WHITE, a: 0.94 });
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            "O que ela faz, na legenda da prévia",
+            RectF::new(cx + 160.0 * s, y - 10.0 * s, 400.0 * s, 20.0 * s),
+            Ink { font: Font::Caption, c: WHITE, a: 0.6 },
+        );
         y += 30.0 * s;
         let accent_note = match look.dir {
             Dir::Estudio => "Destaque: o degradê da marca (rosa → laranja), sempre igual",
             _ => "Destaque: a cor da música que está tocando (muda com a capa)",
         };
         cv.fill_round(RectF::new(cx, y - 7.0 * s, 14.0 * s, 14.0 * s), 7.0 * s, look.accent, 1.0);
-        ui::text(cv, tr, accent_note, Font::Caption, cx + 22.0 * s, y - 10.0 * s, 560.0 * s, 20.0 * s, WHITE, 0.75);
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            accent_note,
+            RectF::new(cx + 22.0 * s, y - 10.0 * s, 560.0 * s, 20.0 * s),
+            Ink { font: Font::Caption, c: WHITE, a: 0.75 },
+        );
     })
 }
 
@@ -1154,7 +1251,12 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
         let cw = split - x - 28.0 * s;
         let mut y = page_head(cv, tr, look, x, 52.0 * s, cw, s, "Início", "O que você mais usa, num lugar só", &[], 0);
         // Interruptores grandes, 3 por linha.
-        ui::text(cv, tr, "LIGADO E DESLIGADO", Font::Label, x + 2.0 * s, y, 300.0 * s, 16.0 * s, WHITE, 0.5);
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            "LIGADO E DESLIGADO",
+            RectF::new(x + 2.0 * s, y, 300.0 * s, 16.0 * s),
+            Ink { font: Font::Label, c: WHITE, a: 0.5 },
+        );
         y += 24.0 * s;
         let tiles: [(&str, &str, &str, bool); 6] = [
             ("\u{E7F4}", "Música na barra", "Widget ao lado do relógio", true),
@@ -1178,19 +1280,34 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
             } else {
                 cv.fill_round(chip, look.r(5.0, chip.h, s), WHITE, 0.08);
             }
-            ui::glyph(cv, tr, chip, icon, Font::IconSmall, WHITE, if *on { 1.0 } else { 0.7 });
+            ui::glyph(&mut DrawCtx { cv, tr, s }, chip, icon, Ink { font: Font::IconSmall, c: WHITE, a: if *on { 1.0 } else { 0.7 } });
             toggle(cv, look, r.right() - 14.0 * s, chip.cy(), *on, false, 1.0, s);
-            ui::text(cv, tr, name, Font::BodyStrong, r.x + 14.0 * s, r.y + 50.0 * s, tw - 24.0 * s, 22.0 * s, WHITE, if *on { 1.0 } else { 0.8 });
-            ui::text(cv, tr, sub, Font::Caption, r.x + 14.0 * s, r.y + 70.0 * s, tw - 24.0 * s, 18.0 * s, WHITE, 0.5);
+            ui::text(
+                &mut DrawCtx { cv, tr, s },
+                name,
+                RectF::new(r.x + 14.0 * s, r.y + 50.0 * s, tw - 24.0 * s, 22.0 * s),
+                Ink { font: Font::BodyStrong, c: WHITE, a: if *on { 1.0 } else { 0.8 } },
+            );
+            ui::text(
+                &mut DrawCtx { cv, tr, s },
+                sub,
+                RectF::new(r.x + 14.0 * s, r.y + 70.0 * s, tw - 24.0 * s, 18.0 * s),
+                Ink { font: Font::Caption, c: WHITE, a: 0.5 },
+            );
         }
         y += 2.0 * (th + gap) + 18.0 * s;
         // Visual rápido: fundo do card em miniaturas e a cor de destaque.
-        ui::text(cv, tr, "VISUAL", Font::Label, x + 2.0 * s, y, 300.0 * s, 16.0 * s, WHITE, 0.5);
+        ui::text(&mut DrawCtx { cv, tr, s }, "VISUAL", RectF::new(x + 2.0 * s, y, 300.0 * s, 16.0 * s), Ink { font: Font::Label, c: WHITE, a: 0.5 });
         y += 24.0 * s;
         let panel = RectF::new(x, y, cw, 214.0 * s);
         cv.fill_round(panel, look.rp(8.0, s), WHITE, 0.042);
         cv.stroke_round(panel, look.rp(8.0, s), s, WHITE, 0.065);
-        ui::text(cv, tr, "Fundo do card", Font::Body, x + 20.0 * s, y + 14.0 * s, 300.0 * s, 22.0 * s, WHITE, 0.94);
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            "Fundo do card",
+            RectF::new(x + 20.0 * s, y + 14.0 * s, 300.0 * s, 22.0 * s),
+            Ink { font: Font::Body, c: WHITE, a: 0.94 },
+        );
         let names = ["Capa desfocada", "Cor do álbum", "Acrílico"];
         let styles = [CardStyle::Artwork, CardStyle::AlbumColor, CardStyle::Glass];
         let mw = ((cw - 40.0 * s - 2.0 * gap) / 3.0).floor();
@@ -1234,22 +1351,19 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
                 if sel { 1.0 } else { 0.10 },
             );
             ui::text_center(
-                cv,
-                tr,
+                &mut DrawCtx { cv, tr, s },
                 names[k],
-                if sel { Font::CaptionStrong } else { Font::Caption },
                 RectF::new(r.x, r.bottom() + 4.0 * s, r.w, 20.0 * s),
-                WHITE,
-                if sel { 1.0 } else { 0.7 },
+                Ink { font: if sel { Font::CaptionStrong } else { Font::Caption }, c: WHITE, a: if sel { 1.0 } else { 0.7 } },
             );
         }
         let ry = y + 44.0 * s + mh + 30.0 * s;
         cv.fill_rrect(x + 20.0 * s, ry, x + cw - 20.0 * s, ry + s, 0.0, 0.06, WHITE);
-        ui::text(cv, tr, "Cor de destaque", Font::Body, x + 20.0 * s, ry, 300.0 * s, 52.0 * s, WHITE, 0.94);
+        ui::text(&mut DrawCtx { cv, tr, s }, "Cor de destaque", RectF::new(x + 20.0 * s, ry, 300.0 * s, 52.0 * s), Ink { font: Font::Body, c: WHITE, a: 0.94 });
         segmented(cv, tr, look, x + cw - 20.0 * s, ry + 26.0 * s, &["Cor da capa", "Cor do Windows", "Personalizada"], 0, None, 1.0, s);
         y = panel.bottom() + 22.0 * s;
         // Atalhos para as páginas.
-        ui::text(cv, tr, "TODAS AS OPÇÕES", Font::Label, x + 2.0 * s, y, 300.0 * s, 16.0 * s, WHITE, 0.5);
+        ui::text(&mut DrawCtx { cv, tr, s }, "TODAS AS OPÇÕES", RectF::new(x + 2.0 * s, y, 300.0 * s, 16.0 * s), Ink { font: Font::Label, c: WHITE, a: 0.5 });
         y += 24.0 * s;
         let links: [(&str, &str, &str); 4] = [
             ("\u{E7F4}", "Barra de tarefas", "Conteúdo, botões, fundo, posição, barras"),
@@ -1264,10 +1378,25 @@ fn home_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f32,
             cv.stroke_round(r, look.rp(7.0, s), s, WHITE, 0.06);
             let chip = RectF::new(r.x + 14.0 * s, r.cy() - 14.0 * s, 28.0 * s, 28.0 * s);
             cv.fill_round(chip, look.r(5.0, chip.h, s), WHITE, 0.06);
-            ui::glyph(cv, tr, chip, icon, Font::IconSmall, WHITE, 0.85);
-            ui::text(cv, tr, name, Font::BodyStrong, chip.right() + 12.0 * s, r.y + 9.0 * s, lw - 90.0 * s, 22.0 * s, WHITE, 0.95);
-            ui::text(cv, tr, sub, Font::Caption, chip.right() + 12.0 * s, r.y + 30.0 * s, lw - 90.0 * s, 18.0 * s, WHITE, 0.5);
-            ui::glyph(cv, tr, RectF::new(r.right() - 34.0 * s, r.y, 22.0 * s, r.h), "\u{E76C}", Font::IconSmall, WHITE, 0.6);
+            ui::glyph(&mut DrawCtx { cv, tr, s }, chip, icon, Ink { font: Font::IconSmall, c: WHITE, a: 0.85 });
+            ui::text(
+                &mut DrawCtx { cv, tr, s },
+                name,
+                RectF::new(chip.right() + 12.0 * s, r.y + 9.0 * s, lw - 90.0 * s, 22.0 * s),
+                Ink { font: Font::BodyStrong, c: WHITE, a: 0.95 },
+            );
+            ui::text(
+                &mut DrawCtx { cv, tr, s },
+                sub,
+                RectF::new(chip.right() + 12.0 * s, r.y + 30.0 * s, lw - 90.0 * s, 18.0 * s),
+                Ink { font: Font::Caption, c: WHITE, a: 0.5 },
+            );
+            ui::glyph(
+                &mut DrawCtx { cv, tr, s },
+                RectF::new(r.right() - 34.0 * s, r.y, 22.0 * s, r.h),
+                "\u{E76C}",
+                Ink { font: Font::IconSmall, c: WHITE, a: 0.6 },
+            );
         }
         let sr = RectF::new(split, 52.0 * s, w - split - 24.0 * s, h - 52.0 * s - 24.0 * s);
         stage(cv, tr, ptr, look, sr, s, Scene::Overview, None, cfg, media);
@@ -1303,7 +1432,7 @@ fn search_shot(look: &Look, tr: &mut TextRenderer, ptr: &mut TextRenderer, s: f3
             ),
         ];
         for (head, rows) in groups {
-            ui::text(cv, tr, head, Font::Label, x + 2.0 * s, y, cw, 16.0 * s, WHITE, 0.5);
+            ui::text(&mut DrawCtx { cv, tr, s }, head, RectF::new(x + 2.0 * s, y, cw, 16.0 * s), Ink { font: Font::Label, c: WHITE, a: 0.5 });
             y += 22.0 * s;
             y = rows_block(cv, tr, look, x, y, cw, s, rows, Some("cor")) + 18.0 * s;
         }
@@ -1331,11 +1460,21 @@ fn round_sheet(tr: &mut TextRenderer, s: f32, media: &MediaInfo) -> (usize, usiz
     render(w, h, |cv| {
         cv.fill_round(RectF::new(0.0, 0.0, w, h), 0.0, [0.05, 0.05, 0.06], 1.0);
         for (k, t) in ["Menos (padrão)", "Normal", "Mais"].iter().enumerate() {
-            ui::text(cv, tr, t, Font::Display, lw + k as f32 * cw + 22.0 * s, 10.0 * s, cw, 36.0 * s, WHITE, if k == 0 { 1.0 } else { 0.75 });
+            ui::text(
+                &mut DrawCtx { cv, tr, s },
+                t,
+                RectF::new(lw + k as f32 * cw + 22.0 * s, 10.0 * s, cw, 36.0 * s),
+                Ink { font: Font::Display, c: WHITE, a: if k == 0 { 1.0 } else { 0.75 } },
+            );
         }
         for (row, dir) in [Dir::Palco, Dir::Estudio, Dir::Ilha].into_iter().enumerate() {
             let y0 = hh + row as f32 * ch;
-            ui::text(cv, tr, ["Palco", "Estúdio", "Ilha"][row], Font::BodyStrong, 18.0 * s, y0 + 16.0 * s, lw, 24.0 * s, WHITE, 0.8);
+            ui::text(
+                &mut DrawCtx { cv, tr, s },
+                ["Palco", "Estúdio", "Ilha"][row],
+                RectF::new(18.0 * s, y0 + 16.0 * s, lw, 24.0 * s),
+                Ink { font: Font::BodyStrong, c: WHITE, a: 0.8 },
+            );
             for (col, round) in [Round::Menos, Round::Normal, Round::Mais].into_iter().enumerate() {
                 let look = Look::new(dir, round, media);
                 let cell = RectF::new(lw + col as f32 * cw, y0, cw, ch);

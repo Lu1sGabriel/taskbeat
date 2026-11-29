@@ -57,7 +57,12 @@ pub(super) fn mixer_section(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout,
         let top = l.mixer_area.y;
         cv.fill_rrect(l.card.x + 16.0 * s, top, l.card.right() - 16.0 * s, top + s, 0.5 * s, (if th.dark { 0.10 } else { 0.08 }) * a, th.fg);
         let hd = l.mixer_head;
-        text(cv, tr, crate::i18n::tr("VOLUME POR APP"), Font::Label, hd.x, hd.y, hd.w * 0.5, hd.h, th.fg, 0.62 * a);
+        text(
+            &mut DrawCtx { cv, tr, s },
+            crate::i18n::tr("VOLUME POR APP"),
+            RectF::new(hd.x, hd.y, hd.w * 0.5, hd.h),
+            Ink { font: Font::Label, c: th.fg, a: 0.62 * a },
+        );
         if !mx.device.is_empty() {
             // Saída padrão: clica para escolher outra (seta para baixo ao lado).
             let hot = f.it.hover == Some(Hit::MixDevice);
@@ -67,7 +72,12 @@ pub(super) fn mixer_section(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout,
             if hot {
                 hover_bg(cv, chip, 6.0 * s, th, f.it.pressed == Some(Hit::MixDevice));
             }
-            text(cv, tr, &mx.device, Font::Small, chip.x + 6.0 * s, hd.y, dev_w, hd.h, th.fg, (if hot { 0.85 } else { 0.6 }) * a);
+            text(
+                &mut DrawCtx { cv, tr, s },
+                &mx.device,
+                RectF::new(chip.x + 6.0 * s, hd.y, dev_w, hd.h),
+                Ink { font: Font::Small, c: th.fg, a: (if hot { 0.85 } else { 0.6 }) * a },
+            );
             let arrow = RectF::new(chip.right() - 21.0 * s, hd.y + 1.0 * s, 18.0 * s, hd.h - 2.0 * s);
             chevron(cv, arrow, 0.0, th.fg, (if hot { 0.85 } else { 0.55 }) * a, s * 0.75);
         }
@@ -75,7 +85,7 @@ pub(super) fn mixer_section(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout,
             if let Some((row, _, _)) =
                 l.mixer_rows.first().copied().or(Some((RectF::new(hd.x, hd.bottom() + 4.0 * s, hd.w, 34.0 * s), RectF::default(), RectF::default())))
             {
-                text(cv, tr, crate::i18n::tr("Nenhum app com som agora"), Font::Caption, row.x, row.y, row.w, row.h, th.fg, 0.55 * a);
+                text(&mut DrawCtx { cv, tr, s }, crate::i18n::tr("Nenhum app com som agora"), row, Ink { font: Font::Caption, c: th.fg, a: 0.55 * a });
             }
         }
         // Linhas: só as que estão na faixa à vista (a lista rola).
@@ -89,20 +99,21 @@ pub(super) fn mixer_section(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout,
             let ir = RectF::new(row.x.round(), (row.cy() - k / 2.0).round(), k, k);
             match (&app.icon, app.system) {
                 (Some(img), _) => cv.draw_image(ir, img, 0.0, a),
-                _ => glyph_pose(cv, tr, ir.inset(-2.0 * s), G_VOL3, Font::IconSmall, th.fg, 0.8 * a, Pose::REST, vec_em(&it, Font::IconSmall, s)),
+                _ => glyph_pose(
+                    &mut DrawCtx { cv, tr, s },
+                    ir.inset(-2.0 * s),
+                    G_VOL3,
+                    Ink { font: Font::IconSmall, c: th.fg, a: 0.8 * a },
+                    Pose::REST,
+                    vec_em(&it, Font::IconSmall, s),
+                ),
             }
             let name = if app.system { crate::i18n::tr("Sons do sistema") } else { app.name.as_str() };
             text(
-                cv,
-                tr,
+                &mut DrawCtx { cv, tr, s },
                 name,
-                Font::Caption,
-                ir.right() + 10.0 * s,
-                row.y,
-                slider_r.x - ir.right() - 18.0 * s,
-                row.h,
-                th.fg,
-                (if app.active { 0.95 } else { 0.62 }) * a,
+                RectF::new(ir.right() + 10.0 * s, row.y, slider_r.x - ir.right() - 18.0 * s, row.h),
+                Ink { font: Font::Caption, c: th.fg, a: (if app.active { 0.95 } else { 0.62 }) * a },
             );
             let hot = matches!(f.it.hover, Some(Hit::MixVol(h)) if h as usize == i) || matches!(f.it.drag, Some(Hit::MixVol(h)) if h as usize == i);
             if let Some((x0, x1)) = l.mix_track(i, s) {
@@ -116,7 +127,7 @@ pub(super) fn mixer_section(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout,
                 hover_bg(cv, RectF::new(mute_r.cx() - kk / 2.0, mute_r.cy() - kk / 2.0, kk, kk), kk / 2.0, th, f.it.pressed == Some(mh));
             }
             let g = if app.muted || app.volume <= 0.0 { G_MUTE } else { G_VOL2 };
-            ctrl_glyph(cv, tr, *mute_r, g, Font::IconSmall, th.fg, 0.85 * a, &it, mh, s);
+            ctrl_glyph(&mut DrawCtx { cv, tr, s }, *mute_r, g, Ink { font: Font::IconSmall, c: th.fg, a: 0.85 * a }, &it, mh);
         }
         // Barra fina de rolagem, com mais apps do que linhas.
         if l.mixer_scroll_max > 0.0 {

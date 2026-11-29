@@ -84,6 +84,23 @@ pub enum Hit {
 /// Ícone da letra (o mesmo da aba Letras e do menu da bandeja).
 const G_LYRICS: &str = "\u{E7F0}";
 
+/// Onde desenhar: o canvas, o texto e a escala. Vai por referência
+/// (`&mut DrawCtx`); dentro de uma camada (`cached_layer`), que tem outro canvas,
+/// monte um novo com o `cv` dela e o `tr` deste.
+pub struct DrawCtx<'a, 'c> {
+    pub cv: &'a mut Canvas<'c>,
+    pub tr: &'a mut TextRenderer,
+    pub s: f32,
+}
+
+/// Como o texto ou o ícone é pintado: fonte, cor e opacidade.
+#[derive(Clone, Copy)]
+pub struct Ink {
+    pub font: Font,
+    pub c: Rgb,
+    pub a: f32,
+}
+
 /// Cores de um componente já resolvidas (tema + cor de destaque).
 #[derive(Clone, Copy, Debug)]
 pub struct Theme {

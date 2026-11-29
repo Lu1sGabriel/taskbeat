@@ -456,9 +456,9 @@ pub fn draw_card(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
     if l.vertical {
         // Coluna larga: "Artista · Álbum" numa linha só.
         let t = title_w(l.title);
-        text(cv, tr, &title, Font::CardTitle, t.x, t.y, t.w, t.h, th.fg, 1.0);
+        text(&mut DrawCtx { cv, tr, s }, &title, t, Ink { font: Font::CardTitle, c: th.fg, a: 1.0 });
         draw_bars(cv, l.title);
-        artist_line(cv, tr, &artist_album(m), source_name(cfg, m), Font::Subtitle, l.artist, (th.fg, 0.72));
+        artist_line(&mut DrawCtx { cv, tr, s }, &artist_album(m), source_name(cfg, m), l.artist, Ink { font: Font::Subtitle, c: th.fg, a: 0.72 });
     } else {
         // Álbum numa terceira linha; o bloco sobe metade dela para seguir centralizado.
         let sub = artist_album(m);
@@ -469,22 +469,22 @@ pub fn draw_card(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
         let album_r = RectF::new(a.x, a.bottom() - 1.0 * s, a.w, 17.0 * s);
         if l.center_text {
             // No meio da coluna, que é o meio do play (sem as mini barras nem o nome do app).
-            text_center(cv, tr, &title, Font::CardTitle, l.title.offset(0.0, dy), th.fg, 1.0);
+            text_center(&mut DrawCtx { cv, tr, s }, &title, l.title.offset(0.0, dy), Ink { font: Font::CardTitle, c: th.fg, a: 1.0 });
             let main = match source_name(cfg, m) {
                 Some(app) if artist.is_empty() => app.to_string(),
                 Some(app) => format!("{artist} · {app}"),
                 None => artist.to_string(),
             };
-            text_center(cv, tr, &main, Font::Subtitle, a, th.fg, 0.72);
+            text_center(&mut DrawCtx { cv, tr, s }, &main, a, Ink { font: Font::Subtitle, c: th.fg, a: 0.72 });
             if let Some(album) = album {
-                text_center(cv, tr, album, Font::Small, album_r, th.fg, 0.52);
+                text_center(&mut DrawCtx { cv, tr, s }, album, album_r, Ink { font: Font::Small, c: th.fg, a: 0.52 });
             }
         } else {
-            text(cv, tr, &title, Font::CardTitle, t.x, t.y, t.w, t.h, th.fg, 1.0);
+            text(&mut DrawCtx { cv, tr, s }, &title, t, Ink { font: Font::CardTitle, c: th.fg, a: 1.0 });
             draw_bars(cv, l.title.offset(0.0, dy));
-            artist_line(cv, tr, artist, source_name(cfg, m), Font::Subtitle, a, (th.fg, 0.72));
+            artist_line(&mut DrawCtx { cv, tr, s }, artist, source_name(cfg, m), a, Ink { font: Font::Subtitle, c: th.fg, a: 0.72 });
             if let Some(album) = album {
-                text(cv, tr, album, Font::Small, album_r.x, album_r.y, album_r.w, album_r.h, th.fg, 0.52);
+                text(&mut DrawCtx { cv, tr, s }, album, album_r, Ink { font: Font::Small, c: th.fg, a: 0.52 });
             }
         }
     }
@@ -541,8 +541,15 @@ pub fn draw_card(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
         let hot = (f.it.hover == Some(Hit::Seek) || f.it.drag == Some(Hit::Seek)) && m.can_seek;
         slider(cv, x0, x1, r.y + 7.0 * s, t, th, hot, hot, s);
         if l.times {
-            text(cv, tr, &fmt_time(pos), Font::Small, x0, r.y + 13.0 * s, 60.0 * s, 16.0 * s, th.fg, 0.62);
-            text_right(cv, tr, &format!("-{}", fmt_time((m.dur - pos).max(0.0))), Font::Small, x1, r.y + 13.0 * s, 16.0 * s, th.fg, 0.62, s);
+            text(&mut DrawCtx { cv, tr, s }, &fmt_time(pos), RectF::new(x0, r.y + 13.0 * s, 60.0 * s, 16.0 * s), Ink { font: Font::Small, c: th.fg, a: 0.62 });
+            text_right(
+                &mut DrawCtx { cv, tr, s },
+                &format!("-{}", fmt_time((m.dur - pos).max(0.0))),
+                x1,
+                r.y + 13.0 * s,
+                16.0 * s,
+                Ink { font: Font::Small, c: th.fg, a: 0.62 },
+            );
         }
     }
 
@@ -558,7 +565,7 @@ pub fn draw_card(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
         } else {
             G_VOL3
         };
-        ctrl_glyph(cv, tr, b, g, Font::IconSmall, th.fg, 0.9, &it, Hit::VolBtn, s);
+        ctrl_glyph(&mut DrawCtx { cv, tr, s }, b, g, Ink { font: Font::IconSmall, c: th.fg, a: 0.9 }, &it, Hit::VolBtn);
         let hot = f.it.hover == Some(Hit::Vol) || f.it.drag == Some(Hit::Vol);
         let fill = f.it.vol_fill.unwrap_or(if f.pb.muted { 0.0 } else { v });
         slider(cv, x0, x1, r.cy(), fill, th, hot, true, s);
@@ -568,7 +575,7 @@ pub fn draw_card(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
     // (como o aleatório e o repetir ligados).
     if let Some(b) = l.lyrics {
         let on = cfg.lyrics.show;
-        ctrl_glyph(cv, tr, b, G_LYRICS, Font::IconSmall, th.fg, if on { 1.0 } else { 0.9 }, &it, Hit::Lyrics, s);
+        ctrl_glyph(&mut DrawCtx { cv, tr, s }, b, G_LYRICS, Ink { font: Font::IconSmall, c: th.fg, a: if on { 1.0 } else { 0.9 } }, &it, Hit::Lyrics);
         if on {
             let y = (b.bottom() - 5.0 * s).max(b.cy() + 8.0 * s).min(b.bottom() - 2.0 * s);
             cv.fill_circle(b.cx(), y, 1.7 * s, th.fg, 0.95);
@@ -595,7 +602,7 @@ pub fn draw_card(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFr
         cv.drop_shadow(r, h / 2.0, 10.0 * s, 2.0 * s, 0.35 * a);
         cv.fill_round(r, h / 2.0, [0.10, 0.10, 0.11], 0.92 * a);
         cv.stroke_round(r, h / 2.0, s, [1.0; 3], 0.10 * a);
-        text_center(cv, tr, msg, Font::Caption, r, [1.0; 3], a);
+        text_center(&mut DrawCtx { cv, tr, s }, msg, r, Ink { font: Font::Caption, c: [1.0; 3], a });
     }
 
     // Dica da setinha do mixer: por último, por cima de tudo (dos atalhos também).
@@ -618,16 +625,17 @@ fn source_name<'a>(cfg: &Config, m: &'a MediaInfo) -> Option<&'a str> {
 
 /// Linha do artista com o nome do app no fim, mais apagado ("Artista · Brave").
 /// O nome tem lugar garantido (até metade da linha); o artista corta antes.
-fn artist_line(cv: &mut Canvas, tr: &mut TextRenderer, main: &str, app: Option<&str>, font: Font, r: RectF, (c, a): (Rgb, f32)) {
+fn artist_line(ctx: &mut DrawCtx, main: &str, app: Option<&str>, r: RectF, ink: Ink) {
+    let Ink { font, c, a } = ink;
     let Some(app) = app else {
-        text(cv, tr, main, font, r.x, r.y, r.w, r.h, c, a);
+        text(ctx, main, r, ink);
         return;
     };
     let suffix = if main.is_empty() { app.to_string() } else { format!(" · {app}") };
-    let sw = tr.mask(&suffix, font, r.w.max(1.0) as i32, r.h.max(1.0) as i32, Align::Left).used_width().min(r.w * 0.5);
-    let mw = if main.is_empty() { 0.0 } else { tr.mask(main, font, (r.w - sw).max(1.0) as i32, r.h.max(1.0) as i32, Align::Left).used_width() };
-    text(cv, tr, main, font, r.x, r.y, r.w - sw, r.h, c, a);
-    text(cv, tr, &suffix, font, r.x + mw, r.y, r.w - mw, r.h, c, a * 0.62);
+    let sw = ctx.tr.mask(&suffix, font, r.w.max(1.0) as i32, r.h.max(1.0) as i32, Align::Left).used_width().min(r.w * 0.5);
+    let mw = if main.is_empty() { 0.0 } else { ctx.tr.mask(main, font, (r.w - sw).max(1.0) as i32, r.h.max(1.0) as i32, Align::Left).used_width() };
+    text(ctx, main, RectF::new(r.x, r.y, r.w - sw, r.h), Ink { font, c, a });
+    text(ctx, &suffix, RectF::new(r.x + mw, r.y, r.w - mw, r.h), Ink { font, c, a: a * 0.62 });
 }
 
 /// Dica do botão da letra, com o atalho quando ele funciona.
@@ -670,7 +678,7 @@ fn launcher_row(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFra
             hover_bg(cv, r.inset(2.0 * s), 8.0 * s, th, f.it.pressed == Some(h));
         }
         let k = if f.it.pressed == Some(h) && hot { 18.0 * s } else { 20.0 * s };
-        launcher_icon(cv, tr, RectF::new(r.cx() - k / 2.0, r.cy() - k / 2.0, k, k), app, th, 1.0);
+        launcher_icon(&mut DrawCtx { cv, tr, s }, RectF::new(r.cx() - k / 2.0, r.cy() - k / 2.0, k, k), app, th, 1.0);
     }
     // O arrastado vai por cima, um pouco maior e com sombra, seguindo o mouse.
     if let Some((from, _)) = dragging {
@@ -681,11 +689,11 @@ fn launcher_row(cv: &mut Canvas, tr: &mut TextRenderer, l: &CLayout, f: &CardFra
         let k = 23.0 * s;
         let ir = RectF::new(cx - k / 2.0, r.cy() - k / 2.0 - 2.0 * s, k, k);
         cv.drop_shadow(ir, 6.0 * s, 8.0 * s, 3.0 * s, 0.45);
-        launcher_icon(cv, tr, ir, app, th, 1.0);
+        launcher_icon(&mut DrawCtx { cv, tr, s }, ir, app, th, 1.0);
     }
     // Parado, só os ícones; o nome aparece com o mouse em cima (ou arrastando).
     if let Some(msg) = label {
-        text(cv, tr, msg, Font::Small, l.launch_label.x, l.launch_label.y, l.launch_label.w, l.launch_label.h, th.fg, 0.85);
+        text(&mut DrawCtx { cv, tr, s }, msg, l.launch_label, Ink { font: Font::Small, c: th.fg, a: 0.85 });
     }
 }
 
@@ -778,12 +786,18 @@ pub fn draw_upnext(
     eq_indicator(cv, RectF::new(badge.x + 7.5 * s, badge.y - 0.5 * s, 13.0 * s, lh), on, true, t, s, ba);
     let clip = cv.clip_rect();
     cv.set_clip(clip.intersect(badge));
-    text(cv, tr, label, Font::Label, badge.x + 25.5 * s, badge.y, lw + 4.0 * s, lh, on, ba * grow);
+    text(&mut DrawCtx { cv, tr, s }, label, RectF::new(badge.x + 25.5 * s, badge.y, lw + 4.0 * s, lh), Ink { font: Font::Label, c: on, a: ba * grow });
     cv.set_clip(clip);
 
     let title = if media.title.is_empty() { media.app.clone() } else { media.title.clone() };
-    text(cv, tr, &title, Font::CardTitle, tx, top + 20.0 * s, tw, 22.0 * s, th.fg, ta);
-    artist_line(cv, tr, &artist_album(media), source_name(cfg, media), Font::Subtitle, RectF::new(tx, top + 42.0 * s, tw, 17.0 * s), (th.fg, ta * 0.72));
+    text(&mut DrawCtx { cv, tr, s }, &title, RectF::new(tx, top + 20.0 * s, tw, 22.0 * s), Ink { font: Font::CardTitle, c: th.fg, a: ta });
+    artist_line(
+        &mut DrawCtx { cv, tr, s },
+        &artist_album(media),
+        source_name(cfg, media),
+        RectF::new(tx, top + 42.0 * s, tw, 17.0 * s),
+        Ink { font: Font::Subtitle, c: th.fg, a: ta * 0.72 },
+    );
 
     // Tempo restante do cartão: a base da barrinha encosta na base da capa.
     let hold = ((t - 0.45) / (total - 0.85).max(0.5)).clamp(0.0, 1.0);

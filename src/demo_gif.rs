@@ -11,7 +11,7 @@ use crate::config::*;
 use crate::render::*;
 use crate::shared::MediaInfo;
 use crate::text::*;
-use crate::ui::{self, CLayout, CardFrame, Hit, Interact, Playback, WLayout, WidgetFrame};
+use crate::ui::{self, CLayout, CardFrame, DrawCtx, Hit, Ink, Interact, Playback, WLayout, WidgetFrame};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -377,10 +377,25 @@ fn demo_gif() {
             let ix = W * 0.10 + k as f32 * 40.0 * s;
             cv.fill_round(RectF::new(ix, bar.cy() - 11.0 * s, 22.0 * s, 22.0 * s), 5.0 * s, [0.85; 3], if k == 0 { 0.9 } else { 0.30 });
         }
-        ui::text(cv, &mut tr, "12:34", Font::Caption, clock_x, bar.y + 6.0 * s, 56.0 * s, 18.0 * s, [0.92; 3], 1.0);
-        ui::text(cv, &mut tr, "23/11/2026", Font::Caption, clock_x - 8.0 * s, bar.y + 24.0 * s, 70.0 * s, 18.0 * s, [0.92; 3], 0.8);
+        ui::text(
+            &mut DrawCtx { cv, tr: &mut tr, s },
+            "12:34",
+            RectF::new(clock_x, bar.y + 6.0 * s, 56.0 * s, 18.0 * s),
+            Ink { font: Font::Caption, c: [0.92; 3], a: 1.0 },
+        );
+        ui::text(
+            &mut DrawCtx { cv, tr: &mut tr, s },
+            "23/11/2026",
+            RectF::new(clock_x - 8.0 * s, bar.y + 24.0 * s, 70.0 * s, 18.0 * s),
+            Ink { font: Font::Caption, c: [0.92; 3], a: 0.8 },
+        );
         for (k, g) in ["\u{E995}", "\u{E701}", "\u{E70E}"].iter().enumerate() {
-            ui::glyph(cv, &mut tr, RectF::new(clock_x - (k as f32 + 1.0) * 26.0 * s - 12.0 * s, bar.y, 24.0 * s, bar.h), g, Font::IconSmall, [0.9; 3], 0.9);
+            ui::glyph(
+                &mut DrawCtx { cv, tr: &mut tr, s },
+                RectF::new(clock_x - (k as f32 + 1.0) * 26.0 * s - 12.0 * s, bar.y, 24.0 * s, bar.h),
+                g,
+                Ink { font: Font::IconSmall, c: [0.9; 3], a: 0.9 },
+            );
         }
     });
 
@@ -627,9 +642,14 @@ fn mac_gif(name: &str, has_notch: bool) {
         });
         cv.fill_rrect(0.0, 0.0, MW, band, 0.0, 0.30, [0.0; 3]);
         let left = if has_notch { "Música   Arquivo   Editar" } else { "Música   Arquivo   Editar   Ver" };
-        ui::glyph(cv, &mut tr, RectF::new(12.0 * S, 0.0, 22.0 * S, band), G_MUSIC, Font::IconSmall, [1.0; 3], 0.95);
-        ui::text(cv, &mut tr, left, Font::Body, 42.0 * S, 0.0, 260.0 * S, band, [1.0; 3], 0.95);
-        ui::text_right(cv, &mut tr, "Ter 24 nov  12:34", Font::Body, MW - 14.0 * S, 0.0, band, [1.0; 3], 0.95, S);
+        ui::glyph(
+            &mut DrawCtx { cv, tr: &mut tr, s: S },
+            RectF::new(12.0 * S, 0.0, 22.0 * S, band),
+            G_MUSIC,
+            Ink { font: Font::IconSmall, c: [1.0; 3], a: 0.95 },
+        );
+        ui::text(&mut DrawCtx { cv, tr: &mut tr, s: S }, left, RectF::new(42.0 * S, 0.0, 260.0 * S, band), Ink { font: Font::Body, c: [1.0; 3], a: 0.95 });
+        ui::text_right(&mut DrawCtx { cv, tr: &mut tr, s: S }, "Ter 24 nov  12:34", MW - 14.0 * S, 0.0, band, Ink { font: Font::Body, c: [1.0; 3], a: 0.95 });
         cv.fill_round(dock, 16.0 * S, [1.0; 3], 0.22);
         cv.stroke_round(dock, 16.0 * S, S, [1.0; 3], 0.25);
         let cols: [Rgb; 6] = [[0.25, 0.55, 0.98], [0.98, 0.35, 0.40], [0.35, 0.80, 0.45], [0.98, 0.75, 0.25], [0.65, 0.45, 0.95], [0.55, 0.58, 0.62]];
@@ -894,9 +914,19 @@ fn anim_grid(styles: &[CardAnim], cols: usize, s: f32, slow: f32, speed: AnimSpe
             let bar = RectF::new(x0, y0 + ch - bar_h, cw, bar_h);
             cv.fill_round(bar, 0.0, [0.11, 0.11, 0.12], 0.97);
             cv.fill_rrect(bar.x, bar.y, bar.right(), bar.y + s, 0.0, 0.10, [1.0; 3]);
-            ui::text(cv, &mut tr, "12:34", Font::Caption, bar.right() - 48.0 * s, bar.y + 15.0 * s, 44.0 * s, 18.0 * s, [0.92; 3], 1.0);
+            ui::text(
+                &mut DrawCtx { cv, tr: &mut tr, s },
+                "12:34",
+                RectF::new(bar.right() - 48.0 * s, bar.y + 15.0 * s, 44.0 * s, 18.0 * s),
+                Ink { font: Font::Caption, c: [0.92; 3], a: 1.0 },
+            );
             let name = ANIM_NAMES.iter().find(|(a, _)| a == style).map(|(_, n)| *n).unwrap_or("");
-            ui::text(cv, &mut tr, crate::i18n::tr(name), Font::BodyStrong, x0 + 12.0 * s, y0 + 6.0 * s, cw - 24.0 * s, 22.0 * s, [1.0; 3], 0.95);
+            ui::text(
+                &mut DrawCtx { cv, tr: &mut tr, s },
+                crate::i18n::tr(name),
+                RectF::new(x0 + 12.0 * s, y0 + 6.0 * s, cw - 24.0 * s, 22.0 * s),
+                Ink { font: Font::BodyStrong, c: [1.0; 3], a: 0.95 },
+            );
             // Divisória entre as cenas.
             cv.fill_rrect(x0 + cw - s, y0, x0 + cw, y0 + ch, 0.0, 0.5, [0.0; 3]);
             cv.fill_rrect(x0, y0 + ch - s, x0 + cw, y0 + ch, 0.0, 0.5, [0.0; 3]);

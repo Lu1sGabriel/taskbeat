@@ -180,19 +180,20 @@ fn pose(it: &Interact, h: Hit, s: f32) -> Pose {
 
 /// Ícone com pose (parado = desenho normal, alinhado aos pixels). `vec_em`:
 /// tamanho do ícone em vetor (px), quando ele deve ser desenhado como forma.
-pub(crate) fn glyph_pose(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, g: &str, font: Font, c: Rgb, a: f32, p: Pose, vec_em: Option<f32>) {
+pub(crate) fn glyph_pose(ctx: &mut DrawCtx, r: RectF, g: &str, ink: Ink, p: Pose, vec_em: Option<f32>) {
+    let Ink { font, c, a } = ink;
     let (w, h) = (r.w.round().max(1.0), r.h.round().max(1.0));
     let m = match vec_em.zip(vicon_of(g)) {
         Some((em, v)) => vector_mask(v, em, w as i32, h as i32),
-        None if p == Pose::REST => return glyph(cv, tr, r, g, font, c, a),
-        None => tr.mask(g, font, w as i32, h as i32, Align::Center),
+        None if p == Pose::REST => return glyph(ctx, r, g, ink),
+        None => ctx.tr.mask(g, font, w as i32, h as i32, Align::Center),
     };
     if p == Pose::REST {
-        cv.blit_mask(r.x.round() as i32, r.y.round() as i32, &m, c, a);
+        ctx.cv.blit_mask(r.x.round() as i32, r.y.round() as i32, &m, c, a);
         return;
     }
     // O símbolo está centrado na caixa: gira e escala em volta do centro dela.
-    cv.blit_mask_xform(r.x.round() + p.dx, r.y.round(), &m, w / 2.0, h / 2.0, p.scale, p.rot, c, a * p.alpha);
+    ctx.cv.blit_mask_xform(r.x.round() + p.dx, r.y.round(), &m, w / 2.0, h / 2.0, p.scale, p.rot, c, a * p.alpha);
 }
 
 /// Tamanho (px) do ícone em vetor equivalente a uma fonte de ícones, ou
@@ -208,28 +209,30 @@ pub(super) fn vec_em(it: &Interact, font: Font, s: f32) -> Option<f32> {
 }
 
 /// Ícone de um botão de controle (pular, play só ícone, volume), animado.
-pub(crate) fn ctrl_glyph(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, g: &str, font: Font, c: Rgb, a: f32, it: &Interact, h: Hit, s: f32) {
-    glyph_pose(cv, tr, r, g, font, c, a, pose(it, h, s), vec_em(it, font, s));
+pub(crate) fn ctrl_glyph(ctx: &mut DrawCtx, r: RectF, g: &str, ink: Ink, it: &Interact, h: Hit) {
+    let s = ctx.s;
+    glyph_pose(ctx, r, g, ink, pose(it, h, s), vec_em(it, ink.font, s));
 }
 
 /// Play↔pausa animado: o ícone antigo encolhe e some, o novo cresce com um
 /// pequeno salto. Sem animação, desenha só o atual.
-pub(super) fn play_glyph(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, playing: bool, font: Font, c: Rgb, a: f32, it: &Interact, s: f32) {
+pub(super) fn play_glyph(ctx: &mut DrawCtx, r: RectF, playing: bool, ink: Ink, it: &Interact) {
+    let s = ctx.s;
     let (now_g, old_g) = if playing { (G_PAUSE, G_PLAY) } else { (G_PLAY, G_PAUSE) };
     let base = pose(it, Hit::Play, s);
-    let em = vec_em(it, font, s);
+    let em = vec_em(it, ink.font, s);
     match it.fx.progress(Hit::Play) {
         Some(u) => {
             let out = (u / 0.4).min(1.0);
             if out < 1.0 {
                 let po = Pose { scale: base.scale * (1.0 - 0.5 * ease_out_cubic(out)), alpha: 1.0 - out, ..base };
-                glyph_pose(cv, tr, r, old_g, font, c, a, po, em);
+                glyph_pose(ctx, r, old_g, ink, po, em);
             }
             let e = ease_out_back(((u - 0.12) / 0.88).clamp(0.0, 1.0));
             let pn = Pose { scale: base.scale * (0.45 + 0.55 * e), alpha: ((u - 0.12) / 0.3).clamp(0.0, 1.0), ..base };
-            glyph_pose(cv, tr, r, now_g, font, c, a, pn, em);
+            glyph_pose(ctx, r, now_g, ink, pn, em);
         }
-        None => glyph_pose(cv, tr, r, now_g, font, c, a, base, em),
+        None => glyph_pose(ctx, r, now_g, ink, base, em),
     }
 }
 
@@ -288,18 +291,18 @@ fn tool_vicon(g: &str) -> Option<VIcon> {
 
 /// Ícone cheio e opaco (traço grosso, em vetor) quando há desenho para ele;
 /// senão o glifo da fonte. Para os botões da barrinha da letra.
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn solid_glyph(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, g: &str, font: Font, c: Rgb, a: f32, s: f32) {
-    let Some(v) = tool_vicon(g) else { return glyph(cv, tr, r, g, font, c, a) };
+pub(crate) fn solid_glyph(ctx: &mut DrawCtx, r: RectF, g: &str, ink: Ink) {
+    let Ink { font, c, a } = ink;
+    let Some(v) = tool_vicon(g) else { return glyph(ctx, r, g, ink) };
     let em = match font {
         Font::IconSmall => 13.0,
         Font::IconMd => 16.0,
         Font::IconLg => 18.0,
         _ => 15.0,
-    } * s;
+    } * ctx.s;
     let m = vector_mask(v, em, r.w.round().max(1.0) as i32, r.h.round().max(1.0) as i32);
-    cv.blit_mask(r.x.round() as i32, r.y.round() as i32, &m, c, a);
+    ctx.cv.blit_mask(r.x.round() as i32, r.y.round() as i32, &m, c, a);
 }
 
 fn vicon_of(g: &str) -> Option<VIcon> {

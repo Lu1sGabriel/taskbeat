@@ -17,7 +17,7 @@ use crate::config::{AccentSource, Config, NotchBg, NotchWing, ShuffleRepeat};
 use crate::render::*;
 use crate::shared::{Launcher, MediaInfo};
 use crate::text::*;
-use crate::ui::{self, Hit, Interact, Playback, Theme};
+use crate::ui::{self, DrawCtx, Hit, Ink, Interact, Playback, Theme};
 
 /// Margem da sombra do card aberto (dos lados e embaixo), em pontos.
 pub const SHADOW: f32 = 24.0;
@@ -398,11 +398,11 @@ pub fn draw(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame,
                 let k = r.w / 2.0 + 3.0 * s;
                 cv.fill_circle(r.cx(), r.cy(), k, th.fg, if f.it.pressed == Some(Hit::Launch(0)) { 0.12 } else { 0.18 } * closed_a);
             }
-            ui::launcher_icon(cv, tr, r, app, th, closed_a);
+            ui::launcher_icon(&mut DrawCtx { cv, tr, s }, r, app, th, closed_a);
         }
         if let Some(r) = l.c_title {
             let title = title_of(m);
-            ui::text_center(cv, tr, &title, Font::TitleSm, r.inset(6.0 * s), th.fg, 0.92 * closed_a);
+            ui::text_center(&mut DrawCtx { cv, tr, s }, &title, r.inset(6.0 * s), Ink { font: Font::TitleSm, c: th.fg, a: 0.92 * closed_a });
         }
     }
 
@@ -446,7 +446,7 @@ fn art(cv: &mut Canvas, tr: &mut TextRenderer, r: RectF, radius: f32, m: &MediaI
             } else {
                 Font::IconSmall
             };
-            ui::glyph(cv, tr, r, G_MUSIC, font, th.fg, 0.85 * alpha);
+            ui::glyph(&mut DrawCtx { cv, tr, s }, r, G_MUSIC, Ink { font, c: th.fg, a: 0.85 * alpha });
         }
     }
 }
@@ -516,9 +516,14 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
         }
         let hot = (f.it.hover == Some(Hit::Seek) || f.it.drag == Some(Hit::Seek)) && m.can_seek;
         slider(cv, x0, x1, r.y + 7.0 * s, t, th, hot, s, a);
-        ui::text(cv, tr, &ui::fmt_time(pos), Font::Small, x0, r.y + 12.0 * s, 60.0 * s, 15.0 * s, th.fg, 0.6 * a);
+        ui::text(
+            &mut DrawCtx { cv, tr, s },
+            &ui::fmt_time(pos),
+            RectF::new(x0, r.y + 12.0 * s, 60.0 * s, 15.0 * s),
+            Ink { font: Font::Small, c: th.fg, a: 0.6 * a },
+        );
         let rem = format!("-{}", ui::fmt_time((m.dur - pos).max(0.0)));
-        ui::text_right(cv, tr, &rem, Font::Small, x1, r.y + 12.0 * s, 15.0 * s, th.fg, 0.6 * a, s);
+        ui::text_right(&mut DrawCtx { cv, tr, s }, &rem, x1, r.y + 12.0 * s, 15.0 * s, Ink { font: Font::Small, c: th.fg, a: 0.6 * a });
     }
 
     // Botões.
@@ -544,9 +549,9 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
         if m.can_shuffle || always {
             ui::toggle_glyph(cv, tr, l.shuffle, G_SHUFFLE, f.pb.shuffle, m.can_shuffle, th, s, &f.it, Hit::Shuffle);
         }
-        ui::ctrl_glyph(cv, tr, l.prev, G_PREV, Font::IconLg, th.fg, dim(m.can_prev), &f.it, Hit::Prev, s);
+        ui::ctrl_glyph(&mut DrawCtx { cv, tr, s }, l.prev, G_PREV, Ink { font: Font::IconLg, c: th.fg, a: dim(m.can_prev) }, &f.it, Hit::Prev);
         ui::play_button(cv, tr, l.play, l.play_size, cfg.play_shape, th, &f.it, f.pb.playing, m.can_toggle, s);
-        ui::ctrl_glyph(cv, tr, l.next, G_NEXT, Font::IconLg, th.fg, dim(m.can_next), &f.it, Hit::Next, s);
+        ui::ctrl_glyph(&mut DrawCtx { cv, tr, s }, l.next, G_NEXT, Ink { font: Font::IconLg, c: th.fg, a: dim(m.can_next) }, &f.it, Hit::Next);
         if m.can_repeat || always {
             ui::toggle_glyph(
                 cv,
@@ -565,17 +570,17 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
         // Durante a animação: só os ícones, esmaecendo (sem sombra do play).
         let o = |r: RectF| r.offset(0.0, dy);
         if m.can_shuffle || always {
-            ui::glyph(cv, tr, o(l.shuffle), G_SHUFFLE, Font::IconSmall, th.fg, 0.8 * a * dim(m.can_shuffle));
+            ui::glyph(&mut DrawCtx { cv, tr, s }, o(l.shuffle), G_SHUFFLE, Ink { font: Font::IconSmall, c: th.fg, a: 0.8 * a * dim(m.can_shuffle) });
         }
-        ui::glyph(cv, tr, o(l.prev), G_PREV, Font::IconLg, th.fg, a * dim(m.can_prev));
+        ui::glyph(&mut DrawCtx { cv, tr, s }, o(l.prev), G_PREV, Ink { font: Font::IconLg, c: th.fg, a: a * dim(m.can_prev) });
         let pr = o(l.play);
         let k = l.play_size;
         let b = RectF::new(pr.cx() - k / 2.0, pr.cy() - k / 2.0, k, k);
         cv.fill_circle(b.cx(), b.cy(), k / 2.0, th.accent, a * dim(m.can_toggle));
-        ui::glyph(cv, tr, b, if f.pb.playing { G_PAUSE } else { G_PLAY }, Font::Icon, th.on_accent, a);
-        ui::glyph(cv, tr, o(l.next), G_NEXT, Font::IconLg, th.fg, a * dim(m.can_next));
+        ui::glyph(&mut DrawCtx { cv, tr, s }, b, if f.pb.playing { G_PAUSE } else { G_PLAY }, Ink { font: Font::Icon, c: th.on_accent, a });
+        ui::glyph(&mut DrawCtx { cv, tr, s }, o(l.next), G_NEXT, Ink { font: Font::IconLg, c: th.fg, a: a * dim(m.can_next) });
         if m.can_repeat || always {
-            ui::glyph(cv, tr, o(l.repeat), G_REPEAT_ALL, Font::IconSmall, th.fg, 0.8 * a * dim(m.can_repeat));
+            ui::glyph(&mut DrawCtx { cv, tr, s }, o(l.repeat), G_REPEAT_ALL, Ink { font: Font::IconSmall, c: th.fg, a: 0.8 * a * dim(m.can_repeat) });
         }
     }
 
@@ -592,7 +597,7 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
         } else {
             G_VOL3
         };
-        ui::ctrl_glyph(cv, tr, b, g, Font::IconSmall, th.fg, 0.85 * a, &f.it, Hit::VolBtn, s);
+        ui::ctrl_glyph(&mut DrawCtx { cv, tr, s }, b, g, Ink { font: Font::IconSmall, c: th.fg, a: 0.85 * a }, &f.it, Hit::VolBtn);
         let hot = f.it.hover == Some(Hit::Vol) || f.it.drag == Some(Hit::Vol);
         slider(cv, x0, x1, r.cy(), if f.pb.muted { 0.0 } else { v }, th, hot, s, a);
     }
@@ -604,7 +609,12 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
         if f.it.hover == Some(Hit::Lyrics) {
             cv.fill_circle(b.cx(), b.cy(), b.w / 2.0 - 2.0 * s, th.fg, if f.it.pressed == Some(Hit::Lyrics) { 0.08 } else { 0.12 } * a);
         }
-        ui::glyph(cv, tr, b, G_LYRICS, Font::IconSmall, if on { th.accent } else { th.fg }, if on { a } else { 0.8 * a });
+        ui::glyph(
+            &mut DrawCtx { cv, tr, s },
+            b,
+            G_LYRICS,
+            Ink { font: Font::IconSmall, c: if on { th.accent } else { th.fg }, a: if on { a } else { 0.8 * a } },
+        );
     }
 
     // Atalhos dos apps de música, com o nome do que está sob o mouse.
@@ -621,11 +631,11 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
                 cv.fill_round(r.inset(2.0 * s), 8.0 * s, th.fg, if f.it.pressed == Some(h) { 0.08 } else { 0.12 } * a);
             }
             let k = if f.it.pressed == Some(h) && f.it.hover == Some(h) { 18.0 * s } else { 20.0 * s };
-            ui::launcher_icon(cv, tr, RectF::new(r.cx() - k / 2.0, r.cy() - k / 2.0, k, k), app, th, a);
+            ui::launcher_icon(&mut DrawCtx { cv, tr, s }, RectF::new(r.cx() - k / 2.0, r.cy() - k / 2.0, k, k), app, th, a);
         }
         if let Some(name) = label {
             let r = l.launch_label.offset(0.0, dy);
-            ui::text(cv, tr, name, Font::Small, r.x, r.y, r.w, r.h, th.fg, 0.85 * a);
+            ui::text(&mut DrawCtx { cv, tr, s }, name, r, Ink { font: Font::Small, c: th.fg, a: 0.85 * a });
         }
     }
 
@@ -638,7 +648,7 @@ fn draw_open(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
         let r = RectF::new((l.open.cx() - w / 2.0).round(), (l.shuffle.y - h - 2.0 * s).round(), w, h);
         cv.fill_round(r, h / 2.0, [0.16, 0.16, 0.17], 0.96 * ha);
         cv.stroke_round(r, h / 2.0, s, [1.0; 3], 0.12 * ha);
-        ui::text_center(cv, tr, msg, Font::Caption, r, [1.0; 3], ha);
+        ui::text_center(&mut DrawCtx { cv, tr, s }, msg, r, Ink { font: Font::Caption, c: [1.0; 3], a: ha });
     }
 }
 
@@ -647,8 +657,8 @@ fn text_pair(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, title: &str, s
         return;
     }
     let (t, ar) = (l.title.offset(0.0, dy.round()), l.artist.offset(0.0, dy.round()));
-    ui::text(cv, tr, title, Font::CardTitle, t.x, t.y, t.w, t.h, th.fg, a);
-    ui::text(cv, tr, sub, Font::Subtitle, ar.x, ar.y, ar.w, ar.h, th.fg, 0.68 * a);
+    ui::text(&mut DrawCtx { cv, tr, s: l.s }, title, t, Ink { font: Font::CardTitle, c: th.fg, a });
+    ui::text(&mut DrawCtx { cv, tr, s: l.s }, sub, ar, Ink { font: Font::Subtitle, c: th.fg, a: 0.68 * a });
 }
 
 /// Trilho fino do macOS: preenchido na cor de destaque; a bolinha só aparece com o mouse em cima.
@@ -677,10 +687,15 @@ fn draw_peek(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
     let badge = RectF::new(r.x, r.y + 2.0 * s, (22.0 * s + lw + 9.0 * s).round(), lh);
     cv.fill_round(badge, lh / 2.0, th.accent, 0.95 * a);
     ui::eq_indicator(cv, RectF::new(badge.x + 5.5 * s, badge.y - 1.5 * s, 13.0 * s, lh), th.on_accent, true, t, s * 0.85, a);
-    ui::text(cv, tr, label, Font::Label, badge.x + 20.0 * s, badge.y, lw + 4.0 * s, lh, th.on_accent, a);
+    ui::text(&mut DrawCtx { cv, tr, s }, label, RectF::new(badge.x + 20.0 * s, badge.y, lw + 4.0 * s, lh), Ink { font: Font::Label, c: th.on_accent, a });
 
-    ui::text(cv, tr, &title_of(m), Font::Big, r.x + slide, r.y + 22.0 * s, r.w - slide, 21.0 * s, th.fg, a);
-    ui::text(cv, tr, &ui::artist_album(m), Font::Subtitle, r.x + slide, r.y + 42.0 * s, r.w - slide, 17.0 * s, th.fg, 0.68 * a);
+    ui::text(&mut DrawCtx { cv, tr, s }, &title_of(m), RectF::new(r.x + slide, r.y + 22.0 * s, r.w - slide, 21.0 * s), Ink { font: Font::Big, c: th.fg, a });
+    ui::text(
+        &mut DrawCtx { cv, tr, s },
+        &ui::artist_album(m),
+        RectF::new(r.x + slide, r.y + 42.0 * s, r.w - slide, 17.0 * s),
+        Ink { font: Font::Subtitle, c: th.fg, a: 0.68 * a },
+    );
 
     // Tempo restante do "A seguir".
     let hold = ((t - 0.45) / (f.peek_total - 0.85).max(0.5)).clamp(0.0, 1.0);
@@ -768,9 +783,14 @@ pub fn preview_sized(
         // Barra de menus (translúcida) com itens genéricos dos dois lados.
         let bar = l.band;
         cv.fill_rrect(0.0, 0.0, fw, bar, 0.0, 0.28, [0.0; 3]);
-        ui::glyph(&mut cv, tr, RectF::new(12.0 * s, 0.0, 22.0 * s, bar), G_MUSIC, Font::IconSmall, [1.0; 3], 0.95);
-        ui::text(&mut cv, tr, "Arquivo   Editar   Ver", Font::Body, 44.0 * s, 0.0, 220.0 * s, bar, [1.0; 3], 0.95);
-        ui::text_right(&mut cv, tr, "12:34", Font::Body, fw - 14.0 * s, 0.0, bar, [1.0; 3], 0.95, s);
+        ui::glyph(&mut DrawCtx { cv: &mut cv, tr, s }, RectF::new(12.0 * s, 0.0, 22.0 * s, bar), G_MUSIC, Ink { font: Font::IconSmall, c: [1.0; 3], a: 0.95 });
+        ui::text(
+            &mut DrawCtx { cv: &mut cv, tr, s },
+            "Arquivo   Editar   Ver",
+            RectF::new(44.0 * s, 0.0, 220.0 * s, bar),
+            Ink { font: Font::Body, c: [1.0; 3], a: 0.95 },
+        );
+        ui::text_right(&mut DrawCtx { cv: &mut cv, tr, s }, "12:34", fw - 14.0 * s, 0.0, bar, Ink { font: Font::Body, c: [1.0; 3], a: 0.95 });
         let x0 = ((fw - sw as f32) / 2.0).round();
         if g.notch_w > 1.0 {
             let n = l.notch.offset(x0, 0.0);
