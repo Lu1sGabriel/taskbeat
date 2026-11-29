@@ -445,6 +445,8 @@ pub fn open(mtm: MainThreadMarker) {
 
 // Vista com a origem no canto de cima (as linhas descem a partir do topo).
 define_class!(
+    // SAFETY: a NSView deixa trocar o `isFlipped` (é a forma documentada de pôr a
+    // origem em cima), e a `Flipped` não tem `Drop`.
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     struct Flipped;
@@ -460,6 +462,8 @@ define_class!(
 impl Flipped {
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: `initWithFrame:`, da NSView, com o `NSRect` que ele pede, sobre
+        // um objeto recém-alocado na thread principal.
         unsafe { msg_send![super(this), initWithFrame: frame] }
     }
 }
@@ -504,6 +508,8 @@ fn build(mtm: MainThreadMarker) -> Settings {
         tabs.setSelectedTabViewItemIndex(i);
     }
     let window = NSWindow::windowWithContentViewController(&tabs);
+    // SAFETY: a janela fica guardada em `Settings::window`, e fechar só a esconde:
+    // sem isto o `close` a soltaria e o `Retained` ficaria com um ponteiro morto.
     unsafe { window.setReleasedWhenClosed(false) };
     window.setContentSize(CGSize::new(W, H));
     window.setContentMinSize(CGSize::new(W, 420.0));
@@ -579,6 +585,8 @@ fn page_view(mtm: MainThreadMarker, page: &Page, rows: &mut Vec<RowView>, previe
                 Kind::Segmented(opts) => {
                     let labels: Vec<Retained<NSString>> = opts.iter().map(|o| ns(tr(o))).collect();
                     let arr = NSArray::from_retained_slice(&labels);
+                    // SAFETY: os rótulos são `NSString` e o alvo e a ação vão
+                    // vazios (o laço abaixo os põe, do `Msg`).
                     let seg = unsafe { NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(&arr, NSSegmentSwitchTracking::SelectOne, None, None, mtm) };
                     seg.sizeToFit();
                     Some((Retained::into_super(seg), None))
@@ -591,6 +599,8 @@ fn page_view(mtm: MainThreadMarker, page: &Page, rows: &mut Vec<RowView>, previe
                     Some((Retained::into_super(Retained::into_super(pop)), None))
                 }
                 Kind::Slider { min, max, step, .. } => {
+                    // SAFETY: alvo e ação vazios, postos no fim desta volta com um
+                    // seletor do `Msg`; o resto são números.
                     let sl = unsafe { NSSlider::sliderWithValue_minValue_maxValue_target_action(min as f64, min as f64, max as f64, None, None, mtm) };
                     sl.setNumberOfTickMarks(((max - min) / step + 1) as isize);
                     sl.setAllowsTickMarkValuesOnly(true);
@@ -601,6 +611,9 @@ fn page_view(mtm: MainThreadMarker, page: &Page, rows: &mut Vec<RowView>, previe
                     Some((Retained::into_super(sl), Some(v)))
                 }
                 Kind::Button(text) => {
+                    // SAFETY: o `Target` implementa o `button:` com o botão como
+                    // argumento; o alvo é uma referência fraca, e o `TARGET` o
+                    // mantém vivo.
                     let b = unsafe { NSButton::buttonWithTitle_target_action(&ns(tr(text)), Some(&target), Some(Msg::Button.selector()), mtm) };
                     Some((Retained::into_super(b), None))
                 }
@@ -616,6 +629,9 @@ fn page_view(mtm: MainThreadMarker, page: &Page, rows: &mut Vec<RowView>, previe
             if let Some(c) = &control {
                 c.setTag(tag);
                 if !matches!(kind, Kind::Button(_)) {
+                    // SAFETY: o `Target` implementa o `control:` com o controle
+                    // como argumento; a referência ao alvo é fraca, e ele vive no
+                    // `TARGET` enquanto o app roda.
                     unsafe {
                         c.setTarget(Some(&target));
                         c.setAction(Some(Msg::Control.selector()));

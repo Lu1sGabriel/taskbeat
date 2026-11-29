@@ -23,6 +23,7 @@ fn wake_pipe() -> &'static Wake {
     static W: OnceLock<Wake> = OnceLock::new();
     W.get_or_init(|| {
         let mut fds = [0; 2];
+        // SAFETY: o `fds` tem os dois `int` que o `pipe2` escreve.
         unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) };
         Wake { read: fds[0], write: fds[1] }
     })
@@ -39,6 +40,8 @@ static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
 /// Acorda a thread principal (de qualquer thread).
 pub fn wake() {
     let b = WAKE_BYTE;
+    // SAFETY: um byte, de uma variável local; o pipe nunca é fechado, e com ele
+    // cheio o `write` volta na hora (`O_NONBLOCK`).
     unsafe { libc::write(wake_pipe().write, (&b as *const u8).cast(), 1) };
 }
 
@@ -52,6 +55,8 @@ pub fn drain_wake() -> bool {
     let mut buf = [0u8; 64];
     let mut stop = false;
     loop {
+        // SAFETY: o kernel escreve no máximo os 64 bytes do `buf`, que é desta
+        // função; o pipe nunca é fechado.
         let n = unsafe { libc::read(wake_pipe().read, buf.as_mut_ptr().cast(), buf.len()) };
         if n <= 0 {
             break;
@@ -79,6 +84,10 @@ pub fn stop_on_signals() {
             }
         }
     }
+    // SAFETY: zero é um valor válido de todos os campos do `sigaction` (o
+    // `sa_restorer` é um `Option`). Sem `SA_SIGINFO`, o tratador tem a assinatura
+    // certa (um `c_int`), e ele só usa um atômico, o `errno` e o `write`. O `sa` é
+    // copiado na chamada.
     unsafe {
         let mut sa: libc::sigaction = std::mem::zeroed();
         sa.sa_sigaction = on_signal as *const () as libc::sighandler_t;
@@ -91,6 +100,7 @@ pub fn stop_on_signals() {
 
 /// Threads de segundo plano: prioridade baixa (não disputa com o que o usuário faz).
 pub fn background_thread() {
+    // SAFETY: só números; no Linux o `who` 0 é a thread que chama.
     unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 5) };
 }
 

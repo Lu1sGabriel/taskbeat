@@ -12,6 +12,8 @@ pub fn background_thread() {
     unsafe extern "C" {
         fn pthread_set_qos_class_self_np(qos: u32, relative_priority: i32) -> i32;
     }
+    // SAFETY: a assinatura é a do `pthread/qos.h` (a classe é um `unsigned int`);
+    // muda só a própria thread, e uma classe recusada volta como erro.
     unsafe {
         pthread_set_qos_class_self_np(0x11, 0);
     }
@@ -25,7 +27,9 @@ fn rgb_of(c: &NSColor) -> Option<Rgb> {
 /// Modo escuro do sistema (Ajustes > Aparência).
 pub fn dark_mode(mtm: MainThreadMarker) -> bool {
     let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: nomes constantes do AppKit (`NSString` que vivem o processo todo).
     let names = NSArray::from_slice(&[unsafe { NSAppearanceNameAqua }, unsafe { NSAppearanceNameDarkAqua }]);
+    // SAFETY: a mesma constante do AppKit da lista acima, só lida para comparar.
     app.effectiveAppearance().bestMatchFromAppearancesWithNames(&names).is_some_and(|n| &*n == unsafe { NSAppearanceNameDarkAqua })
 }
 

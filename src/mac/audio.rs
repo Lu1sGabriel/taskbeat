@@ -45,6 +45,9 @@ unsafe impl Plain for AudioStreamBasicDescription {}
 pub(super) fn get<T: Plain>(obj: AudioObjectID, a: AudioObjectPropertyAddress, init: T) -> Option<T> {
     let mut v = init;
     let mut size = std::mem::size_of::<T>() as u32;
+    // SAFETY: `a`, `size` e `v` são locais e a chamada é síncrona. O Core Audio
+    // escreve no máximo `size` bytes, o tamanho de `T`, e o `Plain` aceita
+    // quaisquer bytes; um objeto que não existe é só um erro.
     let st = unsafe { AudioObjectGetPropertyData(obj, NonNull::from(&a), 0, std::ptr::null(), NonNull::from(&mut size), NonNull::from(&mut v).cast()) };
     (st == 0).then_some(v)
 }
@@ -56,6 +59,9 @@ pub(super) fn default_output() -> Option<AudioObjectID> {
 /// Identificador (UID) de um dispositivo.
 fn device_uid(dev: AudioObjectID) -> Option<CFRetained<CFString>> {
     let p: *const CFString = get(dev, addr(kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal), std::ptr::null())?;
+    // SAFETY: a propriedade é um `CFString` que o Core Audio entrega com a posse
+    // (quem lê solta, diz o cabeçalho); não é nulo, e só este `CFRetained`
+    // o solta.
     NonNull::new(p as *mut CFString).map(|p| unsafe { CFRetained::from_raw(p) })
 }
 
@@ -69,7 +75,9 @@ fn watch_default_output() -> bool {
     let block: RcBlock<dyn Fn(u32, NonNull<AudioObjectPropertyAddress>)> = RcBlock::new(|_n: u32, _a: NonNull<AudioObjectPropertyAddress>| {
         OUTPUT_GEN.fetch_add(1, Ordering::Relaxed);
     });
-    // O Core Audio copia o bloco e o guarda.
+    // SAFETY: o `a` só é lido na chamada. O Core Audio copia o bloco e o guarda,
+    // então o nosso pode cair aqui; sem fila, ele é chamado numa thread do Core
+    // Audio, e só mexe num atômico estático.
     unsafe { AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject as u32, NonNull::from(&a), None, RcBlock::as_ptr(&block)) == 0 }
 }
 
@@ -113,6 +121,8 @@ fn taps_supported() -> bool {
 fn has_input_streams(dev: AudioObjectID) -> bool {
     let a = addr(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput);
     let mut size = 0u32;
+    // SAFETY: `a` e `size` são locais, vivos na chamada; sem qualificador (zero e
+    // nulo), e só o `u32` do tamanho é escrito.
     let st = unsafe { AudioObjectGetPropertyDataSize(dev, NonNull::from(&a), 0, std::ptr::null(), NonNull::from(&mut size)) };
     // Na dúvida (erro ao ler), trata como se tivesse.
     st != 0 || size > 0
@@ -131,8 +141,13 @@ impl Capture {
         }
 
         // Mistura mono de todos os processos (sem excluir nenhum).
+        // SAFETY: o `taps_supported` acima achou a classe e este inicializador; a
+        // lista é de `NSNumber`, o tipo que ele pede. O objeto só existe nesta
+        // thread.
         let desc = unsafe { CATapDescription::initMonoGlobalTapButExcludeProcesses(CATapDescription::alloc(), &NSArray::<NSNumber>::new()) };
         let uuid = NSUUID::new();
+        // SAFETY: os quatro métodos também foram conferidos pelo `taps_supported`;
+        // o `uuid` e o nome são retidos ou copiados, e ninguém mais tem o `desc`.
         unsafe {
             desc.setUUID(&uuid);
             desc.setName(&NSString::from_str("Taskbeat"));
@@ -142,6 +157,9 @@ impl Capture {
         let mut tap: AudioObjectID = 0;
         // Procurada na hora: no macOS 12/13 a função não existe.
         let create = super::compat::create_process_tap()?;
+        // SAFETY: o ponteiro de função é o do símbolo que existe neste macOS, com a
+        // assinatura do cabeçalho; o `desc` vive até o fim do `start`, e o `tap`
+        // local é a saída, um `AudioObjectID`.
         let st = unsafe { create(objc2::rc::Retained::as_ptr(&desc).cast(), &mut tap) };
         if st != 0 || tap == 0 {
             log::warn(&format!("áudio: tap não criado ({st})"));
@@ -177,6 +195,8 @@ impl Capture {
         let key_refs: Vec<&CFString> = keys.iter().map(|k| &**k).collect();
         let dict = CFDictionary::<CFString, CFType>::from_slices(&key_refs, &values);
         let mut agg: AudioObjectID = 0;
+        // SAFETY: o `dict` tem chaves `CFString` e valores CF (texto, booleano,
+        // lista), só é lido na chamada, e o `agg` local é a saída.
         let st = unsafe { AudioHardwareCreateAggregateDevice(dict.as_ref(), NonNull::from(&mut agg)) };
         if st != 0 || agg == 0 {
             log::warn(&format!("áudio: dispositivo agregado não criado ({st})"));
@@ -196,13 +216,20 @@ impl Capture {
         let block = RcBlock::new(move |_now: NonNull<AudioTimeStamp>, input: NonNull<AudioBufferList>, _t: NonNull<AudioTimeStamp>, _out: NonNull<AudioBufferList>, _ot: NonNull<AudioTimeStamp>| {
             // Thread de tempo real do Core Audio: nada aqui pode travar nem
             // entrar em pânico (um pânico fora do Rust fecha o app).
+            // SAFETY: o Core Audio passa uma `AudioBufferList` que vale até o bloco
+            // voltar; só o contador é lido, sem referência à struct inteira.
             let n = unsafe { (*input.as_ptr()).mNumberBuffers } as usize;
             if n == 0 {
                 return;
             }
             // O `mBuffers` do tipo tem 1 elemento e o bloco traz `n`: o ponteiro sai
             // da raiz (`input`), e não da referência a esse 1.
+            // SAFETY: só calcula o endereço de um campo da lista, que está viva;
+            // nada é lido.
             let first = unsafe { (&raw const (*input.as_ptr()).mBuffers).cast::<AudioBuffer>() };
+            // SAFETY: a lista traz `n` (maior que 0) `AudioBuffer`s seguidos a
+            // partir do `mBuffers`, alinhados como a própria lista, e ninguém os
+            // muda até o bloco voltar.
             let bufs = unsafe { std::slice::from_raw_parts(first, n) };
             // Buffer sem dados (o tap ainda subindo, sem permissão…): pula.
             if bufs.iter().any(|b| b.mData.is_null() || b.mDataByteSize < 4) {
@@ -215,6 +242,10 @@ impl Capture {
                 let b = &bufs[0];
                 let ch = (b.mNumberChannels as usize).max(1).max(if channels > 1 { channels } else { 1 });
                 let len = b.mDataByteSize as usize / 4;
+                // SAFETY: o `mData` não é nulo (conferido acima) e tem
+                // `mDataByteSize` bytes, sem ninguém escrever até o bloco voltar;
+                // `len` arredonda para baixo. O HAL entrega amostras `Float32`,
+                // alinhadas como tal, e todo padrão de bits é um `f32`.
                 let data = unsafe { std::slice::from_raw_parts(b.mData as *const f32, len) };
                 for frame in data.chunks(ch) {
                     ring.push(frame.iter().sum::<f32>() / frame.len() as f32);
@@ -225,6 +256,9 @@ impl Capture {
                 for i in 0..len {
                     let mut acc = 0.0;
                     for b in bufs {
+                        // SAFETY: `i` é menor que o número de amostras do menor dos
+                        // buffers, e nenhum `mData` é nulo; como no ramo de cima,
+                        // valem até o bloco voltar.
                         acc += unsafe { *(b.mData as *const f32).add(i) };
                     }
                     ring.push(acc / n as f32);
@@ -232,17 +266,23 @@ impl Capture {
             }
         });
         let mut proc_id: AudioDeviceIOProcID = None;
+        // SAFETY: o `proc_id` local é a saída, e o bloco tem os cinco argumentos do
+        // `AudioDeviceIOBlock`. O Core Audio fica com uma cópia; o que ela captura
+        // (`Arc<Shared>` e um número) pode ser usado e solto na thread dele.
         let st = unsafe { AudioDeviceCreateIOProcIDWithBlock(NonNull::from(&mut proc_id), agg, None, RcBlock::as_ptr(&block)) };
         // O Core Audio copia o bloco; o nosso pode ser solto.
         drop(block);
         if st != 0 || proc_id.is_none() {
             log::warn(&format!("áudio: IOProc não criado ({st})"));
+            // SAFETY: o `agg` foi criado acima e só esta função o conhece; um id
+            // que já não exista é erro, não UB.
             unsafe {
                 AudioHardwareDestroyAggregateDevice(agg);
             }
             super::compat::destroy_process_tap(tap);
             return None;
         }
+        // SAFETY: o `proc_id` não é nulo e foi criado para este mesmo `agg`.
         let st = unsafe { AudioDeviceStart(agg, proc_id) };
         if st != 0 {
             log::warn(&format!("áudio: não iniciou ({st})"));
@@ -254,12 +294,15 @@ impl Capture {
 
 impl Drop for Capture {
     fn drop(&mut self) {
+        // SAFETY: o `proc_id` foi criado para este `agg` (só o `start` monta um
+        // `Capture`) e só é desfeito aqui. Na ordem do Core Audio: parar, desfazer
+        // o IOProc (que solta o bloco) e só então o agregado.
         unsafe {
             AudioDeviceStop(self.agg, self.proc_id);
             AudioDeviceDestroyIOProcID(self.agg, self.proc_id);
             AudioHardwareDestroyAggregateDevice(self.agg);
-            super::compat::destroy_process_tap(self.tap);
         }
+        super::compat::destroy_process_tap(self.tap);
     }
 }
 

@@ -857,6 +857,8 @@ pub fn run(shared: Arc<Shared>, rx: Receiver<App>) {
         let wake = system::wake_fd();
         while shared.is_running() {
             let mut fds = [libc::pollfd { fd: wake, events: libc::POLLIN, revents: 0 }];
+            // SAFETY: um `pollfd` local, e o `nfds` é 1; o pipe de acordar nunca é
+            // fechado.
             unsafe { libc::poll(fds.as_mut_ptr(), 1, 1000) };
             if fds[0].revents != 0 && system::drain_wake() {
                 break;
@@ -878,6 +880,8 @@ pub fn run(shared: Arc<Shared>, rx: Receiver<App>) {
         n.win.before_poll();
         let mut fds = [libc::pollfd { fd: n.win.fd(), events: libc::POLLIN, revents: 0 }, libc::pollfd { fd: wake, events: libc::POLLIN, revents: 0 }];
         let timeout = n.timeout();
+        // SAFETY: dois `pollfd` locais, e o `nfds` é 2; a janela e o pipe seguem
+        // abertos no laço (e um descritor ruim só daria `POLLNVAL`).
         unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
         n.win.after_poll(fds[0].revents & libc::POLLIN != 0);
         if fds[1].revents != 0 && system::drain_wake() {
@@ -923,12 +927,14 @@ mod tests {
     use std::os::fd::RawFd;
     use std::rc::Rc;
 
+    type Region = (usize, usize, usize, usize);
+
     /// Uma janela de mentira: pronta ou não quando o teste manda, e anota cada
     /// região mostrada.
     #[derive(Clone, Default)]
     struct Fake {
         ready: Rc<Cell<bool>>,
-        shown: Rc<RefCell<Vec<(usize, usize, usize, usize)>>>,
+        shown: Rc<RefCell<Vec<Region>>>,
     }
 
     impl Window for Fake {
@@ -953,7 +959,7 @@ mod tests {
         fn ready(&self) -> bool {
             self.ready.get()
         }
-        fn present(&mut self, _f: &[u32], _w: usize, _h: usize, region: (usize, usize, usize, usize)) -> bool {
+        fn present(&mut self, _f: &[u32], _w: usize, _h: usize, region: Region) -> bool {
             self.shown.borrow_mut().push(region);
             true
         }

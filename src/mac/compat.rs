@@ -24,10 +24,15 @@ use std::ffi::{CStr, c_void};
 /// Só na thread principal (fora dela o `target()` dá panic).
 pub fn common_timer(interval: f64, msg: Msg, tolerance: f64) -> Retained<NSTimer> {
     let target = super::target();
+    // SAFETY: um `Msg` só dá seletores que o `Target` implementa com um objeto de
+    // argumento e sem retorno, que é como o temporizador chama; ele retém o alvo
+    // até o `invalidate`. Sem `userInfo`.
     let t = unsafe { NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(interval, &target, msg.selector(), None, true) };
     if tolerance > 0.0 {
         t.setTolerance(tolerance);
     }
+    // SAFETY: a thread é a principal, dona deste run loop (fora dela o `target()`
+    // acima já teria dado panic); o modo é uma constante do Foundation.
     unsafe { NSRunLoop::mainRunLoop().addTimer_forMode(&t, NSRunLoopCommonModes) };
     t
 }
@@ -67,7 +72,13 @@ impl Ticker {
         let target = super::target();
         if self.modern() {
             if self.link.is_none() && rate > 0 {
+                // SAFETY: o `modern` conferiu que a vista tem este método (macOS
+                // 14). O link retém o alvo e chama, com ele mesmo de argumento, um
+                // método que o `Msg` garante no `Target`.
                 let link = unsafe { self.view.displayLinkWithTarget_selector(&target, self.msg.selector()) };
+                // SAFETY: o run loop é o da thread principal, onde estamos (o
+                // `target()` só existe nela), e o modo é uma constante do
+                // Foundation.
                 unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
                 self.link = Some(link);
             }
@@ -88,8 +99,13 @@ impl Ticker {
         }
         if rate > 0 {
             let hz = rate.min(60) as f64;
+            // SAFETY: como no `common_timer`: o `Target` implementa o seletor do
+            // `Msg` com um objeto, e o temporizador o retém até o `invalidate`
+            // (aqui em cima ou no `drop`).
             let t = unsafe { NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(1.0 / hz, &target, self.msg.selector(), None, true) };
             t.setTolerance(0.2 / hz);
+            // SAFETY: o `Ticker` guarda uma vista, que não sai da thread principal:
+            // é ela a dona deste run loop. O modo é constante.
             unsafe { NSRunLoop::mainRunLoop().addTimer_forMode(&t, NSRunLoopCommonModes) };
             self.timer = Some(t);
         }
@@ -139,6 +155,9 @@ fn symbol(name: &CStr) -> *mut c_void {
     if force_legacy() {
         return std::ptr::null_mut();
     }
+    // SAFETY: o nome é um `CStr`, vivo na chamada, e o `RTLD_DEFAULT` procura no
+    // que já está carregado; o ponteiro que volta é de uma biblioteca do sistema,
+    // que não é descarregada.
     unsafe { dlsym(RTLD_DEFAULT, name.as_ptr()) }
 }
 
@@ -148,6 +167,8 @@ type DestroyTap = unsafe extern "C" fn(u32) -> i32;
 /// `AudioHardwareCreateProcessTap` (macOS 14.2+), se existir neste macOS.
 pub fn create_process_tap() -> Option<CreateTap> {
     let p = symbol(c"AudioHardwareCreateProcessTap");
+    // SAFETY: não nulo e com o nome da função do Core Audio, cuja assinatura no
+    // cabeçalho é esta (`CATapDescription *`, `AudioObjectID *`, volta `OSStatus`).
     (!p.is_null()).then(|| unsafe { std::mem::transmute::<*mut c_void, CreateTap>(p) })
 }
 
@@ -155,7 +176,11 @@ pub fn create_process_tap() -> Option<CreateTap> {
 pub fn destroy_process_tap(tap: u32) {
     let p = symbol(c"AudioHardwareDestroyProcessTap");
     if !p.is_null() {
+        // SAFETY: não nulo; no cabeçalho a função recebe um `AudioObjectID` (`u32`)
+        // e devolve um `OSStatus` (`i32`).
         let f = unsafe { std::mem::transmute::<*mut c_void, DestroyTap>(p) };
+        // SAFETY: a função existe neste macOS e recebe só um número; um tap que já
+        // não exista é um erro, não UB.
         unsafe { f(tap) };
     }
 }

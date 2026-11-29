@@ -88,14 +88,21 @@ fn watch_config(shared: Arc<Shared>) {
         .spawn(move || {
             system::background_thread();
             let _ = std::fs::create_dir_all(&dir);
+            // SAFETY: recebe só uma constante e devolve um descritor novo ou um
+            // erro.
             let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
             if fd < 0 {
                 return;
             }
             let Ok(cdir) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
+            // SAFETY: o `cdir` termina em NUL e o kernel o lê só durante a chamada;
+            // o `fd` acabou de ser aberto aqui.
             unsafe { libc::inotify_add_watch(fd, cdir.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO) };
             let mut buf = [0u8; 4096];
             while shared.is_running() {
+                // SAFETY: o kernel escreve no máximo os 4096 bytes do `buf`, e
+                // ninguém fecha o `fd`. Os eventos não são lidos como struct: só
+                // importa que chegou algo.
                 let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
                 if n <= 0 {
                     break;

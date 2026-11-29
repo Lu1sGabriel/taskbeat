@@ -268,6 +268,8 @@ mod tests {
         // FIFO sem ninguém escrevendo: volta na hora.
         let fifo = dir.join("fila");
         let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        // SAFETY: o `c` é um `CString` vivo durante a chamada, com o caminho dentro
+        // da pasta deste teste.
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
         let t = Instant::now();
         assert!(read_capped(&fifo).is_none());

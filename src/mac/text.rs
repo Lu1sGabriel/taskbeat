@@ -151,6 +151,8 @@ fn spec(f: Font) -> (f32, i32, Face) {
 const SYMBOL_SCALE: f32 = 0.92;
 
 fn weight(w: i32) -> NSFontWeight {
+    // SAFETY: constantes do AppKit (números `CGFloat`), prontas desde a carga do
+    // framework, antes do `main`, e que ninguém escreve.
     unsafe {
         match w {
             ..=450 => NSFontWeightRegular,
@@ -245,27 +247,48 @@ impl TextRenderer {
         use objc2_core_foundation::CFRange;
         use objc2_core_text::CTTypesetter;
         let nsfont = self.font(font);
+        // SAFETY: NSFont e CTFont são o mesmo objeto (toll-free bridging); o
+        // ponteiro é do `nsfont`, retido até o fim desta função, depois do último
+        // uso do `ct`.
         let ct: &CTFont = unsafe { &*(Retained::as_ptr(&nsfont) as *const CTFont) };
+        // SAFETY: o `unsafe` é só pela leitura das duas chaves, `CFString`
+        // constantes do CoreText; o dicionário retém o que recebe.
         let attrs = unsafe {
             CFDictionary::<CFString, CFType>::from_slices(&[kCTFontAttributeName, kCTForegroundColorFromContextAttributeName], &[ct.as_ref(), CFBoolean::new(true).as_ref()])
         };
+        // SAFETY: o `attrs` tem, para cada chave, o tipo que o CoreText espera (um
+        // CTFont e um CFBoolean). O texto e os atributos são copiados na chamada, e
+        // a posse do resultado é nossa (regra Create).
         let attributed = |s: &str| unsafe { CFAttributedString::new(None, Some(&CFString::from_str(s)), Some(attrs.as_ref())) };
         let full = attributed(text)?;
         let len = full.length();
+        // SAFETY: o `full` vive até o fim da função, e o typesetter, que é nosso
+        // (Create), retém o que usa dele.
         let ts = unsafe { CTTypesetter::with_attributed_string(&full) };
         let dots = attributed("…")?;
+        // SAFETY: o `dots` acabou de ser criado e vive até o fim da função; a linha
+        // é nossa (Create).
         let ellipsis = unsafe { CTLine::with_attributed_string(&dots) };
         // Linhas: cada uma até onde o CoreText sugere quebrar.
         let mut lines: Vec<CFRetained<CTLine>> = Vec::new();
         let mut start = 0;
         while start < len && lines.len() < max_lines {
             let last = lines.len() + 1 == max_lines;
+            // SAFETY: `start < len` pela condição do laço, na mesma unidade
+            // (UTF-16) do texto que criou o `ts`; a largura é finita e de pelo
+            // menos 1.
             let n = unsafe { ts.suggest_line_break(start, w as f64) }.max(1);
             let line = if last && start + n < len {
                 // Última linha permitida e ainda sobra texto: o resto, com "…".
+                // SAFETY: o trecho vai de `start` (menor que `len`) até o fim exato
+                // do texto do `ts`.
                 let rest = unsafe { ts.line(CFRange { location: start, length: len - start }) };
+                // SAFETY: `rest` e `ellipsis` estão vivas, e a truncada é outro
+                // objeto (Create): o `rest` só é movido depois, no `unwrap_or`.
                 unsafe { rest.truncated_line(w as f64, CTLineTruncationType::End, Some(&ellipsis)) }.unwrap_or(rest)
             } else {
+                // SAFETY: `start + n` não passa de `len`: a sugestão conta só o que
+                // falta do texto, e o `max(1)` cabe porque `start < len`.
                 unsafe { ts.line(CFRange { location: start, length: n }) }
             };
             lines.push(line);
@@ -274,9 +297,13 @@ impl TextRenderer {
         if lines.is_empty() {
             return None;
         }
+        // SAFETY: o `ct` é o `nsfont`, ainda retido; são só leituras das métricas.
         let (ascent, descent, leading) = unsafe { (ct.ascent(), ct.descent(), ct.leading()) };
         let lh = (ascent + descent + leading).ceil();
         let h = (lh * lines.len() as f64).ceil().max(1.0) as usize;
+        // SAFETY: o `ctx` é o bitmap que o `alpha_bitmap` segura durante a chamada,
+        // e as linhas são do `lines` desta função. Nos limites, nulo quer dizer que
+        // o valor não interessa.
         alpha_bitmap(w, h, |ctx| unsafe {
             CGContext::set_text_matrix(Some(ctx), CGAffineTransformIdentity);
             for (i, line) in lines.iter().enumerate() {
@@ -297,8 +324,11 @@ impl TextRenderer {
 
     fn rasterize_text(&mut self, text: &str, font: Font, w: usize, h: usize, align: Align) -> Option<Mask> {
         let nsfont = self.font(font);
-        // NSFont e CTFont são o mesmo objeto (toll-free bridging).
+        // SAFETY: NSFont e CTFont são o mesmo objeto (toll-free bridging), e o
+        // `nsfont` fica retido até o fim da função, depois do desenho.
         let ct: &CTFont = unsafe { &*(Retained::as_ptr(&nsfont) as *const CTFont) };
+        // SAFETY: só a leitura das duas chaves constantes do CoreText pede o
+        // `unsafe`; o dicionário retém a fonte e o booleano.
         let attrs = unsafe {
             CFDictionary::<CFString, CFType>::from_slices(
                 &[kCTFontAttributeName, kCTForegroundColorFromContextAttributeName],
@@ -307,18 +337,31 @@ impl TextRenderer {
         };
         let line = |s: &str| -> Option<CFRetained<CTLine>> {
             let cf = CFString::from_str(s);
+            // SAFETY: o `cf` vive até o fim da closure e é copiado, como os
+            // atributos, que têm os tipos das chaves do CoreText (CTFont e
+            // CFBoolean).
             let attr = unsafe { CFAttributedString::new(None, Some(&cf), Some(attrs.as_ref())) }?;
+            // SAFETY: o `attr` não é nulo (o `?` acima); a linha retém o que usa
+            // dele e é nossa (Create).
             Some(unsafe { CTLine::with_attributed_string(&attr) })
         };
         let full = line(text)?;
+        // SAFETY: a `full` é desta função; os três ponteiros podem ser nulos, e só
+        // a largura volta.
         let width = unsafe { full.typographic_bounds(std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
         let line = if width > w as f64 {
             let ellipsis = line("…")?;
+            // SAFETY: `full` e `ellipsis` estão vivas na chamada; a linha truncada
+            // é um objeto novo, e a `full` só é movida depois, no `unwrap_or`.
             unsafe { full.truncated_line(w as f64, CTLineTruncationType::End, Some(&ellipsis)) }.unwrap_or(full)
         } else {
             full
         };
+        // SAFETY: a `line` (inteira ou truncada) vive até o desenho; nulo nos três:
+        // só a largura interessa.
         let width = unsafe { line.typographic_bounds(std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+        // SAFETY: o `nsfont` por trás do `ct` continua retido; as métricas são só
+        // leitura.
         let (ascent, descent) = unsafe { (ct.ascent(), ct.descent()) };
         let x = match align {
             Align::Left => 0.0,
@@ -327,6 +370,8 @@ impl TextRenderer {
         // Coordenadas do CoreGraphics: origem embaixo. Linha centralizada na
         // caixa, com a linha de base num pixel inteiro (nitidez).
         let baseline = ((h as f64 - (ascent + descent)) / 2.0 + descent).round();
+        // SAFETY: o `alpha_bitmap` mantém o `ctx` vivo enquanto a closure roda, e a
+        // `line` é desta função; a matriz é uma constante do CoreGraphics.
         alpha_bitmap(w, h, |ctx| unsafe {
             CGContext::set_text_matrix(Some(ctx), CGAffineTransformIdentity);
             CGContext::set_text_position(Some(ctx), x, baseline);
@@ -366,6 +411,9 @@ impl TextRenderer {
         alpha_bitmap(w, h, |ctx| {
             let gc = NSGraphicsContext::graphicsContextWithCGContext_flipped(ctx, false);
             let mut rect = NSRect::new(CGPoint::new(0.0, 0.0), sz);
+            // SAFETY: o AppKit pode ajustar o `rect`, que é local, só durante a
+            // chamada; o `gc` está vivo, e sem `hints` não há dicionário de tipo
+            // errado. O `Retained` segura a imagem que volta (regra Get).
             if let Some(cg) = unsafe { image.CGImageForProposedRect_context_hints(&mut rect, Some(&gc), None) } {
                 CGContext::set_interpolation_quality(Some(ctx), CGInterpolationQuality::High);
                 CGContext::draw_image(Some(ctx), dst, Some(&cg));
@@ -386,7 +434,12 @@ fn looks_like_symbol(m: &Mask, dst: CGRect) -> bool {
 fn rgba_alpha_bitmap(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Option<Mask> {
     let mut px = vec![0u8; w * h * 4];
     {
+        // SAFETY: o nome do espaço é uma `CFString` constante do CoreGraphics, que
+        // vive o processo todo.
         let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
+        // SAFETY: o `px` tem as `h` linhas de `w * 4` bytes pedidas e só o contexto
+        // mexe nele até o fim do bloco. Se o `NSGraphicsContext` de quem desenha
+        // ainda segurar o contexto depois disso, ninguém mais desenha por ele.
         let ctx = unsafe { CGBitmapContextCreate(px.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), CGImageAlphaInfo::PremultipliedLast.0) }?;
         CGContext::set_should_antialias(Some(&ctx), true);
         CGContext::set_interpolation_quality(Some(&ctx), CGInterpolationQuality::High);
@@ -401,6 +454,10 @@ fn rgba_alpha_bitmap(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Optio
 fn alpha_bitmap(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Option<Mask> {
     let mut cov = vec![0u8; w * h];
     {
+        // SAFETY: o `cov` tem `h` linhas de `w` bytes, um por pixel (só alfa, sem
+        // espaço de cor), e só o contexto mexe nele até o fim do bloco. Um contexto
+        // que o AppKit ainda segure depois não desenha mais, e soltá-lo não toca
+        // nos bytes, que são nossos.
         let ctx = unsafe { CGBitmapContextCreate(cov.as_mut_ptr().cast(), w, h, 8, w, None, CGImageAlphaInfo::Only.0) }?;
         CGContext::set_should_antialias(Some(&ctx), true);
         CGContext::set_allows_font_subpixel_positioning(Some(&ctx), true);

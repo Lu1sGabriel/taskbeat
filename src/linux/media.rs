@@ -227,6 +227,8 @@ pub fn spawn(shared: Arc<Shared>) {
 /// Esvazia o pipe de acordar.
 fn drain_wake(wake_r: i32) {
     let mut b = [0u8; 64];
+    // SAFETY: o kernel escreve no máximo os 64 bytes do `b`; o pipe fica aberto o
+    // app inteiro, e vazio a leitura volta na hora (`O_NONBLOCK`).
     while unsafe { libc::read(wake_r, b.as_mut_ptr().cast(), b.len()) } > 0 {}
 }
 
@@ -306,12 +308,14 @@ impl Drop for Covers {
 
 fn pipe() -> (i32, i32) {
     let mut fds = [0; 2];
+    // SAFETY: o `pipe2` escreve dois `int`, que é o tamanho do `fds`.
     unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) };
     (fds[0], fds[1])
 }
 
 fn poke(fd: i32) {
     let b = 1u8;
+    // SAFETY: lê um byte de uma variável local; um descritor ruim seria um erro.
     unsafe { libc::write(fd, (&b as *const u8).cast(), 1) };
 }
 
@@ -492,6 +496,8 @@ impl State {
             let left = max.saturating_sub(t.elapsed());
             let ms = left.min(Duration::from_millis(500)).as_millis() as i32;
             let mut p = [libc::pollfd { fd: wake_r, events: libc::POLLIN, revents: 0 }];
+            // SAFETY: o `p` tem o um `pollfd` pedido e só o `revents` dele é
+            // escrito, durante a chamada.
             unsafe { libc::poll(p.as_mut_ptr(), 1, ms.max(1)) };
             if p[0].revents != 0 {
                 drain_wake(wake_r);
@@ -553,6 +559,8 @@ impl State {
             }
             let fd = self.conn.channel().watch().fd;
             let mut fds = [libc::pollfd { fd, events: libc::POLLIN, revents: 0 }, libc::pollfd { fd: wake_r, events: libc::POLLIN, revents: 0 }];
+            // SAFETY: o `fds` local tem os dois `pollfd` pedidos; o descritor do
+            // D-Bus vale (conferido logo acima), e um fechado só daria `POLLNVAL`.
             unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
             let bad = libc::POLLHUP | libc::POLLERR | libc::POLLNVAL;
             // Na próxima volta: lê o que ainda chegou e sai.

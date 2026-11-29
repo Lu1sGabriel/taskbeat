@@ -225,6 +225,9 @@ impl Window for X11 {
             for row in y..y + n {
                 // BGRA em little-endian: os bytes do `u32` já são os do X.
                 let px = &frame[row * w + x0..row * w + x1];
+                // SAFETY: os mesmos `px.len()` pixels vistos como bytes: 4 por
+                // `u32`, sem preenchimento, e o `u8` não pede alinhamento. O
+                // `frame` fica emprestado até a cópia acabar.
                 bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(px.as_ptr().cast::<u8>(), px.len() * 4) });
             }
             let _ = self.conn.put_image(ImageFormat::Z_PIXMAP, self.win, self.gc, rw as u16, n as u16, x0 as i16, y as i16, 0, 32, &bytes);

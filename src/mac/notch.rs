@@ -205,6 +205,8 @@ pub fn start(mtm: MainThreadMarker) {
         NSBackingStoreType::Buffered,
         false,
     );
+    // SAFETY: sem soltar sozinha no `close`, a única dona da janela é a nossa
+    // referência (`Notch::window`).
     unsafe { window.setReleasedWhenClosed(false) };
     window.setOpaque(false);
     window.setBackgroundColor(Some(&NSColor::clearColor()));
@@ -226,6 +228,9 @@ pub fn start(mtm: MainThreadMarker) {
     view.setLayer(Some(&root));
     view.setWantsLayer(true);
     let opts = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::MouseMoved | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
+    // SAFETY: a vista é a dona e também quem guarda a área (logo abaixo), então as
+    // duas acabam juntas; ela responde aos avisos de entrar, mover e sair (os que
+    // não define vêm da NSResponder). Sem `userInfo`.
     let area = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), rect, opts, Some(&view), None) };
     view.addTrackingArea(&area);
     window.setContentView(Some(&view));
@@ -781,7 +786,12 @@ impl Notch {
         CATransaction::setDisableActions(true);
         let frame = NSRect::new(CGPoint::new((rx0 as f32 / s) as f64, (ry0 as f32 / s) as f64), CGSize::new((rw as f32 / s) as f64, (rh as f32 / s) as f64));
         self.content.setFrame(frame);
+        // SAFETY: objeto do CoreFoundation visto como objeto do Objective-C, o que
+        // vale para um `CGImage`; a referência é do `img`, vivo até depois do
+        // `commit`.
         let obj: &AnyObject = unsafe { &*((&*img as *const objc2_core_graphics::CGImage).cast::<AnyObject>()) };
+        // SAFETY: o `contents` aceita um `CGImage` e a camada fica com uma
+        // referência dela.
         unsafe { self.content.setContents(Some(obj)) };
         CATransaction::commit();
         if let (Some(a), Some(b)) = (t_draw, t_present) {
@@ -975,6 +985,8 @@ impl Notch {
 // ---------------------------------------------------------------- vista
 
 define_class!(
+    // SAFETY: a NSView permite subclasses e os métodos daqui não precisam chamar o
+    // da classe de cima; a `NotchView` não tem `Drop`.
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     struct NotchView;
@@ -1038,6 +1050,9 @@ define_class!(
 impl NotchView {
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: `initWithFrame:` é da NSView e recebe um `NSRect`; o objeto
+        // acabou de sair do `alloc` (só na principal, pelo `mtm`) e os ivars estão
+        // postos.
         unsafe { msg_send![super(this), initWithFrame: frame] }
     }
 

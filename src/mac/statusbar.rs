@@ -24,9 +24,13 @@ fn tr(s: &'static str) -> Retained<NSString> {
 }
 
 fn item(mtm: MainThreadMarker, title: &'static str, action: Option<Msg>, key: &str, tag: isize) -> Retained<NSMenuItem> {
+    // SAFETY: a ação é nula ou um seletor do `Msg`, que o `Target` implementa com o
+    // item do menu como argumento.
     let it = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &tr(title), action.map(Msg::selector), &NSString::from_str(key)) };
     if action.is_some() {
         let t = target();
+        // SAFETY: o alvo é o `Target`, que tem todos os métodos do `Msg`; o item
+        // não o retém, mas o `TARGET` o mantém vivo até o app fechar.
         unsafe { it.setTarget(Some(&t)) };
     }
     it.setTag(tag);

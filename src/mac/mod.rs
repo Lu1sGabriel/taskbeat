@@ -170,12 +170,19 @@ pub(crate) fn config_changed() {
 }
 
 define_class!(
+    // SAFETY: a NSObject não impõe nada a quem a estende, e o `Delegate` não tem
+    // `Drop`.
     #[unsafe(super = NSObject)]
     #[thread_kind = MainThreadOnly]
     struct Delegate;
 
+    // SAFETY: os métodos obrigatórios do protocolo vêm da NSObject.
     unsafe impl NSObjectProtocol for Delegate {}
 
+    // SAFETY: o protocolo só tem métodos opcionais, e os quatro abaixo seguem o
+    // cabeçalho: um `NSNotification *` sem retorno, ou `NSApplication *` e `BOOL`
+    // com retorno `BOOL`. Ele é da thread principal, como a classe
+    // (`MainThreadOnly`).
     unsafe impl NSApplicationDelegate for Delegate {
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _n: &NSNotification) {
@@ -213,17 +220,24 @@ define_class!(
 impl Delegate {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: o `init` é o da NSObject; o `this` acabou de sair do `alloc`, com
+        // os ivars postos.
         unsafe { msg_send![super(this), init] }
     }
 }
 
 define_class!(
+    // SAFETY: a NSObject não impõe nada a quem a estende, e o `Target` não tem
+    // `Drop`.
     #[unsafe(super = NSObject)]
     #[thread_kind = MainThreadOnly]
     pub(crate) struct Target;
 
+    // SAFETY: os métodos obrigatórios do protocolo vêm da NSObject.
     unsafe impl NSObjectProtocol for Target {}
 
+    // SAFETY: todos os métodos do protocolo são opcionais; o `menuWillOpen:` recebe
+    // um `NSMenu *` e não devolve nada, na thread principal.
     unsafe impl NSMenuDelegate for Target {
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, menu: &NSMenu) {
@@ -232,6 +246,8 @@ define_class!(
     }
 
     /// Só o aviso de versão nova usa o `Target` como delegate de janela.
+    // SAFETY: todos os métodos do protocolo são opcionais; o `windowWillClose:`
+    // recebe um `NSNotification *` e não devolve nada, na thread principal.
     unsafe impl NSWindowDelegate for Target {
         #[unsafe(method(windowWillClose:))]
         fn window_will_close(&self, n: &NSNotification) {
@@ -239,6 +255,9 @@ define_class!(
         }
     }
 
+    // Contrato dos `#[unsafe(method)]`: todos recebem um objeto e não devolvem
+    // nada, como o `Msg` promete. Os do temporizador e do vblank recebem quem os
+    // chamou, que nunca é nulo; os de menu e botão aceitam nulo.
     impl Target {
         /// Quadro do vblank (CADisplayLink da ilha).
         #[unsafe(method(frame:))]
@@ -349,6 +368,8 @@ define_class!(
 impl Target {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: o `init` da NSObject sobre o objeto recém-alocado, com os ivars
+        // (vazios) postos antes.
         unsafe { msg_send![super(this), init] }
     }
 }

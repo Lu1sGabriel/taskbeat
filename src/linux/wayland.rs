@@ -119,6 +119,9 @@ impl Drop for Pool {
             b.destroy();
         }
         self.pool.destroy();
+        // SAFETY: `mem` e `len` são os do `mmap` do `ensure_pool`, que só este
+        // `drop` desfaz, e o ponteiro não sai do `Pool`. O compositor tem o
+        // mapeamento dele do mesmo memfd.
         unsafe { libc::munmap(self.mem.cast(), self.len) };
     }
 }
@@ -313,14 +316,22 @@ impl Wl {
         self.pool = None;
         let one = w * h * 4;
         let len = one * 2;
+        // SAFETY: o nome é uma constante com NUL, que o kernel copia.
         let fd = unsafe { libc::memfd_create(c"taskbeat".as_ptr(), libc::MFD_CLOEXEC) };
         if fd < 0 {
             return false;
         }
+        // SAFETY: o descritor acabou de ser criado (não é negativo) e só este
+        // `OwnedFd` o fecha.
         let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        // SAFETY: o descritor está aberto, é do `OwnedFd`; são só números, e um
+        // tamanho recusado é erro.
         if unsafe { libc::ftruncate(fd.as_raw_fd(), len as libc::off_t) } != 0 {
             return false;
         }
+        // SAFETY: sem endereço pedido, o kernel escolhe um lugar livre e nada nosso
+        // é coberto. O memfd tem os `len` bytes do `ftruncate` acima, e o `Pool`
+        // desfaz o mapeamento.
         let mem = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd.as_raw_fd(), 0) };
         if mem == libc::MAP_FAILED {
             return false;
@@ -474,8 +485,13 @@ impl Window for Wl {
         if x1 <= x0 || y1 <= y0 {
             return true;
         }
+        // SAFETY: o `ensure_pool(w, h)` acima deixou um mapeamento de dois buffers
+        // de `w * h` pixels, alinhado à página, e `i` é 0 ou 1.
         let base = unsafe { pool.mem.cast::<u32>().add(i * w * h) };
         for y in y0..y1 {
+            // SAFETY: `y < h` e `x0 < x1 <= w`: a faixa cabe no buffer `i` e no
+            // `frame` (que tem `w * h` pixels ou mais, conferido acima), e são
+            // memórias separadas. O compositor não está com este buffer (`busy`).
             unsafe { std::ptr::copy_nonoverlapping(frame.as_ptr().add(y * w + x0), base.add(y * w + x0), x1 - x0) };
         }
         pool.stale[i] = None;

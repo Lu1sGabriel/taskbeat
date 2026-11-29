@@ -210,6 +210,8 @@ impl Overlay {
             NSBackingStoreType::Buffered,
             false,
         );
+        // SAFETY: com `false`, o `close` não solta a janela por conta própria: só o
+        // `Retained` daqui (o `Overlay::window`) a solta.
         unsafe { window.setReleasedWhenClosed(false) };
         window.setOpaque(false);
         window.setBackgroundColor(Some(&NSColor::clearColor()));
@@ -230,6 +232,9 @@ impl Overlay {
         view.setLayer(Some(&root));
         view.setWantsLayer(true);
         let opts = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::MouseMoved | NSTrackingAreaOptions::ActiveAlways | NSTrackingAreaOptions::InVisibleRect;
+        // SAFETY: a dona é a própria vista, que tem os três métodos do mouse (os
+        // dela) e guarda a área (`addTrackingArea`), que cai com ela. Sem
+        // `userInfo`.
         let area = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), rect, opts, Some(&view), None) };
         view.addTrackingArea(&area);
         window.setContentView(Some(&view));
@@ -893,7 +898,11 @@ impl Overlay {
         CATransaction::setDisableActions(true);
         self.content.setContentsScale(bs);
         self.content.setFrame(NSRect::new(CGPoint::new(0.0, 0.0), size));
+        // SAFETY: um `CGImage` é um objeto do CoreFoundation, que também é um
+        // objeto do Objective-C; o `img` fica vivo até o fim desta função.
         let obj: &AnyObject = unsafe { &*((&*img as *const objc2_core_graphics::CGImage).cast::<AnyObject>()) };
+        // SAFETY: `CGImage` é um dos tipos que o `contents` aceita, e a camada o
+        // retém: soltar o `img` depois não a afeta.
         unsafe { self.content.setContents(Some(obj)) };
         CATransaction::commit();
         self.geo = geo;
@@ -911,6 +920,8 @@ fn card_config(cfg: &Config) -> Config {
 // ---------------------------------------------------------------- vista
 
 define_class!(
+    // SAFETY: a NSView permite subclasses e não exige que estes métodos chamem o da
+    // classe de cima; a `LyricsView` não tem `Drop`.
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     struct LyricsView;
@@ -977,6 +988,9 @@ define_class!(
 impl LyricsView {
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: o `initWithFrame:` é o inicializador da NSView e recebe um
+        // `NSRect`; o `this` vem do `alloc`, com os ivars postos, na thread
+        // principal (`mtm`).
         unsafe { msg_send![super(this), initWithFrame: frame] }
     }
 

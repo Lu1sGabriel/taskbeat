@@ -160,7 +160,11 @@ fn db() -> &'static Db {
     static DB: OnceLock<Db> = OnceLock::new();
     DB.get_or_init(|| {
         let family = std::env::var("TASKBEAT_FONT").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "sans-serif".into());
+        // SAFETY: não recebe nada e roda uma vez só, dentro do `OnceLock`; se
+        // falhar, o `FcFontSort` volta sem fontes.
         unsafe { FcInit() };
+        // SAFETY: o `FcInit` já rodou na linha de cima, que é o que a `sorted`
+        // pede.
         Db { weights: [FC_WEIGHT_REGULAR, FC_WEIGHT_MEDIUM, FC_WEIGHT_DEMIBOLD, FC_WEIGHT_BOLD].map(|w| unsafe { sorted(&family, w) }) }
     })
 }
@@ -168,9 +172,17 @@ fn db() -> &'static Db {
 /// Fontes para `family` no peso dado, na ordem do fontconfig (só as que
 /// acrescentam caracteres). Fontes coloridas (emoji) e de bitmap ficam de
 /// fora: a máscara é só de alfa.
+///
+/// # Safety
+/// O fontconfig já foi iniciado (`FcInit`).
 unsafe fn sorted(family: &str, weight: c_int) -> Vec<FontRef> {
     let mut out = Vec::new();
     let Ok(name) = CString::new(family) else { return out };
+    // SAFETY: o `name` termina em NUL, e o `pat` é nosso até o `FcPatternDestroy`
+    // (o `FcFontSort` não o guarda). O caminho e o charset são do `set`, que só cai
+    // no fim: um é copiado antes, o outro ganha uma referência (`FcCharSetCopy`).
+    // `i` é menor que o `nfont` do conjunto, as saídas são locais, e os
+    // `FcPatternGet*` conferem o tipo antes de escrever.
     unsafe {
         let pat = FcNameParse(name.as_ptr().cast());
         if pat.is_null() {
@@ -258,11 +270,15 @@ pub struct TextRenderer {
 impl TextRenderer {
     pub fn new() -> Self {
         let mut lib: FT_Library = null_mut();
+        // SAFETY: o `lib` local é a saída; com erro volta a nulo, que é o que os
+        // outros métodos conferem.
         unsafe {
             if FT_Init_FreeType(&mut lib) != 0 {
                 lib = null_mut();
             }
         }
+        // SAFETY: não recebe nada; sem memória volta o buffer inerte do HarfBuzz, e
+        // quem o solta é o `Drop`.
         let buf = unsafe { hb_buffer_create() };
         Self { scale: 0.0, lib, buf, faces: Vec::new(), by_ref: HashMap::new(), by_file: HashMap::new(), cache: new_cache() }
     }
@@ -310,6 +326,10 @@ impl TextRenderer {
                 return None;
             }
             let mut ft: FT_Face = null_mut();
+            // SAFETY: o `lib` não é nulo e só cai no `Drop`, depois das faces; o
+            // caminho é um `CString` do `db()`, que vive sempre. O HarfBuzz soma a
+            // própria referência à face, e o `Drop` solta as duas (a fonte nunca é
+            // nula: sem memória é a inerte).
             unsafe {
                 if FT_New_Face(self.lib, f.path.as_ptr(), f.index, &mut ft) != 0 || ft.is_null() {
                     return None;
@@ -329,6 +349,9 @@ impl TextRenderer {
     fn sized(&mut self, face: usize, px: f32) -> &Loaded {
         let f = &mut self.faces[face];
         if (f.px - px).abs() > 0.001 {
+            // SAFETY: a face e a fonte são desta lista, que só o `Drop` esvazia, e
+            // o `TextRenderer` não sai da thread (tem ponteiros crus, é `!Send`):
+            // ninguém mais usa a face enquanto o tamanho muda.
             unsafe {
                 FT_Set_Char_Size(f.ft, 0, (px * 64.0).round() as c_long, 72, 72);
                 hb_ft_font_changed(f.hb);
@@ -342,6 +365,8 @@ impl TextRenderer {
     fn face_for(&mut self, slot: usize, c: char) -> Option<usize> {
         let n = db().weights[slot].len();
         for i in 0..n {
+            // SAFETY: o charset não é nulo e tem uma referência que nunca é solta
+            // (a da `sorted`); é só leitura.
             let has = unsafe { FcCharSetHasChar(db().weights[slot][i].charset, c as u32) != 0 };
             if has {
                 if let Some(f) = self.face(slot, i) {
@@ -376,6 +401,9 @@ impl TextRenderer {
         }
         for (f, a, b) in runs {
             let hb = self.sized(f, px).hb;
+            // SAFETY: `a..b` são bytes dentro de `text`, que o HarfBuzz copia, e o
+            // `hb` é da lista de faces. `infos` e `pos` são deste buffer, com `n`
+            // itens cada, e valem até a próxima mudança nele, na próxima volta.
             unsafe {
                 hb_buffer_clear_contents(self.buf);
                 hb_buffer_add_utf8(self.buf, text.as_ptr().cast(), text.len() as c_int, a as c_uint, (b - a) as c_int);
@@ -427,6 +455,9 @@ impl TextRenderer {
         // linha de base num pixel inteiro (nitidez).
         let (asc, desc) = match self.face(slot, 0) {
             Some(f) => {
+                // SAFETY: a face está na lista, e o FreeType cria o `size` dela já
+                // ao abri-la. Nada chama o FreeType entre esta referência e as duas
+                // leituras abaixo.
                 let m = unsafe { &(*(*self.sized(f, px).ft).size).metrics };
                 (m.ascender as f32 / 64.0, -(m.descender as f32) / 64.0)
             }
@@ -445,6 +476,11 @@ impl TextRenderer {
             let fx = x0 + g.x;
             let ix = fx.floor();
             let mut delta = FT_Vector { x: ((fx - ix) * 64.0).round() as c_long, y: 0 };
+            // SAFETY: a face é da lista e o `delta` é copiado na chamada. O `glyph`
+            // vale até a próxima carga, e o bitmap é copiado já aqui: `rows` linhas
+            // de `pitch` bytes, com `width` de tons de cinza (o modo é conferido).
+            // O `pitch` é positivo: o `FT_LOAD_RENDER` desenha o contorno
+            // (`FT_LOAD_NO_BITMAP`) de cima para baixo.
             unsafe {
                 FT_Set_Transform(ft, null_mut(), &mut delta);
                 let err = FT_Load_Glyph(ft, g.gid, flags);
@@ -504,6 +540,9 @@ impl TextRenderer {
 
 impl Drop for TextRenderer {
     fn drop(&mut self) {
+        // SAFETY: cada face, o buffer e a biblioteca são só deste renderizador e
+        // caem uma vez, aqui. A fonte do HarfBuzz solta a referência dela antes da
+        // nossa, e a biblioteca vai por último, depois das faces.
         unsafe {
             for f in self.faces.drain(..) {
                 hb_font_destroy(f.hb);

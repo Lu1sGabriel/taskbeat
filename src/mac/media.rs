@@ -108,6 +108,8 @@ pub fn shutdown() {
         unsafe extern "C" {
             fn kill(pid: i32, sig: i32) -> i32;
         }
+        // SAFETY: a assinatura é a da libc, com dois inteiros; não toca na memória
+        // daqui, e um PID que já não exista é só um erro.
         unsafe {
             kill(pid as i32, 15);
         }
@@ -692,6 +694,9 @@ pub(super) fn app_info(bundle: &str) -> (String, Option<Arc<Image>>) {
     let name = name.strip_suffix(".app").unwrap_or(&name).to_string();
     let icon = ws.iconForFile(&path);
     let mut rect = objc2_foundation::NSRect::new(objc2_foundation::NSPoint::new(0.0, 0.0), objc2_foundation::NSSize::new(64.0, 64.0));
+    // SAFETY: o `rect` é local e só usado na chamada, sem contexto nem `hints`. O
+    // ícone veio do NSWorkspace, que pode ser usado de qualquer thread, e fica só
+    // nesta; o `Retained` segura o `CGImage`.
     let img = unsafe { icon.CGImageForProposedRect_context_hints(&mut rect, None, None) }.and_then(|cg| gfx::fit(&cg, 64, 64)).map(Arc::new);
     (name, img)
 }

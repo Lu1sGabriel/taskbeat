@@ -75,6 +75,8 @@ fn label(mtm: MainThreadMarker, text: &str, wrap: bool) -> Retained<NSTextField>
 
 fn button(mtm: MainThreadMarker, text: &'static str, action: super::Msg, key: &str) -> Retained<NSButton> {
     let target = super::target();
+    // SAFETY: a ação é um seletor do `Msg`, que o `Target` implementa com o botão
+    // como argumento; o botão não retém o alvo, que vive no `TARGET`.
     let b = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(tr(text)), Some(&target), Some(action.selector()), mtm) };
     if !key.is_empty() {
         b.setKeyEquivalent(&NSString::from_str(key));
@@ -120,6 +122,8 @@ fn build(mtm: MainThreadMarker, o: &Offer) -> Retained<NSPanel> {
 
     let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::UtilityWindow;
     let panel = NSPanel::initWithContentRect_styleMask_backing_defer(NSPanel::alloc(mtm), NSRect::new(CGPoint::new(0.0, 0.0), CGSize::new(W, h)), style, NSBackingStoreType::Buffered, false);
+    // SAFETY: o aviso é solto pelo `Retained` (que passa do `OPEN` para o
+    // `CLOSED`); com `false`, o `close` não o solta também.
     unsafe { panel.setReleasedWhenClosed(false) };
     panel.setTitle(&NSString::from_str("Taskbeat"));
     panel.setLevel(NSFloatingWindowLevel);

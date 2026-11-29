@@ -21,6 +21,8 @@ fn addr(sel: u32) -> AudioObjectPropertyAddress {
 
 fn set<T: Plain>(dev: AudioObjectID, sel: u32, v: T) -> bool {
     let a = addr(sel);
+    // SAFETY: `a` e `v` são locais e só lidos na chamada, que é síncrona; o tamanho
+    // é o de `T`, e um dispositivo que sumiu (ou sem a propriedade) é só um erro.
     unsafe { AudioObjectSetPropertyData(dev, NonNull::from(&a), 0, std::ptr::null(), std::mem::size_of::<T>() as u32, NonNull::from(&v).cast()) == 0 }
 }
 

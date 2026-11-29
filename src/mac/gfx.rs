@@ -18,6 +18,8 @@ fn srgb() -> Option<CFRetained<CGColorSpace>> {
         /// Guardado por thread: criar o espaço a cada quadro custa, e ele não muda.
         static SRGB: std::cell::OnceCell<Option<CFRetained<CGColorSpace>>> = const { std::cell::OnceCell::new() };
     }
+    // SAFETY: `kCGColorSpaceSRGB` é uma `CFString` constante do CoreGraphics; vale
+    // em qualquer thread e o processo todo.
     SRGB.with(|s| s.get_or_init(|| CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))).clone())
 }
 
@@ -26,6 +28,8 @@ fn srgb() -> Option<CFRetained<CGColorSpace>> {
 /// # Safety
 /// `info` é o `Box<Vec<u32>>` que `to_cgimage` entregou ao `CGDataProvider`.
 unsafe extern "C-unwind" fn free_px(info: *mut c_void, _data: NonNull<c_void>, _size: usize) {
+    // SAFETY: o CoreGraphics chama uma vez só, ao soltar o provider, com o `info`
+    // do contrato acima; o `Vec<u32>` pode cair em qualquer thread.
     drop(unsafe { Box::from_raw(info.cast::<Vec<u32>>()) });
 }
 
@@ -42,15 +46,22 @@ pub fn to_cgimage(px: Vec<u32>, w: usize, h: usize) -> Option<CFRetained<CGImage
     let px = Box::new(px);
     let data = px.as_ptr();
     let info = Box::into_raw(px);
+    // SAFETY: `data` é o conteúdo do `Vec` que está no `info`: `size` bytes no
+    // mínimo (`px.len() >= n`), que ninguém escreve mais e que só o `free_px`
+    // solta. O `free_px` tem a assinatura do callback e o `info` que ele espera.
     let provider = match unsafe { CGDataProvider::with_data(info.cast(), data.cast(), size, Some(free_px)) } {
         Some(p) => p,
         None => {
-            // Sem provider, ninguém chama o `free_px`.
+            // SAFETY: sem provider, ninguém chama o `free_px`: o `info` continua só
+            // nosso e é o `Box` do `into_raw` acima.
             drop(unsafe { Box::from_raw(info) });
             return None;
         }
     };
     let space = srgb()?;
+    // SAFETY: o `decode` pode ser nulo, e as `h` linhas de `w * 4` bytes são
+    // exatamente os `size` bytes do provider. A imagem retém o provider e o espaço,
+    // que aqui caem no fim da função.
     unsafe { CGImage::new(w, h, 8, 32, w * 4, Some(&space), CGBitmapInfo(BGRA), Some(&provider), std::ptr::null(), false, CGColorRenderingIntent::RenderingIntentDefault) }
 }
 
@@ -89,6 +100,9 @@ fn draw_px(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Option<Vec<u32>
     let mut px = vec![0u32; w * h];
     {
         let space = srgb()?;
+        // SAFETY: o `px` tem `w * h` pixels de 4 bytes, no formato do `BGRA` e com
+        // `w * 4` por linha; só o contexto mexe nele até cair no fim do bloco, e as
+        // closures daqui (`draw_image`) não o guardam.
         let ctx = unsafe { CGBitmapContextCreate(px.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), BGRA) }?;
         CGContext::set_interpolation_quality(Some(&ctx), CGInterpolationQuality::High);
         draw(&ctx);
@@ -102,6 +116,9 @@ pub fn decode_square(bytes: &[u8], size: usize) -> Option<Image> {
     let data = CFData::from_bytes(bytes);
     let provider = CGDataProvider::with_cf_data(Some(&data))?;
     let png = bytes.starts_with(b"\x89PNG");
+    // SAFETY: nas duas o `decode` pode ser nulo. O provider retém o `data`, que é
+    // uma cópia dos bytes, e a imagem retém o provider: nada depende do `bytes`
+    // depois.
     let img = unsafe {
         if png {
             CGImage::with_png_data_provider(Some(&provider), std::ptr::null(), true, CGColorRenderingIntent::RenderingIntentDefault)
@@ -133,6 +150,9 @@ fn decode_in_pool(bytes: &[u8], size: usize) -> Option<Image> {
     let px = image.representations().iter().map(|r| (r.pixelsWide(), r.pixelsHigh())).filter(|&(w, h)| w > 0 && h > 0).max_by_key(|&(w, h)| w * h);
     let sz = px.map(|(w, h)| CGSize::new(w as f64, h as f64)).unwrap_or(image.size());
     let mut rect = NSRect::new(CGPoint::new(0.0, 0.0), sz);
+    // SAFETY: o `rect` é local e só usado na chamada; sem contexto nem `hints`. A
+    // imagem foi criada aqui e é só desta thread; o `Retained` segura o `CGImage`
+    // que volta.
     let cg = unsafe { image.CGImageForProposedRect_context_hints(&mut rect, None, None) }?;
     cover_square(&cg, size)
 }

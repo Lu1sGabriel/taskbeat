@@ -84,6 +84,8 @@ pub fn start(mtm: MainThreadMarker) {
         NSBackingStoreType::Buffered,
         false,
     );
+    // SAFETY: o padrão solta a janela no `close`, uma vez a mais que o nosso
+    // `Retained` (`Osd::window`); com `false` só ele a solta.
     unsafe { window.setReleasedWhenClosed(false) };
     window.setOpaque(false);
     window.setBackgroundColor(Some(&NSColor::clearColor()));
@@ -264,6 +266,8 @@ impl Osd {
         if acrylic {
             let dark = ui::osd_theme(&self.cfg, &self.colors).dark;
             self.blur.setMaterial(if dark { NSVisualEffectMaterial::HUDWindow } else { NSVisualEffectMaterial::Popover });
+            // SAFETY: os dois nomes são `NSString` constantes do AppKit, que vivem
+            // o processo todo.
             let name = unsafe { if dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } };
             self.blur.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
         }
@@ -335,7 +339,12 @@ impl Osd {
 
         CATransaction::begin();
         CATransaction::setDisableActions(true);
+        // SAFETY: o `img` é um objeto do CoreFoundation, e todo objeto dele vale
+        // como objeto do Objective-C; vive até o fim do `render`, e a referência
+        // não passa do `setContents`.
         let obj: &AnyObject = unsafe { &*((&*img as *const objc2_core_graphics::CGImage).cast::<AnyObject>()) };
+        // SAFETY: um `CGImage` é um valor aceito pelo `contents`; a camada retém o
+        // que recebe.
         unsafe { self.image.setContents(Some(obj)) };
         if acrylic {
             // Desfoque do tamanho do cartão (acompanha o zoom).
