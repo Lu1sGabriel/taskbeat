@@ -10,9 +10,6 @@
 //! Linux: veja `linux/mod.rs` (ilha no topo da tela, Wayland ou X11).
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-// No Mac e no Linux parte do código comum (opções da barra de tarefas, aviso
-// de teclas…) não é usada.
-#![cfg_attr(any(target_os = "macos", target_os = "linux"), allow(dead_code))]
 
 // Só nos testes: conta as alocações de um quadro (PR-23).
 #[cfg(test)]
@@ -21,25 +18,47 @@ mod alloc_count;
 #[global_allocator]
 static ALLOC: alloc_count::CountingAlloc = alloc_count::CountingAlloc;
 
-// Comuns aos dois sistemas: configurações, análise do áudio, traduções e desenho.
+// Comuns aos três sistemas: configurações, análise do áudio, traduções e
+// desenho. O `allow(dead_code)` só fica onde o módulo inteiro é comum (com os
+// testes rodando nos três) e cada sistema usa uma parte; o resto do código
+// morto aparece no clippy de cada um.
+//
+// Animações do widget da barra e do card: no Mac e no Linux, só nos testes.
+#[cfg_attr(not(windows), allow(dead_code))]
 mod anim;
+#[cfg(any(not(target_os = "linux"), test))]
 mod clock;
 mod config;
 mod dsp;
 mod files;
+// O Linux ainda não usa a rede, e o `curl` do Mac usa só parte dos prazos.
+#[cfg_attr(not(windows), allow(dead_code))]
 mod http;
 mod i18n;
+// O Linux não tem a tela de configurações com o botão das licenças.
+#[cfg(any(windows, target_os = "macos"))]
 mod licenses;
+// O Linux não tem o visual do app nas configurações, no menu e no widget.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 mod look;
+// O Linux não tem a letra na tela, só as opções dela na config.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 mod lyrics;
 mod notch;
 #[cfg(test)]
 mod png;
 mod render;
+// O mixer e a extensão do navegador são só do Windows: no Mac e no Linux os
+// campos existem (o card comum os lê) e ninguém os preenche.
+#[cfg_attr(not(windows), allow(dead_code))]
 mod shared;
 mod stats;
 mod text_cache;
+// O widget da barra e o card do Windows: nos outros, só nos testes.
+#[cfg_attr(not(windows), allow(dead_code))]
 mod ui;
+// O Mac só avisa da versão nova, e o Linux ainda nem procura.
+#[cfg_attr(not(windows), allow(dead_code))]
 mod update;
 // Mesma interface nos três sistemas; DirectWrite no Windows, CoreText no Mac,
 // FreeType + HarfBuzz no Linux.
@@ -64,6 +83,9 @@ mod lyrics_bg;
 #[cfg(windows)]
 mod lyrics_overlay;
 #[cfg(any(windows, target_os = "macos"))]
+// No Mac o painel é uma janela do sistema, com as bordas dele: redimensionar e
+// alinhar com guias fica só no Windows.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 mod lyrics_view;
 #[cfg(windows)]
 mod media;

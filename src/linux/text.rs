@@ -24,6 +24,8 @@ use std::ptr::null_mut;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+// A mesma interface nos três sistemas: algumas fontes só têm uso nos outros.
+#[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Font {
     Title,
@@ -259,11 +261,6 @@ impl TextRenderer {
         }
         let buf = unsafe { hb_buffer_create() };
         Self { scale: 0.0, lib, buf, faces: Vec::new(), by_ref: HashMap::new(), by_file: HashMap::new(), cache: new_cache() }
-    }
-
-    /// Máximo de máscaras guardadas (a tela de configurações usa bem mais textos).
-    pub fn set_capacity(&mut self, n: usize) {
-        self.cache.set_capacity(n);
     }
 
     pub fn set_scale(&mut self, scale: f32) {

@@ -185,6 +185,7 @@ pub fn line_at(lines: &[Line], t: f64) -> Option<usize> {
 }
 
 /// Quando a linha em `t` muda (início da próxima), se ainda muda.
+#[cfg(any(windows, test))]
 pub fn next_change(lines: &[Line], t: f64) -> Option<f64> {
     let n = lines.partition_point(|l| l.t <= t);
     lines.get(n).map(|l| l.t)

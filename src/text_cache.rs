@@ -58,6 +58,7 @@ impl<F: Copy + Eq + Hash, A: Copy + Eq + Hash, M> TextCache<F, A, M> {
         Self { map: HashMap::new(), tick: 0, capacity, budget, bytes: 0, size }
     }
 
+    #[cfg(not(target_os = "linux"))]
     pub fn set_capacity(&mut self, n: usize) {
         self.capacity = n.max(16);
     }

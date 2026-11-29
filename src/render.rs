@@ -317,6 +317,7 @@ impl Image {
 /// borda se repete) com folga para o desfoque, reduz, desfoca com raio ~`blur`
 /// pixels e realça um pouco a saturação, como o acrílico do Fluent. Devolve só
 /// a área de `rect`, em resolução menor (o desfoque esconde a ampliação).
+#[cfg(any(windows, target_os = "macos"))]
 pub fn acrylic_backdrop(px: &[u32], w: usize, h: usize, rect: RectF, blur: f32) -> Image {
     if w == 0 || h == 0 || px.len() < w * h {
         return Image::plain(1, 1, vec![0xff00_0000]);
@@ -434,10 +435,12 @@ impl RectF {
         let y1 = self.bottom().min(o.bottom());
         RectF::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
     }
+    #[cfg(windows)]
     pub fn is_empty(&self) -> bool {
         self.w <= 0.0 || self.h <= 0.0
     }
     /// Interpolação entre dois retângulos.
+    #[cfg(windows)]
     pub fn lerp(&self, o: RectF, t: f32) -> RectF {
         let l = |a: f32, b: f32| a + (b - a) * t;
         RectF::new(l(self.x, o.x), l(self.y, o.y), l(self.w, o.w), l(self.h, o.h))
@@ -615,6 +618,7 @@ pub fn scale_px(d: u32, k: u32) -> u32 {
 
 /// Mistura `a` e `b` (k/255 de `b`), canal a canal, em inteiros.
 #[inline]
+#[cfg(windows)]
 pub fn lerp_px(a: u32, b: u32, k: u32) -> u32 {
     let ik = 255 - k;
     let mut rb = (a & 0x00ff_00ff) * ik + (b & 0x00ff_00ff) * k + 0x0080_0080;
@@ -696,6 +700,7 @@ impl<'a> Canvas<'a> {
 
     /// Linha `y` inteira (para quem pinta a tela toda de uma vez, como o
     /// fundo animado da tela cheia da letra).
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn row_mut(&mut self, y: usize) -> &mut [u32] {
         &mut self.px[y * self.w..(y + 1) * self.w]
     }
@@ -714,11 +719,13 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    #[cfg(any(not(target_os = "linux"), test))]
     pub fn clear(&mut self) {
         self.px.fill(0);
     }
 
     /// Preenche tudo com um valor cru (ex.: alfa 1/255 para a janela receber cliques).
+    #[cfg(windows)]
     pub fn fill_raw(&mut self, v: u32) {
         self.px.fill(v);
     }

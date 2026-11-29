@@ -7,11 +7,13 @@
 
 use std::time::{Duration, Instant};
 
+#[cfg(any(windows, test))]
 /// Tempo desde `t`. `None` ("nunca") conta como há muito tempo.
 pub fn elapsed_or_max(t: Option<Instant>) -> Duration {
     since(Instant::now(), t)
 }
 
+#[cfg(any(windows, test))]
 /// O mesmo que [`elapsed_or_max`], medido a partir de `now`. Um `t` no futuro
 /// dá zero.
 pub fn since(now: Instant, t: Option<Instant>) -> Duration {
@@ -26,6 +28,7 @@ pub fn back(now: Instant, d: Duration) -> Instant {
     now.checked_sub(d).unwrap_or(now)
 }
 
+#[cfg(any(windows, test))]
 /// Segundos em `f32` para `Duration`, sem o panic do `from_secs_f32` com NaN,
 /// negativo, infinito ou grande demais (tudo isso vira zero).
 pub fn secs_f32(s: f32) -> Duration {

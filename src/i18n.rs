@@ -114,7 +114,7 @@ pub fn tr(pt: &'static str) -> &'static str {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "linux")))]
 pub fn has(pt: &str) -> bool {
     T.iter().chain(lyrics_t::T).any(|r| r[0] == pt)
 }

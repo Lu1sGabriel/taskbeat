@@ -22,6 +22,8 @@ use std::collections::HashMap;
 use crate::text_cache::TextCache;
 use std::rc::Rc;
 
+// A mesma interface nos três sistemas: algumas fontes só têm uso nos outros.
+#[allow(dead_code)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Font {
     Title,

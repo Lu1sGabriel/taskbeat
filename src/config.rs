@@ -216,11 +216,13 @@ pub fn parse_hex(s: &str) -> Option<[f32; 3]> {
 }
 
 /// Cor 0xRRGGBB como "#RRGGBB".
+#[cfg(any(windows, test))]
 pub fn hex_of(rgb: u32) -> String {
     format!("#{:06X}", rgb & 0xff_ffff)
 }
 
 /// "#RRGGBB" como 0xRRGGBB (preto se não der para ler).
+#[cfg(any(windows, test))]
 pub fn rgb_of(s: &str) -> u32 {
     parse_hex(s).map(|c| c.iter().fold(0u32, |a, v| (a << 8) | (v * 255.0).round() as u32)).unwrap_or(0)
 }
@@ -303,9 +305,11 @@ pub enum LauncherPlace {
 }
 
 impl LauncherPlace {
+    #[cfg(windows)]
     pub fn card(self) -> bool {
         matches!(self, LauncherPlace::Card | LauncherPlace::Both)
     }
+    #[cfg(windows)]
     pub fn taskbar(self) -> bool {
         matches!(self, LauncherPlace::Taskbar | LauncherPlace::Both)
     }

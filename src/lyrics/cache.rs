@@ -165,6 +165,7 @@ impl Cache {
     }
 
     /// Apaga tudo; devolve quantos arquivos saíram.
+    #[cfg(any(windows, test))]
     pub fn clear(&self) -> usize {
         let Ok(rd) = std::fs::read_dir(&self.dir) else { return 0 };
         rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "lrc")).filter(|e| std::fs::remove_file(e.path()).is_ok()).count()

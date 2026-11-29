@@ -46,7 +46,6 @@ pub struct NLayout {
     pub h: f32,
     /// Altura da faixa do notch (o conteúdo aberto começa abaixo dela).
     pub band: f32,
-    pub has_notch: bool,
     pub notch: RectF,
     pub closed: RectF,
     pub open: RectF,
@@ -110,7 +109,7 @@ impl NLayout {
         let w = open_w + 2.0 * m;
         let h = open_h + m;
         let cx = (w / 2.0).round();
-        let mut l = NLayout { s, w, h, band, has_notch, ..Default::default() };
+        let mut l = NLayout { s, w, h, band, ..Default::default() };
         l.notch = RectF::new(cx - g.notch_w / 2.0, 0.0, if has_notch { g.notch_w } else { 0.0 }, band);
         l.closed = RectF::new((cx - closed_w / 2.0).round(), 0.0, closed_w.round(), band);
         l.open = RectF::new(cx - open_w / 2.0, 0.0, open_w, open_h);
@@ -667,6 +666,7 @@ fn draw_peek(cv: &mut Canvas, tr: &mut TextRenderer, l: &NLayout, f: &NotchFrame
 
 /// Prévia da ilha sobre uma tela de mentira (papel de parede, barra de menus e
 /// notch de hardware): usada na tela de configurações e nas capturas.
+#[cfg(test)]
 pub fn preview(tr: &mut TextRenderer, s: f32, g: Geom, cfg: &Config, colors: &Colors, media: &MediaInfo, open: f32, peek: f32, time: f32) -> (usize, usize, Vec<u32>) {
     preview_sized(tr, s, g, cfg, colors, media, open, peek, time, None)
 }

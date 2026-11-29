@@ -160,7 +160,6 @@ impl Tracks {
 struct State {
     shared: Arc<Shared>,
     conn: LocalConnection,
-    tx: Sender<Ev>,
     players: Vec<Player>,
     /// Player mostrado (nome no D-Bus).
     current: Option<String>,
@@ -177,8 +176,6 @@ struct State {
     art_at_change: String,
     last_pos_poll: Instant,
     hint: Option<PlayerHint>,
-    /// Acorda esta thread (capa carregada em outra thread).
-    wake_w: i32,
 }
 
 pub fn spawn(shared: Arc<Shared>) {
@@ -204,11 +201,10 @@ pub fn spawn(shared: Arc<Shared>) {
                 log::warn("mídia: sem D-Bus da sessão");
                 return;
             };
-            let covers = Covers::spawn(tx.clone(), wake_w);
+            let covers = Covers::spawn(tx, wake_w);
             let mut st = State {
                 shared: shared.clone(),
                 conn,
-                tx,
                 players: Vec::new(),
                 current: None,
                 tracks: Tracks::default(),
@@ -222,7 +218,6 @@ pub fn spawn(shared: Arc<Shared>) {
                 art_at_change: String::new(),
                 last_pos_poll: Instant::now(),
                 hint: None,
-                wake_w,
             };
             st.run(rx, wake_r);
         })
