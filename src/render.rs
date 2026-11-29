@@ -571,16 +571,16 @@ fn span(mx: f32, half: f32, lo: usize, hi: usize) -> (usize, usize) {
 /// Cor sólida com alfa como pixel BGRA pré-multiplicado.
 #[inline]
 /// Ladrilho 128×128 do granulado (pré-multiplicado), um por intensidade.
-fn grain_tile_for(amount: f32) -> std::rc::Rc<Vec<u32>> {
+fn grain_tile_for(amount: f32) -> std::rc::Rc<[u32]> {
     thread_local! {
-        static TILES: std::cell::RefCell<Vec<(u32, std::rc::Rc<Vec<u32>>)>> = const { std::cell::RefCell::new(Vec::new()) };
+        static TILES: std::cell::RefCell<Vec<(u32, std::rc::Rc<[u32]>)>> = const { std::cell::RefCell::new(Vec::new()) };
     }
     TILES.with(|t| {
         let mut t = t.borrow_mut();
         if let Some((_, tile)) = t.iter().find(|(k, _)| *k == amount.to_bits()) {
             return tile.clone();
         }
-        let tile: Vec<u32> = (0..128 * 128)
+        let tile: std::rc::Rc<[u32]> = (0..128 * 128)
             .map(|i| {
                 let (x, y) = ((i % 128) as u32, (i / 128) as u32);
                 let mut h = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77);
@@ -591,7 +591,6 @@ fn grain_tile_for(amount: f32) -> std::rc::Rc<Vec<u32>> {
                 premul(if n > 0.0 { [1.0; 3] } else { [0.0; 3] }, n.abs() * amount)
             })
             .collect();
-        let tile = std::rc::Rc::new(tile);
         if t.len() > 4 {
             t.clear();
         }
@@ -994,8 +993,8 @@ impl<'a> Canvas<'a> {
         for my in my0 as usize..my1 as usize {
             let row = (y + my as i32) as usize * self.w;
             let mrow = &m.cov[my * m.w..my * m.w + m.w];
-            for mx in mx0 as usize..mx1 as usize {
-                let cov = mrow[mx] as u32;
+            for (mx, &cov) in (mx0 as usize..).zip(&mrow[mx0 as usize..mx1 as usize]) {
+                let cov = cov as u32;
                 if cov != 0 {
                     let i = row + (x + mx as i32) as usize;
                     self.px[i] = over(self.px[i], if cov == 255 { src } else { scale_px(src, cov) });

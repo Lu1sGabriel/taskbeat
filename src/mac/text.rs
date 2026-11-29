@@ -394,7 +394,7 @@ fn rgba_alpha_bitmap(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Optio
         CGContext::flush(Some(&ctx));
     }
     // RGBA na memória: o alfa é o quarto byte; a primeira linha é a de cima.
-    Some(Mask { w, h, cov: px.chunks_exact(4).map(|p| p[3]).collect() })
+    Some(Mask { w, h, cov: px.as_chunks::<4>().0.iter().map(|p| p[3]).collect() })
 }
 
 /// Contexto de 8 bits só com alfa: o que for desenhado vira a cobertura.

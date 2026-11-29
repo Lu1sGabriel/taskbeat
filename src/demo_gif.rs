@@ -658,8 +658,6 @@ fn mac_gif(name: &str, has_notch: bool) {
         let down = pressed(t, 2.6) || pressed(t, 3.3) || pressed(t, 4.2);
         let change = if (4.2..4.75).contains(&t) {
             Some((&songs[0], (t - 4.2) / 0.55))
-        } else if (peek_on..peek_on + 0.55).contains(&t) && open < 0.01 {
-            None
         } else {
             None
         };

@@ -613,7 +613,7 @@ pub(crate) mod process {
             procs.iter().filter(|p| package_aumid(p.pid).is_some_and(|a| a.to_lowercase().starts_with(&family))).collect()
         } else {
             let want = stems(aumid);
-            procs.iter().filter(|p| want.iter().any(|w| *w == p.stem)).collect()
+            procs.iter().filter(|p| want.contains(&p.stem)).collect()
         };
         let ids: HashSet<u32> = hits.iter().map(|p| p.pid).collect();
         hits.iter().find(|p| !ids.contains(&p.parent)).or(hits.first()).map(|p| p.pid)

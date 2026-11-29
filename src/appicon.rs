@@ -258,7 +258,7 @@ fn find_exe_path(candidates: &[String]) -> Option<String> {
         while ok {
             let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
             let name = String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase();
-            if candidates.iter().any(|c| *c == name) {
+            if candidates.contains(&name) {
                 if let Some(path) = process_path(entry.th32ProcessID) {
                     found = Some(path);
                     break;

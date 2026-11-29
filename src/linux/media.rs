@@ -247,9 +247,11 @@ fn connect() -> Option<LocalConnection> {
 /// decodificando ao mesmo tempo. A que já está carregando termina e vai para o
 /// cache.
 struct Covers {
-    /// (URL na fila, fechar).
-    slot: Arc<(Mutex<(Option<String>, bool)>, Condvar)>,
+    slot: Arc<CoverSlot>,
 }
+
+/// (URL na fila, fechar).
+type CoverSlot = (Mutex<(Option<String>, bool)>, Condvar);
 
 impl Covers {
     fn spawn(tx: Sender<Ev>, wake: i32) -> Self {
@@ -272,7 +274,7 @@ impl Covers {
     }
 
     /// Espera a próxima URL; `None` quando a fila fecha.
-    fn next(s: &(Mutex<(Option<String>, bool)>, Condvar)) -> Option<String> {
+    fn next(s: &CoverSlot) -> Option<String> {
         let (m, cv) = s;
         let mut g = m.lock().unwrap_or_else(|e| e.into_inner());
         loop {

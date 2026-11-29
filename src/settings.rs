@@ -1120,7 +1120,7 @@ struct Ui {
     rows_drawn: Vec<RowState>,
     anims: Vec<RowAnim>,
     /// Fundo da janela: uma linha de pixels (só muda na horizontal).
-    bg_row: Option<(u64, Rc<Vec<u32>>)>,
+    bg_row: Option<(u64, Rc<[u32]>)>,
     hero_bg: Option<Cached<HeroKey>>,
     hero_frame: Option<Cached<HeroSig>>,
     /// Onde o componente da prévia foi desenhado no último quadro (coordenadas da prévia).
@@ -1727,7 +1727,7 @@ impl Ui {
     }
 
     /// Linha de pixels do fundo da janela (largura da janela).
-    fn bg_row(&mut self) -> Rc<Vec<u32>> {
+    fn bg_row(&mut self) -> Rc<[u32]> {
         let (w, _) = self.client();
         let w = w.max(1.0) as usize;
         let key = ui::layer_key((self.skin_key(), w));
@@ -1738,7 +1738,7 @@ impl Ui {
         }
         let media = self.preview_media();
         let art = media.art.as_ref().map(|a| (render::readable(a.vibrant, true), a.avg));
-        let row = Rc::new(self.skin().window_row(w, (NAV_W * self.scale).round(), art));
+        let row: Rc<[u32]> = self.skin().window_row(w, (NAV_W * self.scale).round(), art).into();
         self.bg_row = Some((key, row.clone()));
         row
     }

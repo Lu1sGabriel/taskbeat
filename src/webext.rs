@@ -396,7 +396,7 @@ impl Drop for Pipe {
 }
 
 fn win_err(e: windows::core::Error) -> io::Error {
-    io::Error::from_raw_os_error((e.code().0 & 0xFFFF) as i32)
+    io::Error::from_raw_os_error(e.code().0 & 0xFFFF)
 }
 
 impl Pipe {

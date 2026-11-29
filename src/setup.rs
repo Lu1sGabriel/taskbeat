@@ -787,7 +787,7 @@ impl St {
         cv.fill_round(l.primary, 6.0 * s, col, if busy { 0.55 } else { 1.0 });
         let on = crate::render::on_color(base);
         let label = tr(self.primary_label());
-        ui::text_center(cv, &mut self.text, label, Font::BodyStrong, l.primary.offset(0.0, -1.0 * s), on, 1.0);
+        ui::text_center(cv, &mut self.text, label, Font::BodyStrong, l.primary.offset(0.0, -s), on, 1.0);
     }
 
     /// Já instalado: compara as versões e atualiza no lugar (sem desinstalar).

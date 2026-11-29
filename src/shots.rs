@@ -45,7 +45,7 @@ fn save_png(name: &str, w: usize, h: usize, px: &[u32]) {
     let mut buf = Vec::with_capacity(w * h * 4);
     for &p in px {
         let a = (p >> 24) & 0xff;
-        let un = |c: u32| if a == 0 { 0 } else { ((c * 255 + a / 2) / a).min(255) as u8 };
+        let un = |c: u32| (c * 255 + a / 2).checked_div(a).unwrap_or(0).min(255) as u8;
         buf.extend_from_slice(&[un(p & 0xff), un((p >> 8) & 0xff), un((p >> 16) & 0xff), a as u8]);
     }
     let path = out_dir().join(name);
@@ -1032,7 +1032,9 @@ fn looks_sheet() {
     let col_w = 560.0 * SC;
     let row_h = [70.0 * SC, 270.0 * SC, 120.0 * SC, 120.0 * SC, 330.0 * SC];
     let (iw, ih) = (col_w * 3.0, 44.0 * SC + row_h.iter().sum::<f32>());
-    let mut layers: Vec<(f32, f32, (usize, usize, Vec<u32>))> = Vec::new();
+    // (x, y, (largura, altura, pixels)).
+    type Layer = (f32, f32, (usize, usize, Vec<u32>));
+    let mut layers: Vec<Layer> = Vec::new();
     let lrc = "[00:02.00]As luzes da cidade acendem devagar\n[00:04.40]E o rádio toca a nossa canção\n[00:06.80]Corre comigo até o sol nascer\n[00:09.20]Ninguém vai dormir esta noite";
     let lines = crate::lyrics::with_gaps(&crate::lyrics::parse_lrc(lrc));
     let lyr = crate::lyrics::Lyrics::Synced(crate::lyrics::parse_lrc(lrc));

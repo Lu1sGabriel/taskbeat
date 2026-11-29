@@ -511,8 +511,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let (x, y) = xy();
                 with_state(|st| {
                     let h = st.hit(x, y);
-                    if h.is_some() && h == st.pressed {
-                        st.activate(h.unwrap());
+                    if let Some(h) = h
+                        && st.pressed == Some(h)
+                    {
+                        st.activate(h);
                     }
                     st.pressed = None;
                     st.render();

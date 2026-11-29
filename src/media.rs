@@ -649,7 +649,7 @@ fn load_thumbnail_max(props: &Props, max: u32) -> Option<Image> {
     if data.len() < n * 4 {
         return None;
     }
-    let px = data.chunks_exact(4).take(n).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    let px = data.as_chunks::<4>().0.iter().take(n).map(|c| u32::from_le_bytes(*c)).collect();
     Some(Image::new(side as usize, side as usize, px))
 }
 

@@ -12,8 +12,15 @@ fn find_rc() -> Option<PathBuf> {
     }
     let base = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
     let mut versions: Vec<PathBuf> = std::fs::read_dir(base).ok()?.filter_map(|e| e.ok().map(|e| e.path())).collect();
-    versions.sort();
+    versions.sort_by_key(|v| sdk_version(v));
     versions.into_iter().rev().map(|v| v.join("x64").join("rc.exe")).find(|p| p.exists())
+}
+
+/// A versão do SDK no nome da pasta ("10.0.22621.0"), comparada como números:
+/// como texto, "10.0.9200.0" viria depois de "10.0.22621.0".
+fn sdk_version(dir: &Path) -> Vec<u32> {
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    name.split('.').map(|p| p.parse().unwrap_or(0)).collect()
 }
 
 fn main() {

@@ -481,7 +481,7 @@ fn app_pids(aumid: &str) -> Vec<u32> {
         procs.iter().filter(|p| process::package_aumid(p.pid).is_some_and(|a| a.to_lowercase().starts_with(&family))).map(|p| p.pid).collect()
     } else {
         let want = process::stems(aumid);
-        procs.iter().filter(|p| want.iter().any(|w| *w == p.stem)).map(|p| p.pid).collect()
+        procs.iter().filter(|p| want.contains(&p.stem)).map(|p| p.pid).collect()
     }
 }
 

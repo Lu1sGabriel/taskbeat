@@ -555,13 +555,11 @@ impl Dispatch<wl_surface::WlSurface, u32> for St {
                 st.entered.retain(|&id| id != output.id().protocol_id());
                 st.rescale();
             }
-            wl_surface::Event::PreferredBufferScale { factor } => {
-                if st.scale120.is_none() {
-                    st.int_scale = factor.max(1);
-                    let s = st.effective_scale();
-                    if (s - st.scale).abs() > 0.001 {
-                        st.events.push(WinEv::Scale(s));
-                    }
+            wl_surface::Event::PreferredBufferScale { factor } if st.scale120.is_none() => {
+                st.int_scale = factor.max(1);
+                let s = st.effective_scale();
+                if (s - st.scale).abs() > 0.001 {
+                    st.events.push(WinEv::Scale(s));
                 }
             }
             _ => {}

@@ -233,7 +233,7 @@ fn run(inner: &Inner) {
         interval += (dt - interval) * 0.1;
         let every = ((MIN_INTERVAL / interval).round() as u32).max(1);
         count = count.wrapping_add(1);
-        if count % every != 0 || !inner.active.load(Ordering::Relaxed) {
+        if !count.is_multiple_of(every) || !inner.active.load(Ordering::Relaxed) {
             continue;
         }
         match inner.post {
