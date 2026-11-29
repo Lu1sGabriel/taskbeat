@@ -42,15 +42,31 @@ artefato).
 
 **PR-22 `perf(windows): menos despertares parado`** (D5, D7, V6, V7, A3)
 - Loopback do sistema por evento a partir da build 15063
-  (`system::windows_build`, `RtlGetVersion`), com `hnsBufferDuration = 0` e
-  espera de 500 ms; se o `Initialize` falhar, um `IAudioClient` novo e a
+  (`system::windows_build`, `RtlGetVersion`), com 200 ms de buffer e espera de
+  500 ms; se o `Initialize` falhar, um `IAudioClient` novo e a
   leitura a cada 10 ms de antes. A captura por processo tenta o 0 e cai para
   os 100 ms.
 - **O D5 não saía só com isso.** Medido na build 26300, o evento bate a cada
   10 ms também no silêncio, no loopback do sistema e na captura por processo
   (a padrão, que manda silêncio com o player pausado): 100 despertares/s
-  contra 94 do `sleep`. Depois de 2 s só de silêncio (`Quiet`, abaixo de −86
-  dBFS) a leitura é a cada 100 ms: pausado, 105,5 → 15,5 despertares/s.
+  contra 94 do `sleep`. Depois de 2 s só de pacotes em silêncio (`Quiet`) a
+  leitura é a cada 100 ms: pausado, 105,5 → 15,4 despertares/s.
+- **Correções da leitura lenta** (segunda rodada): no loopback do sistema o
+  buffer é de 200 ms (aceito com o evento; com 0 vêm 22 ms, e lendo a cada 100
+  ms saía 22% do áudio, o mais velho), e o intervalo é no máximo metade do
+  `GetBufferSize`, que vai para o log. **Na captura por processo a duração
+  pedida é ignorada** (sempre 10 ms), e o estouro guarda os ~30 ms mais novos:
+  fica a cada 100 ms, e perde até ~70 ms do som que volta.
+- `drain` separa nada, silêncio e som. Só pacotes em silêncio levam ao descanso;
+  250 ms sem pacote o zeram (uma leitura vazia sozinha, não: acontece entre
+  pacotes, em até 1 de 16 leituras).
+- O limiar vem da `sensitivity_db` (`dsp::quiet_peak`: 8e-6 em 0 dB, 5e-7 em
+  +24), e um teste o prende ao piso das barras de −24 a +24. Um limiar fixo
+  pelo pior caso (4e-7) **nunca descansa aqui**: sem nada tocando, o dispositivo
+  manda um resíduo de 0,7 a 1,3e-6. Por isso, com a sensibilidade em +24 a
+  captura segue acordando 100 vezes por segundo.
+- `last_sig` só fica depois de um `present` que deu certo (ele devolve `bool`):
+  um quadro que o Windows recusa é tentado no próximo tique.
 - `src/win/wait.rs`: `co_wait` (`CoWaitForMultipleHandles`) e `Event`. A
   `mixer-names` e o `Watch` dos apps seguem em STA e agora atendem as
   mensagens enquanto esperam. **Medido:** na build 26300 o
