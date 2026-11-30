@@ -655,6 +655,11 @@ pub struct Config {
 
     /// Sobreposição de letra (tabela `[lyrics]`; fica no fim, depois dos valores simples).
     pub lyrics: crate::lyrics::config::LyricsConfig,
+
+    /// O arquivo existe, mas não deu para ler: estes são os padrões, só na
+    /// memória, e **nada é gravado** por cima dele até a próxima carga.
+    #[serde(skip)]
+    pub unread: bool,
 }
 
 const CONFIG_VERSION: u32 = 5;
@@ -806,6 +811,7 @@ impl Config {
             update_beta: false,
             version: CONFIG_VERSION,
             lyrics: Default::default(),
+            unread: false,
         }
     }
 }
@@ -883,10 +889,11 @@ impl Config {
 
     /// Os padrões para o "Restaurar padrões", com o que não é preferência: a
     /// `version` do arquivo (a de uma versão mais nova não é rebaixada) e a marca
-    /// de que o "abrir ao iniciar a sessão" já foi aplicado.
+    /// de que o "abrir ao iniciar a sessão" já foi aplicado. (Um arquivo que não deu
+    /// para ler continua sem gravação.)
     #[cfg(any(windows, target_os = "macos", test))]
     pub fn reset_keeping(&self) -> Self {
-        Self { version: self.version, login_default_applied: self.login_default_applied, ..Self::default() }
+        Self { version: self.version, login_default_applied: self.login_default_applied, unread: self.unread, ..Self::default() }
     }
 
     pub fn load() -> Self {
@@ -904,14 +911,25 @@ impl Config {
     /// versão mais nova continua com o número dela.
     fn load_from(path: &Path, legacy: Option<&Path>) -> (Self, LoadReport) {
         let mut rep = LoadReport::default();
-        let read = std::fs::read(path).map(|b| (b, path)).or_else(|e| match legacy {
-            Some(l) => std::fs::read(l).map(|b| (b, l)),
-            None => Err(e),
-        });
+        // Só "não existe" passa para o nome antigo do app, e só os dois não
+        // existirem é uma instalação nova.
+        let missing = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+        let read = match (std::fs::read(path), legacy) {
+            (Err(e), Some(l)) if missing(&e) => (std::fs::read(l), l),
+            (r, _) => (r, path),
+        };
         let mut cfg = match read {
             // Nada salvo ainda: os padrões (gravados logo abaixo).
-            Err(_) => Config::default(),
-            Ok((bytes, from)) => {
+            (Err(e), _) if missing(&e) => Config::default(),
+            // Existe, mas não deu para ler (travado, sem permissão): os padrões só
+            // na memória. Gravar agora, ou na próxima mudança, apagaria o que há
+            // nele, e o "abrir ao iniciar a sessão" não é mais com ela.
+            (Err(e), from) => {
+                crate::files::warn(&format!("config: {} não foi lida ({e}); usando os padrões sem gravar", from.display()));
+                rep.unread = true;
+                Config { login_default_applied: true, unread: true, ..Config::default() }
+            }
+            (Ok(bytes), from) => {
                 let text = std::str::from_utf8(&bytes).ok();
                 match text.map(toml::from_str::<Config>) {
                     Some(Ok(c)) => c,
@@ -973,7 +991,7 @@ impl Config {
         }
         // Antes de gravar: a migração não grava valor fora da faixa (B5).
         cfg.sanitize();
-        if (migrate || !path.exists()) && !rep.tolerant {
+        if (migrate || !path.exists()) && !rep.tolerant && !rep.unread {
             cfg.save_to(path);
             rep.saved = true;
         }
@@ -988,6 +1006,10 @@ impl Config {
     /// Grava num `.tmp` ao lado e troca com `rename`: uma gravação
     /// interrompida não deixa o `config.toml` pela metade.
     fn save_to(&self, path: &Path) {
+        if self.unread {
+            crate::files::warn("config: a mudança vale só até fechar (o arquivo não foi lido e não é gravado por cima)");
+            return;
+        }
         match toml::to_string_pretty(self) {
             Ok(text) => {
                 if let Err(e) = crate::files::write_atomic(path, text.as_bytes()) {
@@ -1040,6 +1062,8 @@ struct LoadReport {
     dropped: Vec<String>,
     /// Onde ficou a cópia do arquivo que não abriu.
     bad: Option<PathBuf>,
+    /// O arquivo existe e não deu para ler.
+    unread: bool,
     /// Gravou o arquivo (primeira execução ou migração).
     saved: bool,
 }
@@ -1171,6 +1195,58 @@ mod tests {
         assert_eq!((r.version, r.login_default_applied, r.width), (7, true, Config::default().width));
         assert_eq!(r, Config { version: 7, login_default_applied: true, ..Config::default() });
         assert!(!Config::default().reset_keeping().login_default_applied);
+    }
+
+    /// Um arquivo que existe mas não deu para ler (travado por outro programa, sem
+    /// permissão) não é instalação nova: os padrões valem só na memória, e nada é
+    /// gravado por cima, nem depois de o arquivo destravar.
+    #[test]
+    fn arquivo_que_nao_deu_para_ler_nao_e_gravado_por_cima() {
+        let text = "width = 77
+login_default_applied = false
+version = 5
+";
+        let (dir, p) = sandbox("travado", Some(text));
+        // Impede a leitura e devolve o que a libera.
+        #[cfg(windows)]
+        let lock = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new().write(true).share_mode(0).open(&p).unwrap()
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o000)).unwrap();
+            if std::fs::read(&p).is_ok() {
+                return; // root lê tudo: não dá para simular
+            }
+        }
+        let (mut c, rep) = Config::load_from(&p, None);
+        assert!(rep.unread && !rep.saved && !rep.tolerant);
+        // Quem chama não grava pelo "abrir ao iniciar" nem religa no Mac.
+        assert!(!c.apply_login_default(false, true, || false, || panic!("religou")));
+        #[cfg(windows)]
+        drop(lock);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        c.width = 200;
+        c.save_to(&p);
+        c.reset_keeping().save_to(&p);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), text);
+        // Na próxima abertura, a config da pessoa.
+        assert_eq!(Config::load_from(&p, None).0.width, 77);
+        let _ = std::fs::remove_dir_all(&dir);
+        // O do nome antigo do app, ilegível (aqui, uma pasta): o mesmo.
+        let (dir, p) = sandbox("legado-ilegivel", None);
+        let antigo = dir.join("antigo.toml");
+        std::fs::create_dir_all(&antigo).unwrap();
+        let (c, rep) = Config::load_from(&p, Some(&antigo));
+        c.save_to(&p);
+        assert!(!rep.saved && !p.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn run(cfg: &mut Config, first_run: bool, always: bool, on: bool) -> (bool, bool) {
