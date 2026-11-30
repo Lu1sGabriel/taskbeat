@@ -1,0 +1,9 @@
+# v4 (reconstruída): antes do aviso embaixo, no meio.
+version = 4
+always_show_widget = true
+osd_position = "center"
+osd_shape = "pill"
+osd_size = "large"
+osd_duration = 30
+show_source = false
+popup_secs = 9

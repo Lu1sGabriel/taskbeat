@@ -1,0 +1,18 @@
+# v5 (1.4.2) de quem escondeu o widget sem música.
+show_media = true
+always_show_widget = false
+taskbar_controls = true
+widget_tint = "gradient"
+card_anim = "rise"
+anim_speed = "slow"
+launcher_order = ["Spotify.exe", "Brave._crx_x"]
+launcher_hidden = ["VideoLAN.VLC"]
+login_default_applied = true
+language = "pt"
+version = 5
+
+[lyrics]
+show = true
+layout = "player_lyrics"
+free_x = 0.25
+zoom = 130

@@ -871,7 +871,7 @@ const TINT_V: &[WidgetTint] = &[WidgetTint::Neutral, WidgetTint::Album, WidgetTi
 pub(super) fn get(c: &Config, key: Key) -> i32 {
     match key {
         Key::ShowMedia => c.show_media as i32,
-        Key::AlwaysShow => c.always_show_widget as i32,
+        Key::AlwaysShow => c.idle_visible() as i32,
         Key::TaskbarControls => c.taskbar_controls as i32,
         Key::ShowArtist => c.show_artist as i32,
         Key::SecondLine => idx(SECOND_V, c.second_line),
@@ -980,7 +980,7 @@ pub(super) fn set(c: &mut Config, key: Key, v: i32) {
     }
     match key {
         Key::ShowMedia => c.show_media = v != 0,
-        Key::AlwaysShow => c.always_show_widget = v != 0,
+        Key::AlwaysShow => c.set_idle_visible(v != 0),
         Key::TaskbarControls => c.taskbar_controls = v != 0,
         Key::ShowArtist => c.show_artist = v != 0,
         Key::SecondLine => c.second_line = pick(SECOND_V, i),

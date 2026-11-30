@@ -363,7 +363,7 @@ impl Ui {
     fn widget_geo(&self, r: RectF, cfg: &Config, media: &MediaInfo, s: f32) -> (ui::WLayout, RectF) {
         let bar = RectF::new(r.x, r.bottom() - 48.0 * s, r.w, 48.0 * s);
         let wh = 40.0 * s;
-        let panel = cfg.show_media && (media.present() || cfg.always_show_widget);
+        let panel = cfg.show_media && (media.present() || cfg.idle_visible());
         let l = ui::WLayout::build_for(s, wh, cfg, panel, cfg.show_visualizer, self.bar_launchers(cfg), ui::bar_toggles(cfg, media));
         let lo = bar.x + 8.0 * s;
         let hi = (bar.right() - 76.0 * s - l.width).max(lo);

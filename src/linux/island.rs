@@ -353,7 +353,7 @@ impl Island {
     /// "Sempre visível" desligado. Escondida = quadro transparente e sem
     /// área de clique (a superfície continua lá, sem custo).
     fn update_visibility(&mut self) {
-        let want = self.cfg.show_media && (self.media.present() || self.cfg.always_show_widget || self.open_target || self.peek_until.is_some());
+        let want = self.cfg.show_media && (self.media.present() || self.cfg.idle_visible() || self.open_target || self.peek_until.is_some());
         if want == !self.hidden {
             return;
         }
@@ -1032,7 +1032,8 @@ mod tests {
     fn island() -> (Island, Fake) {
         let w = Fake::default();
         w.ready.set(true);
-        let cfg = Config { always_show_widget: true, ..Config::default() };
+        let cfg = Config::default();
+        assert!(cfg.idle_visible());
         let mut n = Island::new(Arc::new(Shared::new(cfg)), Box::new(w.clone()));
         n.render(true);
         n.render(false);

@@ -358,7 +358,7 @@ fn pick<T: Copy>(l: &[T], v: i32) -> T {
 fn get(c: &Config, key: Key) -> i32 {
     match key {
         Key::ShowMedia => c.show_media as i32,
-        Key::AlwaysShow => c.always_show_widget as i32,
+        Key::AlwaysShow => c.idle_visible() as i32,
         Key::NotchHover => c.notch_hover as i32,
         Key::Indicator => c.playing_indicator as i32,
         Key::TrackAnim => c.track_anim as i32,
@@ -406,7 +406,7 @@ fn get(c: &Config, key: Key) -> i32 {
 fn set(c: &mut Config, key: Key, v: i32) {
     match key {
         Key::ShowMedia => c.show_media = v != 0,
-        Key::AlwaysShow => c.always_show_widget = v != 0,
+        Key::AlwaysShow => c.set_idle_visible(v != 0),
         Key::NotchHover => c.notch_hover = v != 0,
         Key::Indicator => c.playing_indicator = v != 0,
         Key::TrackAnim => c.track_anim = v != 0,

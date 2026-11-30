@@ -540,7 +540,7 @@ impl Notch {
     /// Esconde a ilha com "Mostrar música no notch" desligado, ou sem música
     /// com "Sempre visível" desligado.
     fn update_visibility(&mut self) {
-        let want = self.cfg.show_media && (self.media.present() || self.cfg.always_show_widget || self.open_target || self.peek_until.is_some());
+        let want = self.cfg.show_media && (self.media.present() || self.cfg.idle_visible() || self.open_target || self.peek_until.is_some());
         if want == !self.hidden {
             return;
         }

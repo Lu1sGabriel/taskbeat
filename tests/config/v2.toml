@@ -1,0 +1,10 @@
+# v2 (reconstruída): antes dos botões só no card.
+version = 2
+taskbar_controls = true
+title_width = 50
+show_visualizer = true
+width = 70
+bars = 12
+palette = "mono"
+card_layout = "vertical"
+corners = "large"

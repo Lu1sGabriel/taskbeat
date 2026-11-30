@@ -434,6 +434,108 @@ pub enum NotchBg {
     Artwork,
 }
 
+/// Clique na capa.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtClick {
+    /// Traz o app que está tocando para a frente.
+    OpenPlayer,
+    OpenCard,
+    Nothing,
+}
+
+/// O widget (ou a ilha) sem nada tocando.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdleWidget {
+    /// Inteiro, com "Nada tocando".
+    Full,
+    /// Pequeno. Até o widget compacto existir (PR-52), age como `Full`.
+    Compact,
+    Hidden,
+}
+
+/// Quanto o app se mexe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Motion {
+    Full,
+    Reduced,
+    Off,
+}
+
+/// O que se mexe com a música junto da capa.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverViz {
+    Bars,
+    Vinyl,
+    None,
+}
+
+/// Quais apps de música contam.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceMode {
+    #[default]
+    All,
+    /// Só os da lista.
+    Only,
+    /// Todos menos os da lista.
+    Except,
+}
+
+/// Filtro dos apps ouvidos (tabela `[sources]`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SourceFilter {
+    pub mode: SourceMode,
+    /// Ids como o sistema dá (AUMID, bundle id, nome no MPRIS) ou `app:site`.
+    #[serde(deserialize_with = "only_strings")]
+    pub ids: Vec<String>,
+}
+
+impl SourceFilter {
+    /// Quantos ids cabem na lista, e o tamanho (bytes) de cada um.
+    pub const MAX_IDS: usize = 200;
+    pub const MAX_ID_BYTES: usize = 256;
+
+    /// Apara, tira controles, vazios e repetidos, e descarta o que é longo demais
+    /// (um id cortado seria o de outro app).
+    fn sanitize(&mut self) {
+        let mut out: Vec<String> = Vec::new();
+        for id in &self.ids {
+            if out.len() >= Self::MAX_IDS {
+                break;
+            }
+            let clean: String = id.chars().filter(|c| !c.is_control()).collect();
+            let clean = clean.trim();
+            if clean.is_empty() || clean.len() > Self::MAX_ID_BYTES || out.iter().any(|o| o == clean) {
+                continue;
+            }
+            out.push(clean.to_string());
+        }
+        self.ids = out;
+    }
+}
+
+/// Uma lista de textos em que um item de outro tipo cai sozinho, sem derrubar os
+/// outros.
+fn only_strings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Item {
+        Text(String),
+        Other(serde::de::IgnoredAny),
+    }
+    let items = Vec::<Item>::deserialize(d)?;
+    let text = |i| match i {
+        Item::Text(s) => Some(s),
+        Item::Other(_) => None,
+    };
+    Ok(items.into_iter().filter_map(text).collect())
+}
+
 impl Corners {
     /// Raio do card em pixels lógicos.
     pub fn radius(self) -> f32 {
@@ -451,8 +553,16 @@ pub struct Config {
     // ---- barra de tarefas
     /// Capa + título/artista na barra de tarefas.
     pub show_media: bool,
-    /// Widget sempre na barra, mesmo sem nada tocando ("Nada tocando").
+    /// **Espelho** de `idle_widget != Hidden`, gravado para a 1.4.x ler (e lido só
+    /// de um arquivo sem `idle_widget`). Para saber se o widget aparece sem música,
+    /// `idle_visible`; para mudar, `set_idle`.
     pub always_show_widget: bool,
+    /// O widget (ou a ilha) sem nada tocando.
+    pub idle_widget: IdleWidget,
+    /// Minutos pausado até contar como "nada tocando" (0: só sem sessão de mídia).
+    pub idle_after_min: i32,
+    /// Clique na capa.
+    pub art_click: ArtClick,
     /// Botões ⏮ ▶ ⏭ também na barra (por padrão só no card).
     pub taskbar_controls: bool,
     pub cover_shape: Shape,
@@ -568,6 +678,10 @@ pub struct Config {
     /// Como o card (e o "A seguir") abre e fecha, e em que velocidade.
     pub card_anim: CardAnim,
     pub anim_speed: AnimSpeed,
+    /// Quanto o app se mexe.
+    pub motion: Motion,
+    /// O que se mexe com a música junto da capa.
+    pub cover_viz: CoverViz,
 
     // ---- "A seguir"
     /// Cartão animado com a próxima música quando o player troca sozinho.
@@ -635,6 +749,8 @@ pub struct Config {
     /// O padrão "abrir ao iniciar a sessão" (ligado) já foi aplicado uma vez.
     /// Depois disso vale só a escolha do usuário.
     pub login_default_applied: bool,
+    /// O tutorial da primeira abertura já passou (quem já tinha config não o vê).
+    pub onboarding_done: bool,
 
     // ---- geral
     pub hide_on_fullscreen: bool,
@@ -653,7 +769,10 @@ pub struct Config {
     #[serde(default)]
     pub version: u32,
 
-    /// Sobreposição de letra (tabela `[lyrics]`; fica no fim, depois dos valores simples).
+    /// Apps ouvidos (tabela `[sources]`: as tabelas ficam no fim, depois dos valores simples).
+    pub sources: SourceFilter,
+
+    /// Sobreposição de letra (tabela `[lyrics]`).
     pub lyrics: crate::lyrics::config::LyricsConfig,
 
     /// O arquivo existe, mas não deu para ler: estes são os padrões, só na
@@ -662,7 +781,7 @@ pub struct Config {
     pub unread: bool,
 }
 
-const CONFIG_VERSION: u32 = 5;
+const CONFIG_VERSION: u32 = 6;
 
 /// Padrões. No Windows: a configuração que o usuário deixou "certinha"
 /// (2026-11-24 e 2026-11-25), sem o que é só da máquina dele (posição do
@@ -701,6 +820,11 @@ impl Config {
         Self {
             show_media: true,
             always_show_widget: true,
+            // Só a instalação nova (e o "Restaurar padrões"): quem já tem config fica
+            // com o que escolheu (`Config::keep_choices`).
+            idle_widget: IdleWidget::Compact,
+            idle_after_min: 5,
+            art_click: ArtClick::OpenPlayer,
             taskbar_controls: true,
             cover_shape: Shape::Rounded,
             show_artist: true,
@@ -765,6 +889,8 @@ impl Config {
             artwork_dim: 100,
             card_anim: CardAnim::Slide,
             anim_speed: AnimSpeed::Normal,
+            motion: Motion::Full,
+            cover_viz: CoverViz::Bars,
 
             next_track_popup: true,
             popup_secs: 5,
@@ -803,6 +929,7 @@ impl Config {
             notch_launchers: NotchLaunchers::All,
             menu_bar_icon: true,
             login_default_applied: false,
+            onboarding_done: false,
 
             hide_on_fullscreen: true,
             language: Language::Auto,
@@ -810,6 +937,7 @@ impl Config {
             update_auto: false,
             update_beta: false,
             version: CONFIG_VERSION,
+            sources: SourceFilter::default(),
             lyrics: Default::default(),
             unread: false,
         }
@@ -888,12 +1016,53 @@ impl Config {
     }
 
     /// Os padrões para o "Restaurar padrões", com o que não é preferência: a
-    /// `version` do arquivo (a de uma versão mais nova não é rebaixada) e a marca
-    /// de que o "abrir ao iniciar a sessão" já foi aplicado. (Um arquivo que não deu
-    /// para ler continua sem gravação.)
+    /// `version` do arquivo (a de uma versão mais nova não é rebaixada) e as marcas
+    /// de que o "abrir ao iniciar a sessão" e o tutorial já passaram. (Um arquivo que
+    /// não deu para ler continua sem gravação.)
     #[cfg(any(windows, target_os = "macos", test))]
     pub fn reset_keeping(&self) -> Self {
-        Self { version: self.version, login_default_applied: self.login_default_applied, unread: self.unread, ..Self::default() }
+        Self {
+            version: self.version,
+            login_default_applied: self.login_default_applied,
+            onboarding_done: self.onboarding_done,
+            unread: self.unread,
+            ..Self::default()
+        }
+    }
+
+    /// O widget (ou a ilha) aparece sem nada tocando? (`Compact` ainda é `Full`.)
+    pub fn idle_visible(&self) -> bool {
+        self.idle_widget != IdleWidget::Hidden
+    }
+
+    /// Muda o que o widget faz sem música, com o espelho junto.
+    pub fn set_idle(&mut self, w: IdleWidget) {
+        self.idle_widget = w;
+        self.always_show_widget = self.idle_visible();
+    }
+
+    /// O interruptor "Sempre visível" das telas: desligar esconde; ligar mostra
+    /// inteiro, sem mexer em quem já escolheu o compacto.
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub fn set_idle_visible(&mut self, on: bool) {
+        match (on, self.idle_visible()) {
+            (false, _) => self.set_idle(IdleWidget::Hidden),
+            (true, false) => self.set_idle(IdleWidget::Full),
+            (true, true) => {}
+        }
+    }
+
+    /// Quem já tinha um arquivo mantém o que ele diz: as chaves da v6 que faltam
+    /// vêm das de antes, e não dos padrões da instalação nova. Vale pela
+    /// **ausência** da chave, e não pela `version`: a 1.4.x regrava a v6 sem elas.
+    fn keep_choices(&mut self, table: Option<&toml::Table>) {
+        let has = |k: &str| table.is_some_and(|t| t.contains_key(k));
+        if !has("idle_widget") {
+            self.set_idle(if self.always_show_widget { IdleWidget::Full } else { IdleWidget::Hidden });
+        }
+        if !has("onboarding_done") {
+            self.onboarding_done = true;
+        }
     }
 
     pub fn load() -> Self {
@@ -927,12 +1096,17 @@ impl Config {
             (Err(e), from) => {
                 crate::files::warn(&format!("config: {} não foi lida ({e}); usando os padrões sem gravar", from.display()));
                 rep.unread = true;
-                Config { login_default_applied: true, unread: true, ..Config::default() }
+                let mut c = Config { login_default_applied: true, unread: true, ..Config::default() };
+                c.keep_choices(None);
+                c
             }
             (Ok(bytes), from) => {
                 let text = std::str::from_utf8(&bytes).ok();
                 match text.map(toml::from_str::<Config>) {
-                    Some(Ok(c)) => c,
+                    Some(Ok(mut c)) => {
+                        c.keep_choices(text.and_then(|t| t.parse().ok()).as_ref());
+                        c
+                    }
                     other => {
                         rep.tolerant = true;
                         let why = match other {
@@ -941,13 +1115,18 @@ impl Config {
                         };
                         crate::files::warn(&format!("config: {} não abriu inteira: {why}", from.display()));
                         rep.bad = keep_bad(from, path);
-                        let mut c = match text.and_then(|t| t.parse::<toml::Table>().ok()) {
-                            Some(table) => tolerant(table, &mut rep.dropped),
+                        let (mut c, valid) = match text.and_then(|t| t.parse::<toml::Table>().ok()) {
+                            Some(table) => {
+                                let valid = tolerant(table, &mut rep.dropped);
+                                (toml::Value::Table(valid.clone()).try_into().unwrap_or_default(), valid)
+                            }
                             None => {
                                 crate::files::warn("config: erro de sintaxe; usando os padrões até a próxima mudança");
-                                Config::default()
+                                (Config::default(), toml::Table::new())
                             }
                         };
+                        // Só com as chaves que serviram (uma que caiu conta como ausente).
+                        c.keep_choices(Some(&valid));
                         // Quem já tinha um arquivo já passou pelo padrão do "abrir ao
                         // iniciar a sessão". Sem isto, o `apply_login_default` de quem
                         // chama veria `false`, gravaria os padrões por cima na mesma
@@ -987,6 +1166,8 @@ impl Config {
                 cfg.osd_position = OsdPosition::Bottom;
                 cfg.osd_shape = OsdShape::Rounded;
             }
+            // v6: `idle_widget` e `onboarding_done` vêm pela ausência da chave
+            // (`keep_choices`); o resto, dos padrões (serde).
             cfg.version = CONFIG_VERSION;
         }
         // Antes de gravar: a migração não grava valor fora da faixa (B5).
@@ -1049,6 +1230,9 @@ impl Config {
         self.glass_blur = self.glass_blur.clamp(0, 100);
         self.glass_tint = self.glass_tint.clamp(20, 100);
         self.artwork_dim = self.artwork_dim.clamp(50, 150);
+        self.idle_after_min = self.idle_after_min.clamp(0, 240);
+        self.always_show_widget = self.idle_visible();
+        self.sources.sanitize();
         self.lyrics.sanitize();
     }
 }
@@ -1120,11 +1304,11 @@ fn accepts(valid: &toml::Table, k: &str, v: &toml::Value) -> bool {
     toml::Value::Table(t).try_into::<Config>().is_ok()
 }
 
-/// Monta o `Config` com as chaves de `table` que, uma a uma, ainda servem. Uma
+/// As chaves de `table` que, uma a uma, ainda servem a um `Config`. Uma
 /// tabela que não serve inteira (como `[lyrics]`) fica com as chaves dela que
 /// servem. O `try_into` consome o valor, daí os `clone()` por tentativa; a
 /// ordem da `Table` é alfabética, o que só muda a ordem do registro.
-fn tolerant(table: toml::Table, dropped: &mut Vec<String>) -> Config {
+fn tolerant(table: toml::Table, dropped: &mut Vec<String>) -> toml::Table {
     let mut valid = toml::Table::new();
     for (k, v) in table {
         if accepts(&valid, &k, &v) {
@@ -1155,12 +1339,12 @@ fn tolerant(table: toml::Table, dropped: &mut Vec<String>) -> Config {
             dropped.push(k);
         }
     }
-    toml::Value::Table(valid).try_into().unwrap_or_default()
+    valid
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Config;
+    use super::{Config, IdleWidget, SourceFilter, SourceMode};
     use std::cell::Cell;
 
     /// Uma config fora da faixa, vinda de quem chama, nunca chega ao disco: nem
@@ -1194,7 +1378,10 @@ mod tests {
         let r = c.reset_keeping();
         assert_eq!((r.version, r.login_default_applied, r.width), (7, true, Config::default().width));
         assert_eq!(r, Config { version: 7, login_default_applied: true, ..Config::default() });
-        assert!(!Config::default().reset_keeping().login_default_applied);
+        // As marcas ficam como estão, ligadas ou não.
+        let c = Config { onboarding_done: true, idle_widget: IdleWidget::Hidden, ..Config::default() };
+        let r = c.reset_keeping();
+        assert_eq!((r.onboarding_done, r.login_default_applied, r.idle_widget), (true, false, IdleWidget::Compact));
     }
 
     /// Um arquivo que existe mas não deu para ler (travado por outro programa, sem
@@ -1387,7 +1574,9 @@ version = 5
     /// app na capa (ligado desde 2026-11-26, a pedido dele).
     #[test]
     fn padroes_do_mac_sao_os_de_antes() {
-        let old: toml::Table = toml::from_str(DEFAULTS_F0746A0).unwrap();
+        let mut old: toml::Table = toml::from_str(DEFAULTS_F0746A0).unwrap();
+        // A versão do esquema não é preferência.
+        old.remove("version");
         let table = |c: &Config| -> toml::Table { toml::from_str(&toml::to_string(c).unwrap()).unwrap() };
         let mac = table(&Config::windows_defaults().with_mac_defaults());
         for (k, v) in &old {
@@ -1465,7 +1654,7 @@ version = 5
         let (c, rep) = Config::load_from(&p, None);
         assert!(rep.tolerant && !rep.saved);
         assert_eq!(rep.dropped, vec!["card_style".to_string()]);
-        assert_eq!((c.width, c.show_peaks, c.version), (77, true, 5));
+        assert_eq!((c.width, c.show_peaks, c.version), (77, true, super::CONFIG_VERSION));
         assert_eq!(c.card_style, Config::default().card_style);
         // O arquivo fica como estava (sem `save()`), e a cópia vai para o `.bad`.
         assert_eq!(std::fs::read_to_string(&p).unwrap(), text);
@@ -1490,8 +1679,9 @@ version = 5
         let (dir, p) = sandbox("sintaxe", Some(text));
         let (c, rep) = Config::load_from(&p, None);
         assert!(rep.tolerant && !rep.saved);
-        // Os padrões, com o "abrir ao iniciar" já contado como aplicado.
-        assert_eq!(c, Config { login_default_applied: true, ..Config::default() });
+        // Os padrões de quem já tinha arquivo: o "abrir ao iniciar" e o tutorial já
+        // passaram, e o widget fica inteiro.
+        assert_eq!(c, Config { login_default_applied: true, onboarding_done: true, idle_widget: IdleWidget::Full, ..Config::default() });
         assert_eq!(std::fs::read_to_string(&p).unwrap(), text);
         assert_eq!(rep.bad.as_deref(), Some(dir.join("config.toml.bad").as_path()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1528,22 +1718,205 @@ version = 5
         let _ = std::fs::remove_dir_all(&dir2);
     }
 
-    /// Volta da 2.0 (`version = 6`, com valores que a 1.4.3 não conhece): o
-    /// número é mantido, na carga e na próxima gravação.
+    /// Um arquivo de uma versão mais nova (`version = 7`, com valores que esta não
+    /// conhece): o número é mantido, na carga e na próxima gravação.
     #[test]
     fn version_maior_nunca_e_rebaixada() {
-        let (dir, p) = sandbox("v6", Some("version = 6\nwidth = 50\ncard_style = \"animated\"\nchave_da_2_0 = true\n"));
+        let (dir, p) = sandbox("v7", Some("version = 7\nwidth = 50\ncard_style = \"animated\"\nchave_nova = true\n"));
         let (c, rep) = Config::load_from(&p, None);
-        assert_eq!((c.version, c.width), (6, 50));
+        assert_eq!((c.version, c.width), (7, 50));
         assert!(!rep.saved);
         c.save_to(&p);
         let (c, rep) = Config::load_from(&p, None);
-        assert_eq!(c.version, 6);
+        assert_eq!(c.version, 7);
         assert!(!rep.tolerant && !rep.saved);
-        // Uma config v6 válida também não é "migrada" nem regravada.
-        let (dir2, p2) = sandbox("v6ok", Some("version = 6\nwidth = 51\n"));
+        // Uma config v7 válida também não é "migrada" nem regravada.
+        let (dir2, p2) = sandbox("v7ok", Some("version = 7\nwidth = 51\n"));
         let (c, rep) = Config::load_from(&p2, None);
-        assert_eq!((c.version, c.width, rep.saved), (6, 51, false));
+        assert_eq!((c.version, c.width, rep.saved), (7, 51, false));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
+    }
+
+    // ------------------------------------------------------------------ v6
+
+    /// Os arquivos de `tests/config`, de antes da v6 (e a v6 que a 1.4.3 regravou
+    /// sem as chaves novas): nada se perde, e quem já tinha config fica com o
+    /// comportamento de antes, que só a instalação nova não tem.
+    #[test]
+    fn configs_antigas_migram_para_a_v6() {
+        use IdleWidget::{Full, Hidden};
+        let all = [
+            ("v0", include_str!("../tests/config/v0.toml"), Full),
+            ("v1", include_str!("../tests/config/v1.toml"), Full),
+            ("v2", include_str!("../tests/config/v2.toml"), Full),
+            ("v3", include_str!("../tests/config/v3.toml"), Hidden),
+            ("v4", include_str!("../tests/config/v4.toml"), Full),
+            ("v5-escondido", include_str!("../tests/config/v5-escondido.toml"), Hidden),
+            ("v5-sempre", include_str!("../tests/config/v5-sempre.toml"), Full),
+            ("v5-ausente", include_str!("../tests/config/v5-ausente.toml"), Full),
+            ("v6-1.4.3", include_str!("../tests/config/v6-regravada-pela-1.4.3.toml"), Hidden),
+        ];
+        for (name, text, idle) in all {
+            let (dir, p) = sandbox(&format!("fixture-{name}"), Some(text));
+            let (c, rep) = Config::load_from(&p, None);
+            assert!(!rep.tolerant && rep.dropped.is_empty(), "{name}: {rep:?}");
+            // Só a v6 da 1.4.3 já tem o número: nada a migrar, nada a gravar.
+            assert_eq!(rep.saved, name != "v6-1.4.3", "{name}");
+            assert_eq!((c.version, c.idle_widget, c.always_show_widget), (6, idle, idle != Hidden), "{name}");
+            assert!(c.onboarding_done, "{name}");
+            assert_eq!((c.idle_after_min, &c.sources), (5, &SourceFilter::default()), "{name}");
+            // O que o arquivo dizia e a migração não muda continua igual.
+            let raw: toml::Table = toml::from_str(text).unwrap();
+            let now: toml::Table = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
+            let moved = ["version", "show_visualizer", "width", "bars", "show_peaks", "taskbar_controls", "title_width", "osd_position", "osd_shape"];
+            for (k, v) in raw.iter().filter(|(k, _)| *k != "lyrics" && (name.starts_with("v5") || !moved.contains(&k.as_str()))) {
+                assert!(k == "version" || now.get(k) == Some(v), "{name}: `{k}` mudou de {v:?} para {:?}", now.get(k));
+            }
+            // Gravada e relida: a mesma coisa, sem migrar de novo.
+            c.save_to(&p);
+            let (c2, rep) = Config::load_from(&p, None);
+            assert!(!rep.saved && !rep.tolerant, "{name}");
+            assert_eq!(c2, c, "{name}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        let (dir, p) = sandbox("v5-lyrics", Some(include_str!("../tests/config/v5-escondido.toml")));
+        let c = Config::load_from(&p, None).0;
+        assert_eq!((c.lyrics.show, c.lyrics.free_x, c.lyrics.zoom, c.launcher_order.len()), (true, 0.25, 130, 2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A escolha vai e volta entre a 2.0 e a 1.4.x sem se perder.
+    #[test]
+    fn voltar_para_a_1_4_e_de_novo_para_a_2_0() {
+        for idle in [IdleWidget::Full, IdleWidget::Compact, IdleWidget::Hidden] {
+            let mut c = Config { onboarding_done: true, ..Config::default() };
+            c.set_idle(idle);
+            let (dir, p) = sandbox(&format!("volta-{idle:?}"), None);
+            c.save_to(&p);
+            // A 1.4.x lê o espelho.
+            let mut t: toml::Table = toml::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+            assert_eq!(t["always_show_widget"].as_bool(), Some(idle != IdleWidget::Hidden));
+            assert_eq!(t["version"].as_integer(), Some(6));
+            // E regrava sem as chaves que não conhece.
+            for k in ["idle_widget", "idle_after_min", "art_click", "motion", "cover_viz", "onboarding_done", "sources"] {
+                assert!(t.remove(k).is_some(), "{k} não foi gravada");
+            }
+            std::fs::write(&p, toml::to_string(&t).unwrap()).unwrap();
+            let (c, rep) = Config::load_from(&p, None);
+            // O compacto volta inteiro (a 1.4.x não guarda a diferença); escondido, escondido.
+            let want = if idle == IdleWidget::Hidden { IdleWidget::Hidden } else { IdleWidget::Full };
+            assert_eq!((c.idle_widget, c.onboarding_done, c.version, rep.saved), (want, true, 6, false));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        // Com as duas chaves, vale a nova, e o espelho é refeito.
+        let (dir, p) = sandbox("duas", Some("always_show_widget = true\nidle_widget = \"hidden\"\nversion = 6\n"));
+        let (c, _) = Config::load_from(&p, None);
+        assert_eq!((c.idle_widget, c.always_show_widget), (IdleWidget::Hidden, false));
+        let _ = std::fs::remove_dir_all(&dir);
+        // Um valor que esta versão não conhece conta como ausente.
+        let (dir, p) = sandbox("idle-novo", Some("always_show_widget = false\nidle_widget = \"tiny\"\nversion = 7\n"));
+        let (c, rep) = Config::load_from(&p, None);
+        assert_eq!((c.idle_widget, c.always_show_widget, c.version), (IdleWidget::Hidden, false, 7));
+        assert_eq!(rep.dropped, vec!["idle_widget".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Só a instalação nova ganha o widget compacto e o tutorial.
+    #[test]
+    fn instalacao_nova_e_so_sem_arquivo() {
+        let (dir, p) = sandbox("nova", None);
+        let (c, rep) = Config::load_from(&p, Some(&dir.join("antigo.toml")));
+        assert!(rep.saved);
+        assert_eq!((c.idle_widget, c.onboarding_done, c.always_show_widget), (IdleWidget::Compact, false, true));
+        // Na segunda abertura o arquivo diz tudo.
+        let (c2, rep) = Config::load_from(&p, None);
+        assert_eq!((c2, rep.saved), (c, false));
+        let _ = std::fs::remove_dir_all(&dir);
+        // Um arquivo, mesmo vazio ou que não é texto, é de quem já usava.
+        for (name, bytes) in [("vazio", &b""[..]), ("binario", &b"\xff\xfe\x00"[..]), ("sintaxe2", &b"a = = b"[..])] {
+            let (dir, p) = sandbox(name, None);
+            std::fs::write(&p, bytes).unwrap();
+            let (c, _) = Config::load_from(&p, None);
+            assert_eq!((c.idle_widget, c.onboarding_done), (IdleWidget::Full, true), "{name}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        // E o do nome antigo do app também.
+        let (dir, p) = sandbox("nova-legado", None);
+        let antigo = dir.join("antigo.toml");
+        std::fs::write(&antigo, "always_show_widget = false\n").unwrap();
+        let (c, rep) = Config::load_from(&p, Some(&antigo));
+        assert_eq!((c.idle_widget, c.onboarding_done, rep.saved), (IdleWidget::Hidden, true, true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// O interruptor das telas, e o compacto que por enquanto é o inteiro.
+    #[test]
+    fn interruptor_sempre_visivel() {
+        let mut c = Config::default();
+        assert!(c.idle_widget == IdleWidget::Compact && c.idle_visible());
+        c.set_idle_visible(true);
+        assert_eq!(c.idle_widget, IdleWidget::Compact);
+        c.set_idle_visible(false);
+        assert_eq!((c.idle_widget, c.always_show_widget, c.idle_visible()), (IdleWidget::Hidden, false, false));
+        c.set_idle_visible(true);
+        assert_eq!((c.idle_widget, c.always_show_widget), (IdleWidget::Full, true));
+        // O espelho mexido à parte não vale: o `sanitize` o refaz.
+        c.always_show_widget = false;
+        c.sanitize();
+        assert!(c.always_show_widget);
+    }
+
+    /// As chaves novas vão e voltam, com as tabelas depois dos valores simples.
+    #[test]
+    fn v6_vai_e_volta() {
+        use super::{ArtClick, CoverViz, Motion};
+        let mut c = Config {
+            idle_after_min: 0,
+            art_click: ArtClick::Nothing,
+            motion: Motion::Reduced,
+            cover_viz: CoverViz::Vinyl,
+            onboarding_done: true,
+            sources: SourceFilter { mode: SourceMode::Except, ids: vec!["chrome:music.youtube.com".into(), "Spotify.exe".into()] },
+            ..Config::default()
+        };
+        c.set_idle(IdleWidget::Compact);
+        let (dir, p) = sandbox("v6", None);
+        c.save_to(&p);
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.find("\nversion = 6").unwrap() < text.find("\n[sources]").unwrap());
+        let (c2, rep) = Config::load_from(&p, None);
+        assert!(!rep.tolerant && !rep.saved);
+        assert_eq!(c2, c);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A lista de apps: um item ruim não derruba os outros, e os limites valem.
+    #[test]
+    fn filtro_de_apps_tem_limites() {
+        let text = "version = 6\n[sources]\nmode = \"only\"\nids = [\" Spotify.exe \", 7, \"a\\u0007b\", \"\", \"Spotify.exe\", [\"x\"], { a = 1 }, 1979-05-27, \"   \"]\n";
+        let (dir, p) = sandbox("fontes", Some(text));
+        let (c, rep) = Config::load_from(&p, None);
+        assert!(!rep.tolerant, "{rep:?}");
+        assert_eq!((c.sources.mode, c.sources.ids), (SourceMode::Only, vec!["Spotify.exe".to_string(), "ab".to_string()]));
+        // Modo desconhecido e chave a mais: só o modo cai.
+        let (dir2, p2) = sandbox("fontes2", Some("[sources]\nmode = \"novo\"\nids = [\"a\"]\noutra = 1\n"));
+        let (c, rep) = Config::load_from(&p2, None);
+        assert_eq!((c.sources.mode, c.sources.ids.len(), rep.dropped), (SourceMode::All, 1, vec!["sources.mode".to_string()]));
+        // Só um pedaço da tabela: o resto vem dos padrões.
+        let c: Config = toml::from_str("[sources]\nmode = \"except\"\n").unwrap();
+        assert_eq!((c.sources.mode, c.sources.ids.len()), (SourceMode::Except, 0));
+        // Longo demais cai inteiro (nunca fatiado), também com acento; 200 no máximo.
+        let max = SourceFilter::MAX_ID_BYTES;
+        let mut f = SourceFilter { mode: SourceMode::Only, ids: vec!["x".repeat(max), "x".repeat(max + 1), "é".repeat(max / 2), "é".repeat(max / 2 + 1)] };
+        f.sanitize();
+        assert_eq!(f.ids.iter().map(|s| s.len()).collect::<Vec<_>>(), [max, max]);
+        f.ids = (0..500).map(|i| format!("app{i}")).collect();
+        f.sanitize();
+        assert_eq!((f.ids.len(), f.ids.last().map(String::as_str)), (SourceFilter::MAX_IDS, Some("app199")));
+        let mut c = Config { idle_after_min: -5, ..Config::default() };
+        c.sanitize();
+        assert_eq!(c.idle_after_min, 0);
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&dir2);
     }
@@ -1554,7 +1927,7 @@ version = 5
         let (dir, p) = sandbox("migra", Some("version = 4\ntitle_width = 9999\nsensitivity_db = 99.0\n"));
         let (c, rep) = Config::load_from(&p, None);
         assert!(rep.saved);
-        assert_eq!((c.version, c.title_width, c.sensitivity_db), (5, 400, 24.0));
+        assert_eq!((c.version, c.title_width, c.sensitivity_db), (super::CONFIG_VERSION, 400, 24.0));
         let saved: Config = toml::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
         assert_eq!((saved.title_width, saved.sensitivity_db), (400, 24.0));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1601,10 +1974,10 @@ version = 5
     /// chama não grava por cima nem religa no Mac), e a `version` do texto fica.
     #[test]
     fn arquivo_com_erro_nao_e_regravado_pelo_padrao_de_login() {
-        let (dir, p) = sandbox("login", Some("version = 6\nlogin_default_applied = false\nwidth = = 3\n"));
+        let (dir, p) = sandbox("login", Some("version = 7\nlogin_default_applied = false\nwidth = = 3\n"));
         let (mut c, rep) = Config::load_from(&p, None);
         assert!(rep.tolerant && !rep.saved);
-        assert_eq!(c.version, 6);
+        assert_eq!(c.version, 7);
         assert!(c.login_default_applied);
         let mut ligou = false;
         assert!(!c.apply_login_default(false, true, || false, || ligou = true));

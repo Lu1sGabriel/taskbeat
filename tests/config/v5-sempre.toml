@@ -1,0 +1,5 @@
+# v5 (1.4.2) com o widget sempre visível.
+always_show_widget = true
+card_anim = "pop"
+login_default_applied = true
+version = 5

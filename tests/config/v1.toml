@@ -1,0 +1,13 @@
+# v1 (reconstruída): antes do widget compacto e das barras desligadas.
+version = 1
+show_media = true
+taskbar_controls = true
+cover_shape = "circle"
+show_artist = false
+title_width = 180
+show_visualizer = true
+width = 120
+bars = 32
+show_peaks = true
+card_style = "glass"
+theme = "light"

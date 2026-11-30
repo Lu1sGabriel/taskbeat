@@ -1,0 +1,6 @@
+# v6 que a 1.4.3 regravou: a `version` fica, as chaves da 2.0 somem e a pessoa
+# escondeu o widget enquanto estava na 1.4.3.
+always_show_widget = false
+card_anim = "zoom"
+login_default_applied = true
+version = 6

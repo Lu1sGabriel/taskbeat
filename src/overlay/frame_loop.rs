@@ -415,7 +415,7 @@ impl Overlay {
 
         // Quais partes aparecem e onde.
         let horizontal = self.placement.map(|p| p.horizontal).unwrap_or(true);
-        let panel = self.cfg.show_media && horizontal && (self.media.present() || self.cfg.always_show_widget);
+        let panel = self.cfg.show_media && horizontal && (self.media.present() || self.cfg.idle_visible());
         let viz = self.cfg.show_visualizer;
         let layout_every = Duration::from_millis(if self.period == IDLE_PERIOD_MS { 500 } else { 250 });
         if panel != self.panel || viz != self.viz || clock::since(now, self.last_layout) > layout_every {

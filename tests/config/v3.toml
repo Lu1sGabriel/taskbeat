@@ -1,0 +1,9 @@
+# v3 (reconstruída): antes das opções do aviso de teclas.
+version = 3
+always_show_widget = false
+taskbar_controls = true
+marquee = true
+card_style = "album_color"
+accent_source = "windows"
+next_track_popup = false
+caps_lock_osd = false

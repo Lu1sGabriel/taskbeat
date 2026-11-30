@@ -1,0 +1,14 @@
+# Config de antes de existir `version` (reconstruída: o repositório começa na v5).
+show_media = true
+taskbar_controls = true
+title_width = 900
+show_visualizer = true
+style = "wave"
+palette = "rainbow"
+width = 160
+bars = 48
+sensitivity_db = 3.0
+show_peaks = true
+anchor = "left"
+offset = -12
+hide_on_fullscreen = false
