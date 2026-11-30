@@ -10,6 +10,105 @@ use crate::config::{AnimSpeed, CardAnim};
 use crate::render::{Canvas, Image, RectF, Rgb};
 use crate::ui::{bezier, ease_enter, ease_exit, ease_out_cubic};
 
+/// Mola com integração exata: `step` usa a solução fechada, então um passo de
+/// 5 s (o PC dormiu) é tão certo quanto 300 de 1/60 s, e 60, 120 ou 144 quadros por
+/// segundo passam pela mesma curva. Mudar o alvo no meio mantém a velocidade.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))] // Até o PR-41b usar.
+pub struct Spring {
+    pub x: f32,
+    pub v: f32,
+    pub target: f32,
+    /// Frequência (rad/s); infinita: vai direto ao alvo.
+    omega: f32,
+    /// Amortecimento: 1 = crítico (não passa do alvo); menos que 1 passa e volta.
+    zeta: f32,
+    /// Distância do alvo (na unidade do canal) que já conta como parada.
+    eps: f32,
+}
+
+#[cfg_attr(not(test), allow(dead_code))] // Até o PR-41b usar.
+impl Spring {
+    /// ω·resposta em que a mola crítica, saindo do repouso, fez 95% do caminho:
+    /// a raiz de (1 + u)·e^(−u) = 0,05.
+    const U95: f32 = 4.744;
+    /// Daqui em diante (ω·dt), e^(−ω·dt) é menor que 1e-17: já chegou.
+    const U_END: f32 = 40.0;
+
+    /// Parada em `x`, crítica, com 95% do caminho em `response` s.
+    pub fn new(x: f32, response: f32, eps: f32) -> Self {
+        let mut s = Self { x, v: 0.0, target: x, omega: 0.0, zeta: 1.0, eps };
+        s.respond(response);
+        s
+    }
+
+    /// Muda a resposta (s). Zero, negativa ou NaN: na hora.
+    pub fn respond(&mut self, response: f32) {
+        self.omega = if response > 0.0 { Self::U95 / response } else { f32::INFINITY };
+    }
+
+    /// Frequência (rad/s) e amortecimento à mão.
+    pub fn tune(&mut self, omega: f32, zeta: f32) {
+        self.omega = if omega > 0.0 { omega } else { f32::INFINITY };
+        self.zeta = if zeta > 0.05 { zeta.min(1.0) } else { 0.05 };
+    }
+
+    /// Muda o alvo; a posição e a velocidade continuam.
+    pub fn set(&mut self, target: f32) {
+        if target.is_finite() {
+            self.target = target;
+        }
+    }
+
+    /// Para em `x`.
+    pub fn snap(&mut self, x: f32) {
+        (self.x, self.v, self.target) = (x, 0.0, x);
+    }
+
+    /// A amplitude que ainda falta, menor que `eps`? Junta distância e velocidade
+    /// (a energia da mola só diminui): uma vez parada, não volta a se mexer, e
+    /// cada uma das duas sozinha também é menor que o limite.
+    fn at_rest(&self) -> bool {
+        let (y, w) = (self.x - self.target, self.v / self.omega);
+        y * y + w * w < self.eps * self.eps
+    }
+
+    pub fn moving(&self) -> bool {
+        self.x != self.target || self.v != 0.0
+    }
+
+    /// Avança `dt` s. `true`: ainda se mexendo; ao parar, fica exatamente no alvo.
+    pub fn step(&mut self, dt: f32) -> bool {
+        if !dt.is_finite() || dt <= 0.0 {
+            return self.moving();
+        }
+        let (w, y0, v0) = (self.omega, self.x - self.target, self.v);
+        let u = w * dt;
+        if u.is_nan() || u > Self::U_END {
+            self.snap(self.target);
+            return false;
+        }
+        if self.zeta > 0.999 {
+            let (c, e) = (v0 + w * y0, (-u).exp());
+            self.x = self.target + (y0 + c * dt) * e;
+            self.v = (v0 - w * c * dt) * e;
+        } else {
+            let k = self.zeta * w;
+            let wd = w * (1.0 - self.zeta * self.zeta).sqrt();
+            let (sn, cs) = (wd * dt).sin_cos();
+            let e = (-k * dt).exp();
+            let b = (v0 + k * y0) / wd;
+            self.x = self.target + e * (y0 * cs + b * sn);
+            self.v = e * (v0 * cs - (k * b + wd * y0) * sn);
+        }
+        if self.at_rest() || !self.x.is_finite() || !self.v.is_finite() {
+            self.snap(self.target);
+            return false;
+        }
+        true
+    }
+}
+
 /// Para que lado o cartão está indo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -359,6 +458,120 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-3
+    }
+
+    fn from_rest(zeta: f32) -> Spring {
+        let mut s = Spring::new(0.0, 0.2, 1e-4);
+        s.tune(Spring::U95 / 0.2, zeta);
+        s.set(1.0);
+        s
+    }
+
+    /// Um passo de `a + b` é igual a um de `a` e um de `b` (a conta é exata).
+    #[test]
+    fn mola_passo_unico_igual_a_dois() {
+        for zeta in [1.0, 0.7, 0.465] {
+            for (a, b) in [(0.01f32, 0.02f32), (0.1, 0.003), (1.0 / 60.0, 1.0 / 144.0), (0.0004, 0.11)] {
+                let (mut one, mut two) = (from_rest(zeta), from_rest(zeta));
+                two.v = -3.0;
+                one.v = -3.0;
+                one.step(a + b);
+                two.step(a);
+                two.step(b);
+                assert!((one.x - two.x).abs() < 1e-4 && (one.v - two.v).abs() < 5e-3, "{zeta} {a}+{b}: {one:?} {two:?}");
+            }
+        }
+    }
+
+    /// 95% do caminho na resposta, e sem passar do alvo saindo do repouso.
+    #[test]
+    fn mola_critica_95_na_resposta_e_nao_passa() {
+        let mut s = from_rest(1.0);
+        s.step(0.2);
+        assert!((s.x - 0.95).abs() < 1e-3, "{}", s.x);
+        let mut s = from_rest(1.0);
+        let (mut last, mut n) = (0.0, 0);
+        while s.step(1.0 / 240.0) {
+            assert!(s.x >= last && s.x <= 1.0 && s.v >= 0.0, "{s:?}");
+            last = s.x;
+            n += 1;
+        }
+        assert_eq!((s.x, s.v), (1.0, 0.0));
+        assert!((80..160).contains(&n), "{n} passos até parar");
+        // Parada, continua parada.
+        assert!(!s.step(1.0) && !s.moving());
+    }
+
+    /// Com menos amortecimento passa do alvo, volta e para; e, uma vez parada numa
+    /// taxa de quadros, está parada em qualquer outra no mesmo instante.
+    #[test]
+    fn mola_subamortecida_passa_volta_e_para() {
+        let zeta = 0.465f32;
+        let want = (-std::f32::consts::PI * zeta / (1.0 - zeta * zeta).sqrt()).exp();
+        let mut s = from_rest(zeta);
+        let mut max = 0.0f32;
+        let mut t_end = 0.0;
+        while s.step(1.0 / 1000.0) {
+            max = max.max(s.x);
+            t_end += 1.0 / 1000.0;
+            assert!(t_end < 5.0);
+        }
+        assert!((max - 1.0 - want).abs() < 2e-3, "passou {max}, esperado {}", 1.0 + want);
+        for t in [t_end + 0.002, t_end + 0.03, t_end + 0.5] {
+            let mut s = from_rest(zeta);
+            assert!(!s.step(t), "voltou a se mexer em {t}");
+        }
+    }
+
+    /// Mudar o alvo no meio não dá salto nem tranco: a posição e a velocidade de um
+    /// instante depois são vizinhas das de antes, qualquer que seja o alvo.
+    #[test]
+    fn mola_retarget_mantem_a_velocidade() {
+        for zeta in [1.0, 0.465] {
+            for i in 1..20 {
+                let mut s = from_rest(zeta);
+                s.step(i as f32 * 0.02);
+                let (x, v) = (s.x, s.v);
+                s.set(-2.0);
+                assert_eq!((s.x, s.v), (x, v));
+                s.respond(0.12);
+                s.step(1e-5);
+                assert!((s.x - x).abs() < 5e-4 && (s.v - v).abs() < 0.1, "{zeta} {i}: {x},{v} -> {s:?}");
+            }
+        }
+    }
+
+    /// Nenhum `dt` nem resposta esquisitos geram NaN: ou não anda, ou chega.
+    #[test]
+    fn mola_aguenta_qualquer_dt() {
+        for zeta in [1.0, 0.465, 0.0, f32::NAN] {
+            for dt in [0.0f32, -1.0, 5.0, 1e9, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MIN_POSITIVE, f32::MAX] {
+                let mut s = from_rest(zeta);
+                s.step(0.03);
+                let before = s;
+                s.step(dt);
+                assert!(s.x.is_finite() && s.v.is_finite(), "{zeta} {dt}: {s:?}");
+                if !dt.is_finite() || dt <= 0.0 {
+                    assert_eq!(s, before, "andou com {dt}");
+                }
+                if dt.is_finite() && dt >= 5.0 {
+                    assert!((s.x - 1.0).abs() < 1e-2, "{zeta} {dt}: {s:?}");
+                }
+            }
+        }
+        for response in [0.0f32, -1.0, f32::NAN, f32::INFINITY] {
+            let mut s = Spring::new(3.0, response, 1e-3);
+            s.set(7.0);
+            s.set(f32::NAN);
+            assert_eq!(s.target, 7.0);
+            for _ in 0..10 {
+                s.step(0.016);
+                assert!(s.x.is_finite() && s.v.is_finite(), "{response}: {s:?}");
+            }
+            if response <= 0.0 || response.is_nan() {
+                assert_eq!((s.x, s.v, s.moving()), (7.0, 0.0, false));
+            }
+        }
     }
 
     /// O estilo padrão é exatamente a animação de antes desta opção.
