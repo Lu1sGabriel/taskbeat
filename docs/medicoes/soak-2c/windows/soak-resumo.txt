@@ -1,0 +1,13 @@
+soak do Taskbeat no Windows
+2026-11-29T22:48:46 player de teste no SMTC (pid 9400)
+2026-11-29T22:48:46 app aberto: C:\Users\USUARIO\codes\Rust\taskbeat\.claude\worktrees\m2c-impl-43ba8e\target\release\taskbeat.exe (pid 34740), config em C:\Users\USUARIO\AppData\Local\Temp\taskbeat-soak-6124
+2026-11-30T06:48:46 amostras: 97 (depois do aquecimento de 30 min: 91)
+2026-11-30T06:48:46 private_mb: inclinação 0,217 MB/h de memória privada (limite 1)
+2026-11-30T06:48:46 ws_mb: inclinação 1,015 MB/h de working set (limite 1)
+2026-11-30T06:48:46 handles: inclinação -0,084 handles do kernel/h (limite 10)
+2026-11-30T06:48:46 gdi: inclinação 0,000 objetos GDI/h (limite 10)
+2026-11-30T06:48:46 user: inclinação -0,017 objetos USER/h (limite 10)
+2026-11-30T06:48:46 threads: inclinação -0,014 threads/h (limite 1)
+2026-11-30T06:48:46 última amostra: working set 23.08 MB, privada 66.73 MB, handles 468, threads 21, GDI 15, USER 29, CPU 640.16 s
+2026-11-30T06:48:46 FALHOU:
+2026-11-30T06:48:46   ws_mb: inclinação 1,015 MB/h de working set (limite 1)

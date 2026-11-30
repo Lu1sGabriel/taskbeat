@@ -1,0 +1,9 @@
+soak do Taskbeat (Linux)
+2026-11-30T02:04:10Z player de teste aberto (pid 519)
+2026-11-30T02:04:10Z app aberto: target/release/taskbeat (pid 537)
+2026-11-30T10:04:14Z amostras: 97
+2026-11-30T10:04:14Z memória (RSS, MB): inclinação 0.048/h (limite 1.0)
+2026-11-30T10:04:14Z descritores abertos: inclinação 0.000/h (limite 10.0)
+2026-11-30T10:04:14Z threads: inclinação 0.000/h (limite 1.0)
+2026-11-30T10:04:14Z última amostra: 1796033054,207,24.63,18,8
+2026-11-30T10:04:14Z ok
