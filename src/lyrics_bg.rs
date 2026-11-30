@@ -442,6 +442,74 @@ mod tests {
         println!("  só a ampliação: {:.2} ms", t2.elapsed().as_secs_f64() * 1000.0 / n as f64);
     }
 
+    fn hash(px: &[u32]) -> u64 {
+        px.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, p| (h ^ *p as u64).wrapping_mul(0x100_0000_01b3))
+    }
+
+    /// Uma segunda capa, para a troca de música.
+    fn other_art() -> Image {
+        let n = 300;
+        let px = (0..n * n)
+            .map(|i| {
+                let (x, y) = ((i % n) as u32, (i / n) as u32);
+                0xff00_0000 | ((x * 255 / 299) << 16) | ((y * 255 / 299) << 8) | ((x * 7 + y * 3) & 0xff)
+            })
+            .collect();
+        Image::new(n, n, px)
+    }
+
+    /// O `fill` de tela inteira, pixel a pixel como antes do `fill_rect`: os hashes
+    /// foram gravados com o código anterior (`4926885`). Só no Windows, porque o
+    /// seno da biblioteca do sistema muda o último bit de um sistema para o outro.
+    #[cfg(windows)]
+    #[test]
+    fn fundo_igual_ao_de_antes() {
+        const GOLD: &[u64] = &[
+            0x1e33_e06f_ecb5_0fad,
+            0xceb9_fd3a_9645_d83c,
+            0xe875_dc6e_1adf_f8bf,
+            0xf91c_a1b0_5185_c2b5,
+            0x0e27_a67d_26f1_1c39,
+            0x3e9c_547b_efe6_ffd0,
+            0x0c55_9de6_b5d7_6ab9,
+            0x1ec9_d3ee_1143_a393,
+            0x6512_4b14_90bb_a945,
+            0x2500_bf90_93f2_b464,
+            0x14f3_e88a_8f0c_51c2,
+            0x566f_99a1_d61d_802c,
+            0x751d_8002_0570_078f,
+            0x560a_7dce_b937_ead1,
+            0x24ef_9c04_6f88_7fcd,
+            0x3e68_ca59_1629_1d41,
+            0xce1b_3b9a_e336_5d02,
+            0x4b4b_1bb6_fc1e_3abd,
+        ];
+        let (a, b) = (crate::ui::sample_media().art.unwrap(), other_art());
+        let mut got = Vec::new();
+        for (w, h) in [(640usize, 360usize), (1280, 721), (333, 777)] {
+            let mut px = vec![0u32; w * h];
+            for mix in [0.0f32, 0.37, 1.0] {
+                for art in [Some(&*a), None] {
+                    forget();
+                    let mut cv = Canvas::new(w, h, &mut px);
+                    // A música, parada e andando; a troca para a outra e a volta.
+                    fill(&mut cv, art, None, 1.0);
+                    let mut acc = hash(cv.row_mut(h - 1));
+                    fill(&mut cv, art, Some(12.34), mix);
+                    acc = acc.rotate_left(7) ^ hash(&px);
+                    let mut cv = Canvas::new(w, h, &mut px);
+                    fill(&mut cv, Some(&b), Some(12.4), mix);
+                    acc = acc.rotate_left(7) ^ hash(&px);
+                    let mut cv = Canvas::new(w, h, &mut px);
+                    fill(&mut cv, art, Some(90_000.5), mix);
+                    acc = acc.rotate_left(7) ^ hash(&px);
+                    got.push(acc);
+                }
+            }
+        }
+        assert_eq!(got, GOLD, "{got:#x?}");
+    }
+
     /// O ângulo de um tempo de dias continua andando em passos finos (B15).
     #[test]
     fn angulo_de_tempo_longo_nao_engasga() {
