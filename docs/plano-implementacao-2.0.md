@@ -105,10 +105,10 @@ impl FrameStats {
 ```
 
 ```rust
-// src/anim.rs (PR-41). Mola criticamente amortecida.
-pub struct Spring { pub x: f32, pub v: f32, pub target: f32, omega: f32 }
+// src/anim.rs (PR-41, feito na etapa 3a). Mola com integração exata.
+pub struct Spring { pub x: f32, pub v: f32, pub target: f32, omega: f32, zeta: f32, eps: f32 }
 impl Spring {
-    pub fn new(x: f32, response_s: f32) -> Self;  // response ≈ tempo até ~95%
+    pub fn new(x: f32, response_s: f32, eps: f32) -> Self;  // response = tempo até 95%
     pub fn set(&mut self, target: f32);           // retarget mantém a velocidade
     pub fn step(&mut self, dt: f32) -> bool;      // true = ainda se movendo
 }
@@ -122,7 +122,7 @@ pub enum Motion     { Full, Reduced, Off }                  // default Full (res
 pub enum CoverViz   { Bars, Vinyl, None }                   // default Bars
 pub enum SourceMode { All, Only, Except }
 pub struct SourceFilter { pub mode: SourceMode, pub ids: Vec<String> }
-pub struct SeenSource   { pub id: String, pub name: String, pub last_seen: u64 }
+// Os apps vistos ficam em `sources.toml` (PR-53), e `pinned` nasce no PR-72.
 pub struct Pinned       { pub name: String, pub uri: String, pub player: PlayerKind }
 ```
 
@@ -146,13 +146,11 @@ pub trait Provider: Send {
 ```
 
 ```rust
-// render.rs (PR-42)
+// render.rs (PR-64). A pirâmide já existe: `Image::mip`.
 pub fn draw_image_rotated(cv: &mut Canvas, img: &Image, c: (f32, f32), r: f32, angle: f32, alpha: f32);
-pub struct Mip { levels: Vec<Image> }      // caixa 2×2 em cascata
-impl Mip { pub fn level_for(&self, dst_px: f32) -> &Image; }
-// lyrics_bg.rs
+// lyrics_bg.rs (PR-42, feito na etapa 3a)
 pub struct BgCache { /* grade, buffers reaproveitados, crossfade */ }
-pub fn fill_rect(cv: &mut Canvas, r: RectF, radius: f32, art: &Image, t: f64, mix: f32, c: &mut BgCache);
+pub fn fill_rect(cv: &mut Canvas, r: RectF, radius: f32, art: Option<&Image>, t: f64, mix: f32, c: &mut BgCache);
 ```
 
 ---
@@ -513,8 +511,10 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
   - **quem atualiza mantém o comportamento de hoje**, e só a instalação nova ganha
     `Compact`;
   - `onboarding_done = true` para quem já tinha config.
-- Manter `always_show_widget` lido (`#[serde(alias)]` ou um campo de leitura
-  única), para não perder a escolha.
+- `idle_after_min` também entra (D-1), e `always_show_widget` continua **gravado, como
+  espelho** (`idle_widget != hidden`). Um `serde(alias)` não serve: um bool não vira
+  `IdleWidget`, e toda config v5 cairia na carga tolerante. A migração é pela
+  ausência da chave. Feito na etapa 3a (`docs/historico/config.md`).
 - **Testes:**
   - os snapshots de config v1, v2, v3, v4 e v5 (fixtures em `tests/config/`)
     carregam e migram;
@@ -523,8 +523,10 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
 **PR-41 `feat(anim): mola criticamente amortecida`** — M · F5
 - O `Spring` da interface, com integração exata (forma fechada, que não explode
   com `dt` grande depois de o PC dormir).
-- `anim::Toggle` passa a usar o `Spring` por dentro, mantendo a API pública, para
-  migrar sem tocar em quem chama.
+- Dividido na etapa 3a: o `Spring` (PR-41a) e o movimento dos estilos do card
+  (PR-41b). **Dentro do `Toggle` não serve:** o `v` dele é tempo normalizado, e cada
+  estilo aplica a própria curva por cima; a mola suavizaria duas vezes. No lugar dele,
+  um `CardMotion` com uma mola por canal da pose.
 - **Testes:**
   - converge;
   - sem overshoot;
@@ -532,12 +534,15 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
   - `dt = 5 s` não gera NaN.
 
 **PR-42 `feat(render): imagem girada, mipmap e fundo animado recortado`** — M · F2
-- `draw_image_rotated`, extraído de `lyrics_bg::layer()`.
-- `Mip`, gerado sob demanda e em cache junto da imagem.
+- Reduzido na etapa 3a: só o `fill_rect` e o `BgCache`. `draw_image_rotated` foi para
+  o PR-64, que o usa, e o `Mip` já existia (`Image::mip`).
 - `lyrics_bg::fill_rect` com `BgCache` por superfície. O `fill` atual vira
   `fill_rect` com a tela inteira, e o `thread_local` sai.
 - **Testes:** capturas em ângulos fixos (0°, 45° e 90°), mip comparado à
   referência, e o fundo da letra em tela cheia igual pixel a pixel ao de antes.
+
+**Os PR-43 e 44 (páginas) foram para o começo do M6**, com quem as usa, e o PR-45 é a
+etapa 3b.
 
 **PR-43 `feat(card): páginas no card`** — G · F3 (Windows)
 - **Estrutura:** `enum CardPage` em `ui/card.rs` e o estado em `overlay`.
@@ -559,8 +564,8 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
 - `settings_controls::TextField`, extraído de `settings.rs:4566`, com cursor,
   seleção, Ctrl+A/C/V/Backspace, IME e composição (`WM_IME_*`).
 - **Foco:**
-  - Windows: ao focar, `SetWindowLongPtr(GWL_EXSTYLE, ex & !WS_EX_NOACTIVATE)` e
-    `SetForegroundWindow`; ao sair, restaura;
+  - Windows: o card já recebe foco e teclado (`Class::Flyout` não usa
+    `WS_EX_NOACTIVATE`, e o `flyout_proc` trata o `Esc`); a etapa 3b confere o resto;
   - Mac: uma subclasse da janela com `canBecomeKeyWindow` controlado por flag;
   - Wayland: `set_keyboard_interactivity(OnDemand)`;
   - X11: `SetInputFocus`.
@@ -613,15 +618,16 @@ sem recurso novo visível.
     `update_config`, e `pick_session` filtra antes dos candidatos;
   - Mac: `adapter_publish` mais `publish_empty()`;
   - Linux: em `pick()`.
-- **`seen_sources`:** atualizado no escritor de cada sistema, com no máximo 50
-  entradas, descartando as mais antigas por `last_seen`.
+- **`sources.toml`** (formato em `docs/historico/config.md`), no lugar do
+  `seen_sources` no `config.toml`: atualizado no escritor de cada sistema, com no máximo 50
+  entradas, só com o dia, descartando as mais antigas por `last_day`.
 - **Navegador:** o site vem do `WebState` da extensão
   (`chrome:music.youtube.com`).
 
 **PR-54 `feat(configuracoes): escolher os apps ouvidos`** — M · item 10
 - **Windows:** uma seção nova em "Apps de música":
   - o modo (segmentado: Todos, Só estes, Todos menos estes);
-  - a lista (`seen_sources` mais a tabela `KNOWN`), com ícone (`appicon`),
+  - a lista (`sources.toml` mais a tabela `KNOWN`), com ícone (`appicon`),
     nome e interruptor.
 - **Mac:** o mesmo com AppKit (`NSTableView` com checkbox).
 - **Linux:** uma seção comentada no `config.toml` de exemplo.
@@ -869,7 +875,7 @@ M0 ─> M1 (1.4.3) ─> M2 ─────────────> M3 ─┬─
 
 | Risco | Onde | Mitigação |
 |---|---|---|
-| Foco de teclado em janela `NOACTIVATE` não funciona igual em todo Windows | PR-45 | Protótipo antes; reserva: uma caixa de busca numa janela pequena normal |
+| Foco de teclado em janela que não ativa (a ilha do Mac e a do Linux; o card do Windows já recebe) | PR-45 | Protótipo antes; reserva: uma caixa de busca numa janela pequena normal |
 | Acrílico pelo DWM exige reestruturar a janela do card | PR-61 | Protótipo isolado; manter o `BitBlt` como reserva |
 | Mais resolução de capa pode piorar a nitidez (já aconteceu) | PR-65 | Só aceitar com o `cover_shots` medindo melhor |
 | Leitura do DOM do YT Music quebra quando o site muda | PR-73 | Opção experimental, teste com HTML salvo, falha silenciosa |

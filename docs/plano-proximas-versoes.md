@@ -255,10 +255,11 @@ Todos com default e com migração de `version < 6` em `load()`:
 | `art_click` | `ArtClick { OpenPlayer, OpenCard, Nothing }` | 3 |
 | `idle_widget` | `IdleWidget { Full, Compact, Hidden }` | 9 |
 | `sources` | `SourceFilter { mode: All \| Only \| Except, ids: Vec<String> }` | 10 |
-| `seen_sources` | `Vec<SeenSource { id, name, last_seen }>` | 10 |
+| `idle_after_min` | minutos (padrão 5; 0 = só sem sessão) | 9, D-1 |
+| ~~`seen_sources`~~ | arquivo próprio, `sources.toml`, só com o dia (PR-53) | 10 |
 | `motion` | `Motion { Full, Reduced, Off }` | 4, 5, 7 |
 | `cover_viz` | `CoverViz { Bars, Vinyl, None }` | 7 |
-| `pinned` | `Vec<Pinned { name, uri, player }>` | 1 |
+| `pinned` | `Vec<Pinned { name, uri, player }>`, só no PR-72 | 1 |
 | `onboarding_done` | `bool` | 11 |
 
 - `idle_widget` substitui o `always_show_widget`: `true` vira `Full` e `false`
@@ -276,7 +277,8 @@ Todos com default e com migração de `version < 6` em `load()`:
 - `lyrics_bg::fill_rect(cv, rect, radius, art, t, mix, &mut BgCache)`: recortado
   num retângulo arredondado, com cache **por superfície**, no lugar do
   `thread_local!` único, e com os buffers reaproveitados do D15. Serve ao item 5.
-- Redução por mipmap (caixa 2×2 em cascata) para imagens que encolhem mais de 2×.
+- Redução por mipmap (caixa 2×2 em cascata) para imagens que encolhem mais de 2×: **já
+  existe** (`Image::mip`).
   Serve ao item 12.
 
 ### F3 Páginas no card e na ilha
@@ -290,15 +292,15 @@ Todos com default e com migração de `version < 6` em `load()`:
 - Extrair a lógica que já existe nas configurações (`search_char`,
   `settings.rs:4566`; desenho em `settings_controls.rs:248`) para um `TextField`
   comum.
-- **Risco:** o card é `WS_EX_NOACTIVATE` (`overlay.rs:787`) e não recebe
-  teclado. Ao focar o campo, tirar o estilo e chamar `SetForegroundWindow`; ao
-  sair, devolver.
+- **Risco:** só na ilha do Mac e na do Linux. O card do Windows **não** é
+  `WS_EX_NOACTIVATE`: ele recebe foco e teclado (o `flyout_proc` trata o `Esc`).
 - **Mac:** `canBecomeKeyWindow` só nesse momento.
 - **Wayland:** `keyboard_interactivity = on_demand`.
 
 ### F5 Motor de movimento
-- Uma mola criticamente amortecida com posição e velocidade, no lugar do
-  `anim::Toggle` linear (`anim.rs:227`).
+- Uma mola criticamente amortecida com posição e velocidade, **uma por canal da pose**,
+  no lugar do `anim::Toggle`. Dentro dele não serve: o `v` é tempo normalizado, e cada
+  estilo já aplica uma curva por cima.
 - Uma animação interrompida no meio muda de alvo sem solavanco.
 - É a base dos itens 4, 7, 8 e 9.
 

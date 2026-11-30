@@ -28,7 +28,14 @@ feito, por área, em `docs/historico/`.
 - Gravação sempre por `crate::files::write_atomic` (`.tmp` com o PID e um contador na mesma
   pasta, depois `rename`). Vale para `update.toml` e o cache de letras.
 - Campo novo: com default (`#[serde(default)]` no `Config`) e teste de
-  migração.
+  migração. Se quem já tem config não pode ganhar o padrão novo, a migração é
+  **pela ausência da chave** (`keep_choices`), nunca só pela `version`: a 1.4.x
+  regrava a v6 sem as chaves que não conhece e mantém o número.
+- **`always_show_widget` é espelho:** ler com `idle_visible()`, mudar com `set_idle`.
+- **Só `NotFound` é "nada salvo".** Um arquivo que não deu para ler vira `unread`: os
+  padrões na memória e nenhuma gravação. "Restaurar padrões" é `reset_keeping`, nunca
+  `Config::default()` por cima.
+- Nos testes, `Config::path()` nunca é a pasta da pessoa (`TEST_PATH`).
 
 ## Tempo
 
@@ -91,6 +98,11 @@ feito, por área, em `docs/historico/`.
   clippy cobra o `too_many_arguments` (só a assinatura COM do `mixer.rs` sai).
 - `fill_rrect` recebe **bordas** (`Edges`), não o `RectF`: refazer `x + w` em
   ponto flutuante muda pixel.
+
+- **Fundo animado** (`lyrics_bg`): cada janela tem o seu `BgCache` e o solta quando se
+  esconde; nada de cache único por thread.
+- **Animação:** `anim::Spring` integra pela forma fechada (qualquer `dt`); mudar o alvo
+  mantém a velocidade. Nada de somar `dt` numa mola à mão.
 
 ## Windows: recursos e COM
 

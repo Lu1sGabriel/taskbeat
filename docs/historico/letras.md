@@ -47,3 +47,19 @@
 
 - `lyrics_overlay` dividido em módulos e o desenho da letra com `DrawCtx` e structs
   de campos nomeados (ver `windows.md`). Nada muda na tela.
+
+## 2.0 (branch `m3a`, etapa 3a, M3)
+
+**PR-42 (reduzido) `perf(render): fundo da letra recortável`**
+- `lyrics_bg::fill_rect(cv, r, radius, art, t, mix, &mut BgCache)` pinta o fundo
+  animado num retângulo com cantos, sem sair do recorte. O `fill` da tela inteira é
+  ele com raio 0 e continua pelo caminho de antes (linha por linha, sem conta de
+  borda): um hash dourado, gravado com o código da `4926885`, confere 3 tamanhos ×
+  3 misturas × com e sem capa × troca de música. Só roda no Windows, porque o seno
+  da biblioteca do sistema pode mudar o último bit.
+- **O `thread_local` único saiu.** Cada janela tem o seu `BgCache`: a letra no Windows
+  e no Mac, e a miniatura da tela cheia nas configurações. Ela é solta junto com a
+  janela. Uma troca de música agora reaproveita os buffers da ampliação.
+- O retângulo usa `Canvas::fill_rrect_rows`: o miolo é escrito direto, e as bordas, um
+  pixel por vez com a cobertura. Ninguém o usa na tela ainda (PR-62 e 63).
+- A imagem girada ficou no PR-64, e o `Mip` já existia (`Image::mip`).
