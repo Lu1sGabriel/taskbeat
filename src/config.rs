@@ -881,6 +881,14 @@ impl Config {
         true
     }
 
+    /// Os padrões para o "Restaurar padrões", com o que não é preferência: a
+    /// `version` do arquivo (a de uma versão mais nova não é rebaixada) e a marca
+    /// de que o "abrir ao iniciar a sessão" já foi aplicado.
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub fn reset_keeping(&self) -> Self {
+        Self { version: self.version, login_default_applied: self.login_default_applied, ..Self::default() }
+    }
+
     pub fn load() -> Self {
         let Some(path) = Self::path() else { return Self::default() };
         Self::load_from(&path, Self::legacy_path().as_deref()).0
@@ -1153,6 +1161,16 @@ mod tests {
         assert_eq!(shared.config(), saved());
         super::TEST_PATH.with(|t| *t.borrow_mut() = None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "Restaurar padrões" não rebaixa a `version` de um arquivo mais novo.
+    #[test]
+    fn restaurar_padroes_mantem_a_version() {
+        let c = Config { version: 7, login_default_applied: true, width: 300, ..Config::default() };
+        let r = c.reset_keeping();
+        assert_eq!((r.version, r.login_default_applied, r.width), (7, true, Config::default().width));
+        assert_eq!(r, Config { version: 7, login_default_applied: true, ..Config::default() });
+        assert!(!Config::default().reset_keeping().login_default_applied);
     }
 
     fn run(cfg: &mut Config, first_run: bool, always: bool, on: bool) -> (bool, bool) {
