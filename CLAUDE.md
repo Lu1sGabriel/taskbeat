@@ -4,6 +4,9 @@ Widget de música em Rust (edição 2024) para a barra de tarefas do Windows, o
 notch do Mac e uma ilha no Linux. Os planos estão em `docs/` e o que já foi
 feito, por área, em `docs/historico/`.
 
+**Retomando o trabalho da 2.0:** ler `docs/CONTINUACAO.md` primeiro (estado, fluxo
+combinado com o dono, o que espera decisão e o que não está no git).
+
 ## O que nunca muda
 
 - **`panic = "abort"` na release.** Qualquer panic fecha o app, e o
