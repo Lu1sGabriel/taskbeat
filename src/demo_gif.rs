@@ -1026,3 +1026,237 @@ fn card_anims() {
         }
     }
 }
+
+// ------------------------------------------------ protótipo do PR-41b (espera a aprovação do dono, por estilo)
+
+const SPEED_NAMES: [(AnimSpeed, &str); 3] = [(AnimSpeed::Fast, "rapida"), (AnimSpeed::Normal, "normal"), (AnimSpeed::Slow, "lenta")];
+
+/// Os cliques da demonstração: (instante, abre?, o que mostra). O último é o fim.
+fn proto_script(style: CardAnim, speed: AnimSpeed) -> Vec<(f32, bool, &'static str)> {
+    use crate::anim::{Phase, Which, duration};
+    let d = |p| duration(style, p, speed, Which::Card).max(0.1);
+    let (o, c) = (d(Phase::Open), d(Phase::Close));
+    let mut t = 0.0;
+    let mut out = Vec::new();
+    for (wait, open, what) in [
+        (0.3, true, "Abrir"),
+        (o * 1.25 + 0.45, false, "Fechar"),
+        (c * 1.25 + 0.45, true, "Abrir e fechar no meio"),
+        (o * 0.4, false, "Abrir e fechar no meio"),
+        (c * 1.25 + 0.55, true, "Abrir"),
+        (o * 1.25 + 0.45, false, "Fechar e reabrir no meio"),
+        (c * 0.5, true, "Fechar e reabrir no meio"),
+        (o * 1.25 + 0.45, false, "Fechar"),
+        (c * 1.25 + 0.5, false, "fim"),
+    ] {
+        t += wait;
+        out.push((t, open, what));
+    }
+    out
+}
+
+/// Instante, abre?, o que mostra, e a pose e se está à vista, antes e depois.
+type ProtoStep = (f32, bool, &'static str, crate::anim::Pose, bool, crate::anim::Pose, bool);
+
+/// Antes (o `Toggle`) e depois (as molas) lado a lado, com os mesmos cliques.
+fn proto_pair(style: CardAnim, speed: AnimSpeed, slow: f32, fps: f32, dump: Option<&std::path::Path>) -> (usize, usize, Vec<Vec<u32>>) {
+    use crate::anim::{self, Ctx, Pose, Stage, Toggle, Which};
+    use crate::card_motion::CardMotion;
+    let s = 1.0;
+    let cfg = Config::default();
+    let mut tr = TextRenderer::new();
+    tr.set_scale(s);
+    let media = ui::sample_media();
+    let colors = Colors {
+        palette: cfg.palette,
+        accent: [0.93, 0.32, 0.62],
+        accent_light: [0.98, 0.62, 0.80],
+        light_taskbar: false,
+        album: media.art.as_ref().map(|a| a.vibrant),
+    };
+    let pb = Playback { playing: true, shuffle: media.shuffle, repeat: media.repeat, pos: 96.0, seek_preview: None, volume: 0.62, muted: false };
+    let theme = ui::card_theme(&cfg, &colors, &media);
+    let cl = CLayout::build(s, &cfg, true).with_mixer(Some(0), 0.0, 0.0, crate::shared::MIXER_ROWS, s);
+    let wl = WLayout::build(s, 40.0 * s, &cfg, true, false);
+    let m = ui::SHADOW_MARGIN * s;
+    let empty = crate::shared::MixerState::default();
+    let viz: &[f32] = &[0.55, 0.9, 0.62, 0.38, 0.74, 0.5];
+    let card = layer(cl.w, cl.h, |c| {
+        let f = CardFrame {
+            cfg: &cfg,
+            colors: &colors,
+            media: &media,
+            theme,
+            it: Interact::default().styled(&cfg),
+            pb,
+            s,
+            backdrop: None,
+            hint: None,
+            launchers: &[],
+            viz: Some(viz),
+            mixer: Some(&empty),
+        };
+        ui::draw_card(c, &mut tr, &cl, &f);
+    });
+    let widget = |open: bool, tr: &mut TextRenderer| {
+        layer(wl.width, 40.0 * s, |c| {
+            let fr = WidgetFrame {
+                cfg: &cfg,
+                media: &media,
+                theme: ui::widget_theme(&cfg, &colors, &media),
+                colors: &colors,
+                it: Interact::default().styled(&cfg),
+                pb,
+                time: 1.0,
+                viz: None,
+                flyout_open: open,
+                s,
+                change: None,
+                launchers: &[],
+            };
+            ui::draw_widget(c, tr, &wl, &fr);
+        })
+    };
+    let (w_closed, w_open) = (widget(false, &mut tr), widget(true, &mut tr));
+    let (cw, ch) = ((cl.w + 24.0 * s).ceil(), (64.0 * s + cl.h + 44.0 * s).ceil());
+    let (gw, gh) = ((cw * 2.0) as usize, ch as usize);
+    let bar_h = 48.0 * s;
+    let name = ANIM_NAMES.iter().find(|(a, _)| *a == style).map(|(_, n)| *n).unwrap_or("").trim_end_matches(" (a de hoje)");
+    let vel = SPEED_NAMES.iter().find(|(a, _)| *a == speed).map(|(_, n)| *n).unwrap_or("").replace("rapida", "rápida");
+    let cam = if slow < 1.0 { " (câmera lenta)" } else { "" };
+    let script = proto_script(style, speed);
+    let mut bgs = std::collections::HashMap::new();
+    let mut bg_for = |what: &'static str, tr: &mut TextRenderer| -> Vec<u32> {
+        bgs.entry(what)
+            .or_insert_with(|| {
+                layer(gw as f32, gh as f32, |cv| {
+                    for i in 0..2 {
+                        let x0 = i as f32 * cw;
+                        let r = RectF::new(x0, 0.0, cw, ch);
+                        cv.fill_rrect_ca(r.x, r.y, r.right(), r.bottom(), 0.0, |x, y| {
+                            let (u, v) = ((x - r.x) / r.w, (y - r.y) / r.h);
+                            (lerp3([0.05, 0.09, 0.26], [0.22, 0.12, 0.42], (u * 0.7 + v * 0.3).clamp(0.0, 1.0)), 1.0)
+                        });
+                        let bar = RectF::new(x0, ch - bar_h, cw, bar_h);
+                        cv.fill_round(bar, 0.0, [0.11, 0.11, 0.12], 0.97);
+                        let title = format!("{}: {name}, {vel}{cam}", if i == 0 { "ANTES" } else { "DEPOIS" });
+                        ui::text(
+                            &mut DrawCtx { cv, tr, s },
+                            &title,
+                            RectF::new(x0 + 12.0, 6.0, cw - 24.0, 22.0),
+                            Ink { font: Font::BodyStrong, c: [1.0; 3], a: 0.95 },
+                        );
+                        ui::text(
+                            &mut DrawCtx { cv, tr, s },
+                            what,
+                            RectF::new(x0 + 12.0, 28.0, cw - 24.0, 20.0),
+                            Ink { font: Font::Caption, c: [1.0; 3], a: 0.8 },
+                        );
+                        cv.fill_rrect(Edges { x0: x0 + cw - 1.0, y0: 0.0, x1: x0 + cw, y1: ch }, 0.0, 0.5, [0.0; 3]);
+                    }
+                })
+                .px
+                .clone()
+            })
+            .clone()
+    };
+    let place = |i: usize| {
+        let x0 = i as f32 * cw;
+        let bar_y = ch - bar_h;
+        let wx = x0 + cw - 56.0 * s - wl.width;
+        let art_x = wl.art.map(|a| a.x).unwrap_or(0.0);
+        let card_x = (wx + art_x - m - 6.0 * s).min(x0 + cw - cl.w + m - 8.0 * s).round();
+        let card_y = (bar_y - (cl.h - m) - 10.0 * s).round();
+        (bar_y, wx, card_x, card_y)
+    };
+    let (bar_y, _, _, card_y) = place(0);
+    let ctx = Ctx { bar_below: true, travel: (bar_y - (card_y + cl.card.y)) / s };
+    let t_end = script.last().unwrap().0;
+    let state = |t: f32| script.iter().rev().find(|e| e.0 <= t).copied().unwrap_or((0.0, false, "Abrir"));
+    // Simula a `rate` quadros por segundo, com os cliques no quadro certo.
+    let simulate = |rate: f32| -> Vec<(f32, bool, &'static str, Pose, bool, Pose, bool)> {
+        let n = (t_end * rate).round() as usize;
+        let (mut tg, mut mo) = (Toggle::default(), CardMotion::default());
+        let dt = 1.0 / rate;
+        (0..n)
+            .map(|f| {
+                let t = f as f32 * dt;
+                let (_, open, what) = state(t);
+                tg.step(open, dt, style, speed, Which::Card);
+                mo.step(open, dt, style, speed, Which::Card);
+                (t, open, what, tg.pose(style, Which::Card, ctx), tg.v > 0.0, mo.pose(ctx), mo.visible())
+            })
+            .collect()
+    };
+    if let Some(p) = dump {
+        let row = |v: &[f32]| v.iter().map(|x| format!("{x:.4}")).collect::<Vec<_>>().join(",");
+        let sim = simulate(240.0);
+        let col = |f: &dyn Fn(&ProtoStep) -> f32| row(&sim.iter().step_by(2).map(f).collect::<Vec<_>>());
+        // Invisível conta como opacidade 0.
+        let a = |p: &Pose, vis: bool| if vis { p.alpha } else { 0.0 };
+        let d = |ph| anim::duration(style, ph, speed, Which::Card);
+        let json = format!(
+            "{{\"estilo\":\"{name}\",\"vel\":\"{vel}\",\"travel\":{:.1},\"antes\":[{:.4},{:.4}],\"depois\":[{:.4},{:.4}],\"cliques\":[{}],\"t\":[{}],\"dy\":[[{}],[{}]],\"esc\":[[{}],[{}]],\"op\":[[{}],[{}]]}}",
+            ctx.travel,
+            d(anim::Phase::Open),
+            d(anim::Phase::Close),
+            CardMotion::time(true, style, speed, Which::Card),
+            CardMotion::time(false, style, speed, Which::Card),
+            script.iter().map(|e| format!("[{:.3},{},\"{}\"]", e.0, e.1, e.2)).collect::<Vec<_>>().join(","),
+            col(&|r| r.0),
+            col(&|r| r.3.dy),
+            col(&|r| r.5.dy),
+            col(&|r| r.3.scale),
+            col(&|r| r.5.scale),
+            col(&|r| a(&r.3, r.4)),
+            col(&|r| a(&r.5, r.6)),
+        );
+        std::fs::write(p, json).unwrap();
+    }
+    let mut out = Vec::new();
+    for (_, open, what, pa, va, pb_, vb) in simulate(fps / slow) {
+        let mut px = bg_for(what, &mut tr);
+        {
+            let mut cv = Canvas::new(gw, gh, &mut px);
+            for (i, (pose, vis)) in [(pa, va), (pb_, vb)].into_iter().enumerate() {
+                let x0 = i as f32 * cw;
+                let (bar_y, wx, card_x, card_y) = place(i);
+                cv.set_clip(RectF::new(x0, 0.0, cw - s, ch));
+                let wimg = if open { &w_open } else { &w_closed };
+                cv.draw_image(RectF::new(wx, bar_y + 4.0 * s, wl.width.ceil(), (40.0 * s).ceil()), wimg, 0.0, 1.0);
+                let art_cx = wx + wl.art.map(|a| a.cx()).unwrap_or(0.0);
+                let st = Stage { body: cl.card, radius: cl.radius, anchor_x: art_cx - card_x, bar_below: true, accent: theme.accent, s };
+                if vis {
+                    anim::draw_posed(&mut cv, &card, card_x, card_y, &st, &pose, Some(bar_y));
+                }
+                cv.set_clip(RectF::new(0.0, 0.0, gw as f32, gh as f32));
+            }
+        }
+        out.push(px);
+    }
+    (gw, gh, out)
+}
+
+/// `TASKBEAT_SHOTS_DIR=…; cargo test --release proto_movimento -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn proto_movimento() {
+    let dir = std::path::PathBuf::from(std::env::var_os("TASKBEAT_SHOTS_DIR").expect("TASKBEAT_SHOTS_DIR"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let jobs: Vec<(CardAnim, AnimSpeed, &str)> = ANIM_NAMES.iter().flat_map(|(a, _)| SPEED_NAMES.iter().map(move |(v, n)| (*a, *v, *n))).collect();
+    let jobs = std::sync::Mutex::new(jobs);
+    std::thread::scope(|sc| {
+        for _ in 0..4 {
+            sc.spawn(|| {
+                while let Some((a, v, n)) = { jobs.lock().unwrap().pop() } {
+                    let base = format!("{}-{n}", format!("{a:?}").to_lowercase());
+                    let g = proto_pair(a, v, 1.0, 50.0, Some(&dir.join(format!("{base}.json"))));
+                    save_gif(&dir, &format!("{base}.gif"), g, 50.0);
+                    if v == AnimSpeed::Normal && a != CardAnim::None {
+                        save_gif(&dir, &format!("{base}-camera-lenta.gif"), proto_pair(a, v, 0.3, 25.0, None), 25.0);
+                    }
+                }
+            });
+        }
+    });
+}

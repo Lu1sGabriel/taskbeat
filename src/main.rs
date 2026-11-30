@@ -68,6 +68,8 @@ mod update;
 mod text;
 
 #[cfg(test)]
+mod card_motion;
+#[cfg(test)]
 mod demo_gif;
 
 // Só Windows.
