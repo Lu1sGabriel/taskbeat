@@ -383,16 +383,22 @@ impl Shared {
         let _ = lyrics;
     }
 
+    /// Grava o que está valendo (o fim do arrasto de um slider).
     pub fn save_config(&self) {
-        self.config().save();
+        self.sanitized(|_| ()).save();
+    }
+
+    /// Muda a configuração na faixa certa (o que vai para o disco e o que fica na
+    /// memória são iguais) e devolve a cópia para gravar fora da trava.
+    fn sanitized(&self, f: impl FnOnce(&mut Config)) -> Config {
+        let mut cfg = self.config.lock().unwrap();
+        f(&mut cfg);
+        cfg.sanitize();
+        cfg.clone()
     }
 
     pub fn update_config(&self, f: impl FnOnce(&mut Config)) {
-        let snapshot = {
-            let mut cfg = self.config.lock().unwrap();
-            f(&mut cfg);
-            cfg.clone()
-        };
+        let snapshot = self.sanitized(f);
         snapshot.save();
         self.config_version.fetch_add(1, Ordering::Relaxed);
         // Sobreposição de letra: sobe, avisa ou para a thread dela.

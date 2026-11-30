@@ -810,22 +810,37 @@ impl Config {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// O `config.toml` dos testes desta thread (ver `Config::path`).
+    static TEST_PATH: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
 impl Config {
-    #[cfg(windows)]
+    /// Onde fica o `config.toml`. Nos testes **nunca** é o da pessoa: só o que o
+    /// teste pôs em `TEST_PATH` (sem ele, nada é gravado).
     pub fn path() -> Option<PathBuf> {
+        #[cfg(test)]
+        return TEST_PATH.with(|p| p.borrow().clone());
+        #[cfg(not(test))]
+        Self::system_path()
+    }
+
+    #[cfg(all(windows, not(test)))]
+    fn system_path() -> Option<PathBuf> {
         let base = std::env::var_os("APPDATA")?;
         Some(PathBuf::from(base).join("Taskbeat").join("config.toml"))
     }
 
-    #[cfg(target_os = "macos")]
-    pub fn path() -> Option<PathBuf> {
+    #[cfg(all(target_os = "macos", not(test)))]
+    fn system_path() -> Option<PathBuf> {
         let home = std::env::var_os("HOME")?;
         Some(PathBuf::from(home).join("Library").join("Application Support").join("Taskbeat").join("config.toml"))
     }
 
     /// Linux: `$XDG_CONFIG_HOME/taskbeat/config.toml` (normalmente `~/.config`).
-    #[cfg(target_os = "linux")]
-    pub fn path() -> Option<PathBuf> {
+    #[cfg(all(target_os = "linux", not(test)))]
+    fn system_path() -> Option<PathBuf> {
         let base = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -1115,6 +1130,30 @@ fn tolerant(table: toml::Table, dropped: &mut Vec<String>) -> Config {
 mod tests {
     use super::Config;
     use std::cell::Cell;
+
+    /// Uma config fora da faixa, vinda de quem chama, nunca chega ao disco: nem
+    /// pelo `update_config`, nem pelo `save_config` (fim do arrasto), e a da
+    /// memória fica igual à gravada.
+    #[test]
+    fn gravar_passa_pelo_sanitize() {
+        let (dir, p) = sandbox("gravar", None);
+        super::TEST_PATH.with(|t| *t.borrow_mut() = Some(p.clone()));
+        let shared = crate::shared::Shared::new(Config::default());
+        let saved = || toml::from_str::<Config>(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        shared.update_config(|c| {
+            c.width = 9999;
+            c.sensitivity_db = f32::NAN;
+            c.accent_rgb = "roxo".into();
+        });
+        assert_eq!((saved().width, saved().sensitivity_db, saved().accent_rgb.as_str()), (600, 0.0, "#5EB1FF"));
+        assert_eq!(shared.config(), saved());
+        shared.preview_config(|c| c.offset = 99_999);
+        shared.save_config();
+        assert_eq!(saved().offset, 4000);
+        assert_eq!(shared.config(), saved());
+        super::TEST_PATH.with(|t| *t.borrow_mut() = None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn run(cfg: &mut Config, first_run: bool, always: bool, on: bool) -> (bool, bool) {
         let enabled = Cell::new(false);
