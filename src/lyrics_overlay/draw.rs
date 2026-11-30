@@ -158,7 +158,7 @@ impl St {
                 frame: LyricFrame { lyrics: &self.lyrics, lines: &self.lines, focus, scroll: self.scroll },
                 s,
             };
-            view::draw(&mut cv, &mut tr, &geo, &v);
+            view::draw(&mut cv, &mut tr, &geo, &v, &mut self.bg);
         }
         surface.present_at(self.hwnd, pos.0, pos.1 as f32, 1.0);
         if self.resize.is_none() && (pos != self.pos || self.geo.w != geo.w || self.geo.h != geo.h) {

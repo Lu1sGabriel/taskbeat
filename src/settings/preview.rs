@@ -829,6 +829,7 @@ impl Ui {
                 &mut DrawCtx { cv, tr: &mut self.lyrics_text, s },
                 fr,
                 &lyrics_page::LyricsPreview { cfg, colors: &sc.colors, media: &sc.media, pb: sc.pb, t: sc.t },
+                &mut self.lyrics_bg,
             );
             self.preview_caption(cv, fr.cx(), fr.y - 18.0 * s, 0.5, tr("Tela cheia"), s);
             return;

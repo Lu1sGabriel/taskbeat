@@ -8,8 +8,7 @@
 //! um pontilhado fino (Bayer 8×8) no arredondamento: sem os degraus da grade
 //! nem as faixas do escuro, a uns poucos ms por quadro.
 
-use crate::render::{Canvas, Image};
-use std::cell::RefCell;
+use crate::render::{Canvas, Image, RectF};
 
 /// Lado da capa reduzida usada nas camadas (maior: as manchas ampliadas
 /// não mostram as facetas do bilinear).
@@ -36,19 +35,24 @@ const BAYER: [u32; 64] = {
     out
 };
 
-struct Cache {
-    art: Option<u64>,
+/// O que o fundo guarda entre os quadros. Cada janela (ou prévia) tem o seu: dois
+/// tamanhos ou duas músicas ao mesmo tempo não se atrapalham. Soltar é trocar por
+/// `default()`.
+#[derive(Default)]
+pub struct BgCache {
+    /// A capa de `src` (`Some(None)`: sem capa). `None`: ainda nada.
+    art: Option<Option<u64>>,
     /// Capa reduzida e desfocada (opaca), ou um degradê neutro sem capa.
     src: Vec<[f32; 3]>,
     /// A da música anterior (a troca cruza as duas).
     prev: Option<Vec<[f32; 3]>>,
-    /// Grade do último quadro: tamanho, tempo e pixels.
+    /// Grade do último quadro: tamanho (0: nenhuma), tempo e pixels.
     field: (usize, usize, u32, Vec<u32>),
-    /// Linhas da grade já ampliadas na horizontal (todas: grade × largura da tela).
+    /// Linhas da grade já ampliadas na horizontal (todas: grade × largura da área).
     rows: Vec<u32>,
-    /// Pontilhado de cada linha da tela (y % 8), um valor por byte do pixel.
+    /// Pontilhado de cada linha da área (y % 8), um valor por byte do pixel.
     dither: Vec<u16>,
-    /// x de origem e peso (0..256) de cada coluna da tela.
+    /// x de origem e peso (0..256) de cada coluna da área.
     xs: Vec<(u32, u32)>,
     /// Rascunhos do quadro (a grade, a suavização e a da música anterior):
     /// um quadro do fundo animado não aloca (D15).
@@ -60,14 +64,6 @@ struct Scratch {
     f: Vec<[f32; 3]>,
     tmp: Vec<[f32; 3]>,
     old: Vec<u32>,
-}
-
-thread_local! {
-    static CACHE: RefCell<Option<Cache>> = const { RefCell::new(None) };
-}
-
-pub fn forget() {
-    CACHE.with(|c| *c.borrow_mut() = None);
 }
 
 fn unpack(p: u32) -> [f32; 3] {
@@ -285,89 +281,109 @@ fn lerp(a: u32, b: u32, f: u32) -> u32 {
     rb | ag
 }
 
-/// Pinta o fundo na tela toda (opaco). `t`: tempo da animação (`None`:
-/// parado no começo). `mix` (0..1): troca de música em andamento, da capa
-/// anterior para a atual.
-pub fn fill(cv: &mut Canvas, art: Option<&Image>, t: Option<f64>, mix: f32) {
-    let (w, h) = (cv.w, cv.h);
-    if w == 0 || h == 0 {
-        return;
-    }
-    let (lw, lh) = (w.div_ceil(DOWN).max(8), h.div_ceil(DOWN).max(8));
-    let t = t.unwrap_or(0.0);
-    // Tempo em passos de 1/120 s (quadros iguais não refazem a grade).
-    let tk = ((t * 120.0) as u32) ^ (((mix.clamp(0.0, 1.0) * 255.0) as u32) << 24);
-    CACHE.with(|cell| {
-        let mut cell = cell.borrow_mut();
+impl BgCache {
+    /// Deixa prontas as linhas ampliadas de uma área de `w`×`h` px no tempo `t`.
+    fn prepare(&mut self, w: usize, h: usize, art: Option<&Image>, t: f64, mix: f32) {
+        let (lw, lh) = grid(w, h);
+        // Tempo em passos de 1/120 s (quadros iguais não refazem a grade).
+        let tk = ((t * 120.0) as u32) ^ (((mix.clamp(0.0, 1.0) * 255.0) as u32) << 24);
         let id = art.map(|a| a.id);
-        if cell.as_ref().is_none_or(|c| c.art != id) {
-            // Os rascunhos passam para a próxima música.
-            let (prev, scratch) = cell.take().map(|c| (c.src, c.scratch)).unzip();
-            let scratch = scratch.unwrap_or_default();
-            *cell = Some(Cache {
-                art: id,
-                src: source(art),
-                prev,
-                field: (0, 0, u32::MAX, Vec::new()),
-                rows: Vec::new(),
-                xs: Vec::new(),
-                dither: Vec::new(),
-                scratch,
-            });
+        if self.art != Some(id) {
+            let old = std::mem::replace(&mut self.src, source(art));
+            self.prev = self.art.is_some().then_some(old);
+            self.art = Some(id);
+            // A grade é de outra música (os buffers ficam).
+            self.field.0 = 0;
         }
-        let c = cell.as_mut().unwrap();
         if mix >= 1.0 {
-            c.prev = None;
+            self.prev = None;
         }
-        if c.field.0 != lw || c.field.1 != lh || c.field.2 != tk {
-            let mut f = std::mem::take(&mut c.field.3);
-            field_into(&c.src, lw, lh, t, &mut c.scratch, &mut f);
-            if let Some(p) = c.prev.as_ref().filter(|_| mix < 1.0) {
-                let mut old = std::mem::take(&mut c.scratch.old);
-                field_into(p, lw, lh, t, &mut c.scratch, &mut old);
+        if self.field.0 != lw || self.field.1 != lh || self.field.2 != tk {
+            let mut f = std::mem::take(&mut self.field.3);
+            field_into(&self.src, lw, lh, t, &mut self.scratch, &mut f);
+            if let Some(p) = self.prev.as_ref().filter(|_| mix < 1.0) {
+                let mut old = std::mem::take(&mut self.scratch.old);
+                field_into(p, lw, lh, t, &mut self.scratch, &mut old);
                 let k = (mix.clamp(0.0, 1.0) * 256.0) as u32;
                 for (n, &o) in f.iter_mut().zip(&old) {
                     *n = lerp(o, *n, k);
                 }
-                c.scratch.old = old;
+                self.scratch.old = old;
             }
-            c.field = (lw, lh, tk, f);
-            c.rows.clear();
+            self.field = (lw, lh, tk, f);
+            self.rows.clear();
         }
-        if c.xs.len() != w {
-            c.xs = (0..w)
-                .map(|x| {
-                    let u = ((x as f32 + 0.5) * lw as f32 / w as f32 - 0.5).clamp(0.0, (lw - 1) as f32);
-                    (u as u32, ((u - u.floor()) * 256.0) as u32)
-                })
-                .collect();
+        if self.xs.len() != w {
+            self.xs.clear();
+            self.xs.extend((0..w).map(|x| {
+                let u = ((x as f32 + 0.5) * lw as f32 / w as f32 - 0.5).clamp(0.0, (lw - 1) as f32);
+                (u as u32, ((u - u.floor()) * 256.0) as u32)
+            }));
             // Pontilhado por linha (y % 8) e por byte: os três canais juntos.
-            c.dither = (0..8 * w * 4).map(|i| BAYER[(i / (w * 4)) * 8 + (i / 4) % 8] as u16).collect();
-            c.rows.clear();
+            self.dither.clear();
+            self.dither.extend((0..8 * w * 4).map(|i| BAYER[(i / (w * 4)) * 8 + (i / 4) % 8] as u16));
+            self.rows.clear();
         }
-        let Cache { field, rows, xs, dither, .. } = c;
         // Grade ampliada na horizontal (uma vez por quadro do fundo).
-        if rows.len() != lh * w {
-            rows.resize(lh * w, 0);
-            let grid = &field.3;
+        if self.rows.len() != lh * w {
+            self.rows.resize(lh * w, 0);
+            let grid = &self.field.3;
             for r in 0..lh {
                 let src = &grid[r * lw..(r + 1) * lw];
                 let bayer = &BAYER[(r & 7) * 8..(r & 7) * 8 + 8];
-                for (x, (o, &(x0, fx))) in rows[r * w..(r + 1) * w].iter_mut().zip(xs.iter()).enumerate() {
+                for (x, (o, &(x0, fx))) in self.rows[r * w..(r + 1) * w].iter_mut().zip(self.xs.iter()).enumerate() {
                     let x0 = x0 as usize;
                     *o = lerp_d(src[x0], src[(x0 + 1).min(lw - 1)], fx, bayer[x & 7]);
                 }
             }
         }
+    }
+
+    /// Pixels `x..x + out.len()` da linha `y` da área preparada (`h` linhas).
+    fn row(&self, y: usize, x: usize, h: usize, out: &mut [u32]) {
+        let (w, lh, n) = (self.xs.len(), self.field.1, out.len());
+        let v = ((y as f32 + 0.5) * lh as f32 / h as f32 - 0.5).clamp(0.0, (lh - 1) as f32);
+        let (r0, fy) = (v as usize, ((v - v.floor()) * 256.0) as u32);
+        let r1 = (r0 + 1).min(lh - 1);
+        let (a, b) = (&self.rows[r0 * w + x..][..n], &self.rows[r1 * w + x..][..n]);
+        let d = &self.dither[((y & 7) * w + x) * 4..][..n * 4];
+        blend_rows(out, a, b, if r0 == r1 { 0 } else { fy }, d);
+    }
+}
+
+/// Tamanho da grade de uma área de `w`×`h` px.
+fn grid(w: usize, h: usize) -> (usize, usize) {
+    (w.div_ceil(DOWN).max(8), h.div_ceil(DOWN).max(8))
+}
+
+/// Pinta o fundo na tela toda (opaco). `t`: tempo da animação (`None`:
+/// parado no começo). `mix` (0..1): troca de música em andamento, da capa
+/// anterior para a atual.
+pub fn fill(cv: &mut Canvas, art: Option<&Image>, t: Option<f64>, mix: f32, c: &mut BgCache) {
+    fill_rect(cv, RectF::new(0.0, 0.0, cv.w as f32, cv.h as f32), 0.0, art, t.unwrap_or(0.0), mix, c);
+}
+
+/// Pinta o fundo no retângulo `r` (opaco por dentro, com os cantos de raio
+/// `radius`), sem sair do recorte. A animação é a da área inteira de `r`,
+/// mesmo com só um pedaço dela à mostra.
+pub fn fill_rect(cv: &mut Canvas, r: RectF, radius: f32, art: Option<&Image>, t: f64, mix: f32, c: &mut BgCache) {
+    let (x0, y0) = (r.x.floor(), r.y.floor());
+    let (w, h) = ((r.right().ceil() - x0) as usize, (r.bottom().ceil() - y0) as usize);
+    // Vazio, sem tamanho (NaN, infinito) ou tudo fora do recorte: nada a preparar.
+    let sized = r.w > 0.0 && r.h > 0.0 && r.right().is_finite() && r.bottom().is_finite();
+    if w == 0 || h == 0 || !sized || cv.clip_rect().intersect(r).is_empty() {
+        return;
+    }
+    c.prepare(w, h, art, t, mix);
+    let whole = (x0, y0) == (0.0, 0.0) && (w, h) == (cv.w, cv.h) && (r.w, r.h) == (w as f32, h as f32);
+    if whole && radius <= 0.0 && cv.clip_rect() == r {
+        // A tela toda: linha por linha, sem conta de borda.
         for y in 0..h {
-            let v = ((y as f32 + 0.5) * lh as f32 / h as f32 - 0.5).clamp(0.0, (lh - 1) as f32);
-            let (r0, fy) = (v as usize, ((v - v.floor()) * 256.0) as u32);
-            let r1 = (r0 + 1).min(lh - 1);
-            let (a, b) = (&rows[r0 * w..(r0 + 1) * w], &rows[r1 * w..(r1 + 1) * w]);
-            let d = &dither[(y & 7) * w * 4..((y & 7) + 1) * w * 4];
-            blend_rows(cv.row_mut(y), &a[..w], &b[..w], if r0 == r1 { 0 } else { fy }, d);
+            c.row(y, 0, h, cv.row_mut(y));
         }
-    });
+        return;
+    }
+    cv.fill_rrect_rows(r, radius, |y, x, out| c.row((y as f32 - y0) as usize, (x as f32 - x0) as usize, h, out));
 }
 
 #[cfg(test)]
@@ -421,11 +437,12 @@ mod tests {
         let (w, h) = (2560, 1440);
         let mut px = vec![0u32; w * h];
         let mut cv = Canvas::new(w, h, &mut px);
-        fill(&mut cv, Some(&art), Some(0.0), 1.0);
+        let c = &mut BgCache::default();
+        fill(&mut cv, Some(&art), Some(0.0), 1.0, c);
         let n = 30;
         let t0 = std::time::Instant::now();
         for i in 0..n {
-            fill(&mut cv, Some(&art), Some(i as f64 / 24.0), 1.0);
+            fill(&mut cv, Some(&art), Some(i as f64 / 24.0), 1.0, c);
         }
         let ms = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
         println!("fundo animado 2560x1440: {ms:.2} ms por quadro");
@@ -437,7 +454,7 @@ mod tests {
         println!("  só a grade: {:.2} ms", t1.elapsed().as_secs_f64() * 1000.0 / n as f64);
         let t2 = std::time::Instant::now();
         for _ in 0..n {
-            fill(&mut cv, Some(&art), Some(5.0), 1.0);
+            fill(&mut cv, Some(&art), Some(5.0), 1.0, c);
         }
         println!("  só a ampliação: {:.2} ms", t2.elapsed().as_secs_f64() * 1000.0 / n as f64);
     }
@@ -490,24 +507,141 @@ mod tests {
             let mut px = vec![0u32; w * h];
             for mix in [0.0f32, 0.37, 1.0] {
                 for art in [Some(&*a), None] {
-                    forget();
+                    let c = &mut BgCache::default();
                     let mut cv = Canvas::new(w, h, &mut px);
                     // A música, parada e andando; a troca para a outra e a volta.
-                    fill(&mut cv, art, None, 1.0);
+                    fill(&mut cv, art, None, 1.0, c);
                     let mut acc = hash(cv.row_mut(h - 1));
-                    fill(&mut cv, art, Some(12.34), mix);
+                    fill(&mut cv, art, Some(12.34), mix, c);
                     acc = acc.rotate_left(7) ^ hash(&px);
                     let mut cv = Canvas::new(w, h, &mut px);
-                    fill(&mut cv, Some(&b), Some(12.4), mix);
+                    fill(&mut cv, Some(&b), Some(12.4), mix, c);
                     acc = acc.rotate_left(7) ^ hash(&px);
                     let mut cv = Canvas::new(w, h, &mut px);
-                    fill(&mut cv, art, Some(90_000.5), mix);
+                    fill(&mut cv, art, Some(90_000.5), mix, c);
                     acc = acc.rotate_left(7) ^ hash(&px);
                     got.push(acc);
                 }
             }
         }
         assert_eq!(got, GOLD, "{got:#x?}");
+    }
+
+    /// Duas janelas, cada uma com o seu cache, desenhando intercaladas: cada uma
+    /// sai igual a quando desenha sozinha (tamanho, música, tempo e troca próprios).
+    #[test]
+    fn caches_intercalados_nao_se_misturam() {
+        let (a, b) = (crate::ui::sample_media().art.unwrap(), other_art());
+        let frame = |c: &mut BgCache, (w, h): (usize, usize), art: &Image, t: f64, mix: f32| {
+            let mut px = vec![0u32; w * h];
+            fill(&mut Canvas::new(w, h, &mut px), Some(art), Some(t), mix, c);
+            hash(&px)
+        };
+        // (tamanho, a segunda música?, tempo, mistura) de cada janela.
+        let one = [(false, 0.0, 1.0), (false, 1.0, 1.0), (true, 1.1, 0.2), (true, 1.2, 0.8), (true, 2.0, 1.0)];
+        let two = [(true, 50.0, 1.0), (true, 50.5, 1.0), (true, 51.0, 1.0), (false, 51.1, 0.5), (false, 52.0, 1.0)];
+        let art = |second: bool| if second { &b } else { &*a };
+        let (s1, s2) = ((320, 200), (320, 181));
+        let alone = |size, steps: &[(bool, f64, f32)]| {
+            let mut c = BgCache::default();
+            steps.iter().map(|&(k, t, m)| frame(&mut c, size, art(k), t, m)).collect::<Vec<_>>()
+        };
+        let (want1, want2) = (alone(s1, &one), alone(s2, &two));
+        let (mut c1, mut c2) = Default::default();
+        for i in 0..one.len() {
+            assert_eq!(frame(&mut c1, s1, art(one[i].0), one[i].1, one[i].2), want1[i], "janela 1, quadro {i}");
+            assert_eq!(frame(&mut c2, s2, art(two[i].0), two[i].1, two[i].2), want2[i], "janela 2, quadro {i}");
+        }
+        // A troca de música reaproveita os buffers e não deixa rastro da anterior.
+        let fresh = frame(&mut BgCache::default(), s1, art(false), 9.0, 1.0);
+        assert_eq!(frame(&mut c1, s1, art(false), 9.0, 1.0), fresh);
+        assert_eq!(frame(&mut c1, s2, art(false), 9.0, 1.0), frame(&mut BgCache::default(), s2, art(false), 9.0, 1.0));
+    }
+
+    /// O segundo quadro do fundo não aloca nada, nem na tela toda nem num
+    /// retângulo com cantos, e nem no meio da troca de música (depois do primeiro).
+    #[test]
+    fn fundo_nao_aloca_no_segundo_quadro() {
+        let (a, b) = (crate::ui::sample_media().art.unwrap(), other_art());
+        let mut px = vec![0u32; 400 * 240];
+        let mut cv = Canvas::new(400, 240, &mut px);
+        let r = RectF::new(10.5, 8.0, 300.0, 150.25);
+        for rounded in [false, true] {
+            let mut c = BgCache::default();
+            let mut draw = |art: &Image, t: f64, mix: f32| {
+                crate::alloc_count::count(|| match rounded {
+                    true => fill_rect(&mut cv, r, 14.0, Some(art), t, mix, &mut c),
+                    false => fill(&mut cv, Some(art), Some(t), mix, &mut c),
+                })
+                .1
+            };
+            draw(&a, 0.0, 1.0);
+            assert_eq!(draw(&a, 1.0, 1.0), 0);
+            draw(&b, 1.1, 0.3);
+            assert_eq!(draw(&b, 1.2, 0.4), 0);
+        }
+    }
+
+    /// O retângulo com cantos: dentro, os mesmos pixels do fundo daquele tamanho;
+    /// fora dele e do recorte, nada muda.
+    #[test]
+    fn retangulo_respeita_cantos_e_recorte() {
+        let art = crate::ui::sample_media().art.unwrap();
+        const BACK: u32 = 0xff12_3456;
+        let (w, h) = (200usize, 120usize);
+        let (rw, rh) = (90usize, 60usize);
+        let mut alone = vec![0u32; rw * rh];
+        fill(&mut Canvas::new(rw, rh, &mut alone), Some(&art), Some(3.0), 1.0, &mut BgCache::default());
+        let full = RectF::new(0.0, 0.0, w as f32, h as f32);
+        for (rx, ry, radius, clip) in [
+            (40i32, 30i32, 0.0f32, full),
+            (40, 30, 16.0, full),
+            (40, 30, 16.0, RectF::new(50.0, 35.0, 60.0, 20.0)),
+            (-30, -20, 8.0, full),
+            (150, 90, 8.0, full),
+            (500, 500, 8.0, full),
+            (40, 30, 8.0, RectF::new(0.0, 0.0, 10.0, 10.0)),
+        ] {
+            let mut px = vec![BACK; w * h];
+            let mut cv = Canvas::new(w, h, &mut px);
+            cv.set_clip(clip);
+            let clip = cv.clip_rect();
+            fill_rect(&mut cv, RectF::new(rx as f32, ry as f32, rw as f32, rh as f32), radius, Some(&art), 3.0, 1.0, &mut BgCache::default());
+            for y in 0..h {
+                for x in 0..w {
+                    let (lx, ly) = (x as i32 - rx, y as i32 - ry);
+                    let inside = lx >= 0 && ly >= 0 && (lx as usize) < rw && (ly as usize) < rh;
+                    let got = px[y * w + x];
+                    if !inside || !clip.contains(x as f32 + 0.5, y as f32 + 0.5) {
+                        assert_eq!(got, BACK, "escreveu fora em ({x},{y}) de {rx},{ry}");
+                        continue;
+                    }
+                    // Longe dos cantos: o pixel do fundo, sem mistura.
+                    let corner = |v: i32, n: usize| (v as f32) < radius || v as f32 >= n as f32 - radius;
+                    if !(corner(lx, rw) && corner(ly, rh)) {
+                        assert_eq!(got, alone[ly as usize * rw + lx as usize], "({x},{y}) de {rx},{ry}");
+                    } else if (lx, ly) == (0, 0) && radius > 4.0 {
+                        assert_eq!(got, BACK, "o canto não foi cortado");
+                    }
+                }
+            }
+        }
+        // Bordas em fração de pixel: cobertura parcial, e ainda dentro do retângulo.
+        let mut px = vec![BACK; w * h];
+        fill_rect(&mut Canvas::new(w, h, &mut px), RectF::new(10.5, 10.5, 20.0, 20.0), 0.0, Some(&art), 3.0, 1.0, &mut BgCache::default());
+        assert!(px[15 * w + 10] != BACK && px[15 * w + 9] == BACK && px[15 * w + 30] != BACK && px[15 * w + 31] == BACK);
+        // Retângulos impossíveis não desenham nem alocam à toa.
+        for bad in [
+            RectF::new(0.0, 0.0, 0.0, 10.0),
+            RectF::new(0.0, 0.0, -5.0, 10.0),
+            RectF::new(f32::NAN, 0.0, 10.0, 10.0),
+            RectF::new(0.0, 0.0, f32::INFINITY, 10.0),
+        ] {
+            let mut px = vec![BACK; 16 * 16];
+            let mut c = BgCache::default();
+            fill_rect(&mut Canvas::new(16, 16, &mut px), bad, 4.0, Some(&art), 3.0, 1.0, &mut c);
+            assert!(px.iter().all(|&p| p == BACK) && c.rows.is_empty(), "{bad:?}");
+        }
     }
 
     /// O ângulo de um tempo de dias continua andando em passos finos (B15).

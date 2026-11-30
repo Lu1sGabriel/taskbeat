@@ -347,6 +347,8 @@ struct St {
     /// Relógio do fundo animado. `f64`: em `f32` passa a andar aos trancos depois
     /// de ~36 h em tela cheia (B15).
     bg_clock: f64,
+    /// O fundo animado desta janela (solto com ela escondida e ao sair da tela cheia).
+    bg: crate::lyrics_bg::BgCache,
     bg_frame: Instant,
     /// Capa em alta resolução (tela cheia), da música com este título.
     hires: Option<(String, Arc<Image>)>,

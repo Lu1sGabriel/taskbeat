@@ -224,6 +224,7 @@ pub(super) fn run(shared: Arc<Shared>) {
         mon: None,
         fullscreen: false,
         bg_clock: 0.0,
+        bg: Default::default(),
         bg_frame: now,
         hires: None,
         hires_asked: None,
@@ -436,6 +437,7 @@ impl St {
             self.drag = None;
             self.change = None;
             self.hires = None;
+            self.bg = Default::default();
             view::forget();
             crate::system::trim_memory();
         }
@@ -584,6 +586,7 @@ impl St {
         self.set_mixer(false);
         if !on {
             self.hires = None;
+            self.bg = Default::default();
             view::forget();
         }
         self.update_visibility();

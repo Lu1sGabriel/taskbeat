@@ -1512,7 +1512,7 @@ fn looks_sheet() {
                 frame,
                 s: SC,
             };
-            crate::lyrics_view::draw(cv, &mut tr, &g, &v);
+            crate::lyrics_view::draw(cv, &mut tr, &g, &v, &mut Default::default());
         });
         layers.push((x0 - ui::SHADOW_MARGIN * SC, y - 10.0 * SC, lyr_img));
     }

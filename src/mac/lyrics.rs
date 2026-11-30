@@ -197,6 +197,8 @@ struct Overlay {
     /// Relógio do fundo animado. `f64`: em `f32` passa a andar aos trancos depois
     /// de ~36 h em tela cheia (B15).
     bg_clock: f64,
+    /// O fundo animado desta janela (solto com ela escondida; ao fechar, cai junto).
+    bg: crate::lyrics_bg::BgCache,
     last_sig: Option<u64>,
     ignoring: bool,
 }
@@ -293,6 +295,7 @@ impl Overlay {
             icons: IconAnims::default(),
             play_override: None,
             bg_clock: 0.0,
+            bg: Default::default(),
             last_sig: None,
             ignoring: false,
         };
@@ -535,6 +538,7 @@ impl Overlay {
             self.change = None;
             self.fetcher = None;
             self.buf = Vec::new();
+            self.bg = Default::default();
             view::forget();
         }
         self.sync_timer();
@@ -914,7 +918,7 @@ impl Overlay {
                 frame: LyricFrame { lyrics: &self.lyrics, lines: &self.lines, focus, scroll: self.scroll },
                 s,
             };
-            view::draw(&mut cv, &mut self.tr, &geo, &v);
+            view::draw(&mut cv, &mut self.tr, &geo, &v, &mut self.bg);
         }
         let Some(img) = gfx::to_cgimage(std::mem::take(&mut self.buf), w, h) else { return };
         let bs = self.bs as f64;

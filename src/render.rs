@@ -469,7 +469,7 @@ impl RectF {
         let y1 = self.bottom().min(o.bottom());
         RectF::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn is_empty(&self) -> bool {
         self.w <= 0.0 || self.h <= 0.0
     }
@@ -830,6 +830,35 @@ impl<'a> Canvas<'a> {
                 if cov > 0.0 {
                     let (c, a) = f(cx, cy);
                     self.blend(px, py, c, cov * a);
+                }
+            }
+        }
+    }
+
+    /// Retângulo arredondado pintado com linhas **opacas** prontas: `row(y, x, out)`
+    /// devolve em `out` os pixels a partir de (x, y). O miolo é escrito direto; nas
+    /// bordas, um pixel por vez com a cobertura. Nunca sai do recorte.
+    #[cfg(any(windows, target_os = "macos"))]
+    pub fn fill_rrect_rows(&mut self, rect: RectF, radius: f32, mut row: impl FnMut(usize, usize, &mut [u32])) {
+        let (hx, hy) = (rect.w * 0.5, rect.h * 0.5);
+        let (mx, my) = (rect.cx(), rect.cy());
+        let r = radius.min(hx).min(hy).max(0.0);
+        let (px0, py0, px1, py1) = self.bounds(rect.x, rect.y, rect.right(), rect.bottom());
+        for py in py0..py1 {
+            let cy = py as f32 + 0.5;
+            let qy = (cy - my).abs() - (hy - r);
+            let (ia, ib) = inner_half(hx, r, qy, 0.5).map(|h| span(mx, h, px0, px1)).unwrap_or((px1, px1));
+            let line = py * self.w;
+            if ib > ia {
+                row(py, ia, &mut self.px[line + ia..line + ib]);
+            }
+            for px in (px0..ia).chain(ib.max(ia)..px1) {
+                let cov = rrect_cov((px as f32 + 0.5 - mx).abs() - (hx - r), qy, r);
+                if cov > 0.0 {
+                    let mut one = [0u32];
+                    row(py, px, &mut one);
+                    let d = &mut self.px[line + px];
+                    *d = over(*d, scale_px(one[0], (cov * 255.0 + 0.5) as u32));
                 }
             }
         }

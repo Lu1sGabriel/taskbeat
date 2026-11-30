@@ -454,6 +454,8 @@ struct Ui {
     /// Texto da prévia da letra (escala da prévia × tamanho da janela da letra):
     /// à parte, para a troca de escala não apagar o cache a cada quadro.
     lyrics_text: TextRenderer,
+    /// Fundo animado da miniatura da tela cheia.
+    lyrics_bg: crate::lyrics_bg::BgCache,
     t0: Instant,
     colors: Option<(Palette, Colors)>,
     view: Option<(LayoutKey, Rc<View>)>,
@@ -546,6 +548,7 @@ impl Ui {
             text,
             preview_text: TextRenderer::new(),
             lyrics_text: TextRenderer::new(),
+            lyrics_bg: Default::default(),
             t0: Instant::now(),
             colors: None,
             view: None,

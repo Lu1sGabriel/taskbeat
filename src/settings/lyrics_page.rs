@@ -548,7 +548,8 @@ pub(super) fn draw_preview(ctx: &mut DrawCtx, r: RectF, p: &LyricsPreview, tools
             s: zs,
         };
         let mut sub = SubCanvas::new(r.cx() - g.w / 2.0, r.y + 4.0 * s, g.w, g.h);
-        view::draw(&mut sub.canvas(), tr, &g, &v);
+        // Nunca na tela cheia: o fundo animado não é usado.
+        view::draw(&mut sub.canvas(), tr, &g, &v, &mut Default::default());
         // Desligada: a janela de exemplo apagada (a faixa embaixo diz como ligar).
         if lc.show {
             sub.commit(cv);
@@ -560,8 +561,9 @@ pub(super) fn draw_preview(ctx: &mut DrawCtx, r: RectF, p: &LyricsPreview, tools
     });
 }
 
-/// Tela cheia da letra em miniatura (no retângulo `r`), com o fundo animado.
-pub(super) fn draw_fullscreen_preview(ctx: &mut DrawCtx, r: RectF, p: &LyricsPreview) {
+/// Tela cheia da letra em miniatura (no retângulo `r`), com o fundo animado (`bg`,
+/// da janela das configurações).
+pub(super) fn draw_fullscreen_preview(ctx: &mut DrawCtx, r: RectF, p: &LyricsPreview, bg: &mut crate::lyrics_bg::BgCache) {
     let DrawCtx { cv, tr, s } = ctx;
     let s = *s;
     let LyricsPreview { cfg, colors, media, pb, t } = *p;
@@ -597,7 +599,7 @@ pub(super) fn draw_fullscreen_preview(ctx: &mut DrawCtx, r: RectF, p: &LyricsPre
             s: fs,
         };
         let mut sub = SubCanvas::new(r.x, r.y, r.w, r.h);
-        view::draw(&mut sub.canvas(), tr, &g, &v);
+        view::draw(&mut sub.canvas(), tr, &g, &v, bg);
         let rad = crate::look::Style::of(cfg).scale(8.0 * s);
         let mut clip = sub;
         // Cantos do "monitor".

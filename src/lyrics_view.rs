@@ -10,6 +10,7 @@
 use crate::config::{CardStyle, Config, Size3};
 use crate::lyrics::config::{Background, Layout, LyricsConfig};
 use crate::lyrics::{Line, Lyrics};
+use crate::lyrics_bg::BgCache;
 use crate::render::{Canvas, Colors, Edges, RectF, Rgb};
 use crate::shared::MediaInfo;
 use crate::text::*;
@@ -513,11 +514,11 @@ thread_local! {
     static BG: RefCell<Option<Cached>> = const { RefCell::new(None) };
 }
 
-/// Solta o que fica guardado entre quadros (a janela escondeu).
+/// Solta o que fica guardado entre quadros (a janela escondeu). O `BgCache` é da
+/// janela, que o solta junto.
 pub fn forget() {
     BG.with(|b| *b.borrow_mut() = None);
     FS_LEFT.with(|c| c.borrow_mut().clear());
-    crate::lyrics_bg::forget();
     ui::forget_layers(ui::LayerTag::Card);
 }
 
@@ -1312,12 +1313,13 @@ pub fn draw_guides(cv: &mut Canvas, tr: &mut TextRenderer, slots: &[(RectF, &str
     }
 }
 
-/// Desenha a sobreposição inteira.
-pub fn draw(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View) {
+/// Desenha a sobreposição inteira. `bg`: o fundo da tela cheia, guardado entre os
+/// quadros por quem chama (um por janela; fora da tela cheia não é usado).
+pub fn draw(cv: &mut Canvas, tr: &mut TextRenderer, g: &Geo, v: &View, bg: &mut BgCache) {
     let th = theme(v.card_cfg, v.lc, v.colors, v.media);
     if g.fullscreen {
         let mix = v.change.map(|(_, p)| p).unwrap_or(1.0);
-        crate::lyrics_bg::fill(cv, v.media.art.as_deref(), v.bg_time, mix);
+        crate::lyrics_bg::fill(cv, v.media.art.as_deref(), v.bg_time, mix, bg);
         fullscreen(cv, tr, g, v, &th);
         return;
     }
@@ -1571,7 +1573,7 @@ mod tests {
                     frame,
                     s,
                 };
-                draw(&mut cv, &mut tr, &g, &v);
+                draw(&mut cv, &mut tr, &g, &v, &mut BgCache::default());
             }
             save(&format!("{name}.png"), w, h, &px);
         }
@@ -1605,7 +1607,7 @@ mod tests {
                 frame,
                 s: 1.0,
             };
-            draw(&mut cv, &mut tr1, &g, &v);
+            draw(&mut cv, &mut tr1, &g, &v, &mut BgCache::default());
         }
         save("fullscreen.png", w, h, &px);
     }
