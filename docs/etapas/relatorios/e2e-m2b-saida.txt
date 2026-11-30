@@ -1,0 +1,26 @@
+Versão instalada: 1.4.2; nova: 1.4.3; inválidas: 1.4.4
+[ok  ] pop-up aparece com a versão nova 
+[ok  ] captura do pop-up (C:\Users\USUARIO\AppData\Local\Temp\claude\aba01c4376837a9c\a0b66fcc-15b2-4273-bef1-2780a278a553\scratchpad\e2e\shots\1-oferta.png)
+[ok  ] captura instalando (C:\Users\USUARIO\AppData\Local\Temp\claude\aba01c4376837a9c\a0b66fcc-15b2-4273-bef1-2780a278a553\scratchpad\e2e\shots\2-instalando.png)
+[ok  ] versão antiga fecha 
+[ok  ] versão nova abre sozinha 
+[ok  ] exe instalado é o novo 
+[ok  ] "Apps instalados" com a versão nova (1.4.3)
+[ok  ] aviso "atualizado" na versão nova 
+[ok  ] captura atualizado (C:\Users\USUARIO\AppData\Local\Temp\claude\aba01c4376837a9c\a0b66fcc-15b2-4273-bef1-2780a278a553\scratchpad\e2e\shots\3-atualizado.png)
+[ok  ] Taskbeat.old apagado na abertura 
+[ok  ] licenças gravadas pela versão nova 
+[ok  ] extensão registrada só nas chaves de teste 
+[ok  ] download apagado depois de instalar 
+[ok  ] registro: instalado e atualizado 
+[ok  ] recusa: exe alterado depois de assinado (1.4.4: Taskbeat-Setup-1.4.4.exe: assinatura inválida; não instala)
+[ok  ]   nada instalado (exe alterado depois de assinado) 
+[ok  ] recusa: sem .sig (1.4.4: Taskbeat-Setup-1.4.4.exe: sem Taskbeat-Setup-1.4.4.exe.sig: não instala)
+[ok  ]   nada instalado (sem .sig) 
+[ok  ] recusa: assinado por outra chave (1.4.4: Taskbeat-Setup-1.4.4.exe: assinatura inválida; não instala)
+[ok  ]   nada instalado (assinado por outra chave) 
+[ok  ] recusa: exe antigo com o .sig de outra versão (1.4.4: Taskbeat-Setup-1.4.4.exe: assinatura inválida; não instala)
+[ok  ]   nada instalado (exe antigo com o .sig de outra versão) 
+[ok  ] registro de verdade igual (extensão, Run, "Apps instalados") 
+
+23 de 23 conferências ok. Capturas e registros: C:\Users\USUARIO\AppData\Local\Temp\claude\aba01c4376837a9c\a0b66fcc-15b2-4273-bef1-2780a278a553\scratchpad\e2e
