@@ -11,11 +11,14 @@ use crate::render::{Canvas, Image, RectF, Rgb};
 /// Mola com integração exata: `step` usa a solução fechada, então um passo de
 /// 5 s (o PC dormiu) é tão certo quanto 300 de 1/60 s, e 60, 120 ou 144 quadros por
 /// segundo passam pela mesma curva. Mudar o alvo no meio mantém a velocidade.
+///
+/// Os campos são privados: toda entrada passa por uma função que recusa NaN e
+/// infinito, então `x`, `v` e `target` são sempre finitos.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring {
-    pub x: f32,
-    pub v: f32,
-    pub target: f32,
+    x: f32,
+    v: f32,
+    target: f32,
     /// Frequência (rad/s); infinita: vai direto ao alvo.
     omega: f32,
     /// Amortecimento: 1 = crítico (não passa do alvo); menos que 1 passa e volta.
@@ -29,7 +32,9 @@ impl Spring {
     /// ω·resposta em que a mola crítica, saindo do repouso, fez 95% do caminho:
     /// a raiz de (1 + u)·e^(−u) = 0,05.
     const U95: f32 = 4.744;
-    /// Daqui em diante (ω·dt), e^(−ω·dt) é menor que 1e-17: já chegou.
+    /// Daqui em diante (ζ·ω·dt), o envelope e^(−ζ·ω·dt) que multiplica o que falta
+    /// é menor que 5e-18, nos dois ramos: já chegou. (Sem o ζ, com ζ baixo o corte
+    /// pularia: em ω·dt = 40 com ζ = 0,05, ainda faltam e^(−2) ≈ 14%.)
     const U_END: f32 = 40.0;
     /// A resposta mais lenta (s): mais que isso vira isso, para a mola sempre parar
     /// (o movimento mais lento do app fica abaixo de 2 s).
@@ -39,9 +44,10 @@ impl Spring {
     /// O menor `eps`: o quadrado dele ainda é um `f32` normal.
     const EPS_MIN: f32 = 1e-6;
 
-    /// Parada em `x`, crítica, com 95% do caminho em `response` s. `eps` zero,
-    /// negativo ou não finito vira `EPS_MIN`.
+    /// Parada em `x`, crítica, com 95% do caminho em `response` s. `x` não finito
+    /// vira 0; `eps` zero, negativo ou não finito vira `EPS_MIN`.
     pub fn new(x: f32, response: f32, eps: f32) -> Self {
+        let x = if x.is_finite() { x } else { 0.0 };
         let eps = if eps.is_finite() && eps > Self::EPS_MIN { eps } else { Self::EPS_MIN };
         let mut s = Self { x, v: 0.0, target: x, omega: f32::INFINITY, zeta: 1.0, eps };
         s.respond(response);
@@ -55,10 +61,15 @@ impl Spring {
     }
 
     /// Frequência (rad/s) e amortecimento à mão. ω zero, negativo ou NaN: na hora;
-    /// abaixo de `OMEGA_MIN`, ele.
+    /// abaixo de `OMEGA_MIN`, ele. ζ fica entre 0,05 e 1; NaN vira 1 (crítico).
     pub fn tune(&mut self, omega: f32, zeta: f32) {
         self.omega = if omega > 0.0 { omega.max(Self::OMEGA_MIN) } else { f32::INFINITY };
-        self.zeta = if zeta > 0.05 { zeta.min(1.0) } else { 0.05 };
+        self.zeta = if zeta.is_nan() { 1.0 } else { zeta.clamp(0.05, 1.0) };
+    }
+
+    /// A posição.
+    pub fn x(&self) -> f32 {
+        self.x
     }
 
     /// Muda o alvo; a posição e a velocidade continuam.
@@ -68,8 +79,9 @@ impl Spring {
         }
     }
 
-    /// Para em `x`.
+    /// Para em `x`; não finito: para no alvo.
     pub fn snap(&mut self, x: f32) {
+        let x = if x.is_finite() { x } else { self.target };
         (self.x, self.v, self.target) = (x, 0.0, x);
     }
 
@@ -94,7 +106,7 @@ impl Spring {
         }
         let (w, y0, v0) = (self.omega, self.x - self.target, self.v);
         let u = w * dt;
-        if u.is_nan() || u > Self::U_END {
+        if u.is_nan() || self.zeta * u > Self::U_END {
             self.snap(self.target);
             return false;
         }
@@ -449,6 +461,81 @@ mod tests {
             s.respond(f32::INFINITY);
             assert!(!s.step(1.0 / 60.0));
             assert_eq!((s.x, s.v, s.moving()), (1.0, 0.0, false), "ζ {zeta}");
+        }
+    }
+
+    /// NaN e ±infinito em cada entrada pública não deixam o estado fora dos
+    /// finitos, e a mola continua parando.
+    #[test]
+    fn mola_recusa_nan_por_fora() {
+        let finite = |s: &Spring, what: &str| {
+            assert!(s.x.is_finite() && s.v.is_finite() && s.target.is_finite(), "{what}: {s:?}");
+        };
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            for zeta in [1.0f32, 0.465] {
+                let moving = || {
+                    let mut s = from_rest(zeta);
+                    s.step(0.05);
+                    s
+                };
+                let s = Spring::new(bad, 0.2, 1e-3);
+                finite(&s, "new(x)");
+                assert!(!s.moving());
+                for s in [Spring::new(0.0, bad, 1e-3), Spring::new(0.0, 0.2, bad)] {
+                    finite(&s, "new(resposta, eps)");
+                }
+                let mut s = moving();
+                s.snap(bad);
+                finite(&s, "snap");
+                assert_eq!((s.x, s.moving()), (1.0, false), "snap({bad}) para no alvo");
+                let mut s = moving();
+                s.set(bad);
+                finite(&s, "set");
+                assert_eq!(s.target, 1.0);
+                let mut s = moving();
+                s.respond(bad);
+                finite(&s, "respond");
+                let mut s = moving();
+                s.tune(bad, bad);
+                finite(&s, "tune");
+                let mut s = moving();
+                s.tune(Spring::U95 / 0.2, bad);
+                finite(&s, "tune(ζ)");
+                let mut s = moving();
+                s.step(bad);
+                finite(&s, "step");
+                for s in [moving(), Spring::new(bad, bad, bad)] {
+                    let mut s = s;
+                    s.snap(bad);
+                    s.set(bad);
+                    s.respond(bad);
+                    s.tune(bad, bad);
+                    s.step(bad);
+                    finite(&s, "tudo");
+                    let end = settle(s).unwrap_or_else(|| panic!("{bad}, ζ {zeta}: não parou"));
+                    finite(&end, "fim");
+                    assert!(!end.moving());
+                }
+            }
+        }
+        // ζ NaN vira crítico.
+        let mut s = from_rest(1.0);
+        s.tune(Spring::U95 / 0.2, f32::NAN);
+        assert_eq!(s.zeta, 1.0);
+    }
+
+    /// Um passo longo é igual a vários curtos também com ζ baixo: o corte em
+    /// `U_END` não pula o fim da curva.
+    #[test]
+    fn mola_passo_longo_sem_salto() {
+        for zeta in [1.0f32, 0.465, 0.05] {
+            let dt = 45.0 / (Spring::U95 / 0.2);
+            let (mut one, mut many) = (from_rest(zeta), from_rest(zeta));
+            one.step(dt);
+            for _ in 0..9 {
+                many.step(dt / 9.0);
+            }
+            assert!((one.x - many.x).abs() < 1e-3, "ζ {zeta}: {one:?} {many:?}");
         }
     }
 

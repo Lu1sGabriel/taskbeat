@@ -228,8 +228,8 @@ impl CardMotion {
     /// Fechando: já sumiu (atrás da barra, ou apagado)?
     fn gone(&self) -> bool {
         match self.style {
-            CardAnim::Slide => self.dy.x >= 1.0,
-            _ => self.alpha.x <= GONE,
+            CardAnim::Slide => self.dy.x() >= 1.0,
+            _ => self.alpha.x() <= GONE,
         }
     }
 
@@ -257,12 +257,12 @@ impl CardMotion {
             }
             At::Moving => {}
         }
-        let mut p = Pose { scale: self.scale.x, alpha: self.alpha.x.clamp(0.0, 1.0), ..Pose::REST };
+        let mut p = Pose { scale: self.scale.x(), alpha: self.alpha.x().clamp(0.0, 1.0), ..Pose::REST };
         match self.style {
-            CardAnim::Smooth => p.dy = tb * self.dy.x,
+            CardAnim::Smooth => p.dy = tb * self.dy.x(),
             // Passou da borda: escondido do mesmo jeito.
-            CardAnim::Slide => (p.clip, p.dy) = (true, tb * self.dy.x.min(1.0) * ctx.travel),
-            CardAnim::Rise | CardAnim::Drop => p.dy = self.dy.x,
+            CardAnim::Slide => (p.clip, p.dy) = (true, tb * self.dy.x().min(1.0) * ctx.travel),
+            CardAnim::Rise | CardAnim::Drop => p.dy = self.dy.x(),
             CardAnim::Pop => {
                 p.origin = Origin::Anchor;
                 (p.glow, p.ring) = glow(self.glow);
