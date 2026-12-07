@@ -145,16 +145,20 @@ impl CardMotion {
         hi
     }
 
-    /// Avança `dt` segundos rumo a aberto ou fechado. `dt` não finito ou ≤ 0 não anda;
-    /// com o card parado, também não o tira do repouso.
+    /// Avança `dt` segundos rumo a aberto ou fechado. `dt` não finito ou ≤ 0 vale 0: o
+    /// pedido de abrir ou fechar conta (o card sai do repouso, ou inverte, na pose de
+    /// partida), mas nada anda. Isso não depende do limite de `dt` do `frame_loop`.
     pub fn step(&mut self, open: bool, dt: f32, style: CardAnim, speed: AnimSpeed, which: Which) {
-        if self.at != At::Moving && !(dt.is_finite() && dt > 0.0) {
-            return;
-        }
-        // Saindo do repouso, o primeiro passo vale no máximo um quadro: o anterior
-        // pode ter sido há muito (parado, o app desenha a 4 fps) e a animação
-        // começaria pela metade.
-        let dt = if self.at == At::Moving { dt } else { dt.min(1.0 / 60.0) };
+        let dt = if !(dt.is_finite() && dt > 0.0) {
+            0.0
+        } else if self.at == At::Moving {
+            dt
+        } else {
+            // Saindo do repouso, o primeiro passo vale no máximo um quadro: o anterior
+            // pode ter sido há muito (parado, o app desenha a 4 fps) e a animação
+            // começaria pela metade.
+            dt.min(1.0 / 60.0)
+        };
         self.run(open, dt, style, speed, which);
     }
 
@@ -565,11 +569,23 @@ mod tests {
             for dt in [0.0f32, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
                 m.step(true, dt, style, AnimSpeed::Normal, Which::Card);
                 assert_eq!(m, before, "{style:?} andou com {dt}");
-                // Parado, fechado ou aberto, também não sai do repouso.
+                // Parado, fechado ou aberto: o pedido conta e o card fica na pose de
+                // partida (posição e velocidade de quem ainda não andou).
                 for (open, rest) in [(true, CardMotion::closed(style)), (false, CardMotion::at(true, 9.0, style, AnimSpeed::Normal, Which::Card))] {
                     let mut r = rest;
                     r.step(open, dt, style, AnimSpeed::Normal, Which::Card);
-                    assert_eq!(r, rest, "{style:?} saiu do repouso com {dt}");
+                    let start = CardMotion::at(open, 0.0, style, AnimSpeed::Normal, Which::Card);
+                    assert_eq!(r, start, "{style:?} {open} com {dt}");
+                    assert_ne!(r.at, rest.at, "{style:?} {open}: o pedido se perdeu com {dt}");
+                    if style == CardAnim::None {
+                        assert_eq!(r.visible(), open);
+                    } else {
+                        // Em movimento, mas sem ter andado: mais um `dt` inválido não muda nada.
+                        assert!(r.moving(), "{style:?} {open}");
+                        let again = r;
+                        r.step(open, dt, style, AnimSpeed::Normal, Which::Card);
+                        assert_eq!(r, again, "{style:?} {open}: andou com {dt}");
+                    }
                 }
             }
             // Os que só mexem posição e opacidade não pedem a camada escalada nunca.
