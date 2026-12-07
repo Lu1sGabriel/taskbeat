@@ -1387,10 +1387,12 @@ mod tests {
     /// "Restaurar padrões" não rebaixa a `version` de um arquivo mais novo.
     #[test]
     fn restaurar_padroes_mantem_a_version() {
-        let c = Config { version: 7, login_default_applied: true, width: 300, ..Config::default() };
+        // Uma versão mais nova que esta, qualquer que seja a desta.
+        let newer = super::CONFIG_VERSION + 1;
+        let c = Config { version: newer, login_default_applied: true, width: 300, ..Config::default() };
         let r = c.reset_keeping();
-        assert_eq!((r.version, r.login_default_applied, r.width), (7, true, Config::default().width));
-        assert_eq!(r, Config { version: 7, login_default_applied: true, ..Config::default() });
+        assert_eq!((r.version, r.login_default_applied, r.width), (newer, true, Config::default().width));
+        assert_eq!(r, Config { version: newer, login_default_applied: true, ..Config::default() });
         // As marcas ficam como estão, ligadas ou não.
         let c = Config { onboarding_done: true, idle_widget: IdleWidget::Hidden, ..Config::default() };
         let r = c.reset_keeping();
@@ -1402,10 +1404,11 @@ mod tests {
     /// `version` e religava o tutorial.
     #[test]
     fn botao_restaurar_mantem_a_version() {
-        let mut c = Config { version: 7, onboarding_done: true, width: 300, language: Language::Es, ..Config::default() };
+        let newer = super::CONFIG_VERSION + 1;
+        let mut c = Config { version: newer, onboarding_done: true, width: 300, language: Language::Es, ..Config::default() };
         c.restore_defaults();
         let language = if cfg!(target_os = "macos") { Language::Es } else { Language::Auto };
-        assert_eq!(c, Config { version: 7, onboarding_done: true, language, ..Config::default() });
+        assert_eq!(c, Config { version: newer, onboarding_done: true, language, ..Config::default() });
         // Sem a marca do "abrir ao iniciar", ela não aparece ligada.
         assert!(!c.login_default_applied);
     }
