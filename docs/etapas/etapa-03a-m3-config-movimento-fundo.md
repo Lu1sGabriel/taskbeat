@@ -173,11 +173,11 @@ pose no mesmo instante; prévia = card quadro a quadro. O
 
 ## Pronto (definição desta etapa)
 
-- [ ] **Suíte inteira verde, uma por vez:** `cargo fmt --all --check`; testes em debug
+- [x] **Suíte inteira verde, uma por vez:** `cargo fmt --all --check`; testes em debug
       e release no Windows; clippy sem aviso no Windows (também `--features e2e`) e no
       `aarch64-apple-darwin`; WSL em debug e release, e clippy; CI dos três no `m3a`
-      (a suíte local está verde; **a CI não rodou**: no `m3a` ela só roda por
-      `workflow_dispatch`, que pede o `gh` autenticado; ver o relatório).
+      (CI verde nos três no `97235d9`, por `workflow_dispatch`; o `deny (advisories)`,
+      que não bloqueia, falhou pelo `serde_json` 1.0.154: ver o relatório).
 - [x] Capturas determinísticas (método da 2c): iguais às da base em tudo, menos nos
       quadros **do meio** das animações. O card parado não muda um pixel.
 - [x] Custo do quadro e p95 ao abrir e fechar, antes e depois, com A/A; alocações

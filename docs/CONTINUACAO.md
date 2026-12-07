@@ -93,8 +93,11 @@ corrigido (`4ba5693`). Depois, três correções pedidas pela sessão pai e apro
 pelo dono: restaurar padrões testado pelo caminho dos botões, a mola sempre para e
 nenhuma entrada deixa NaN nela (`17da099`, `d5e6179`, `7e65421`), e três pequenas dos revisores da sessão pai
 (`1848671`, `2948757`, `07359e1`) e da rodada 2 deles (`015e1e3`, `b87cc1f`); os
-revisores aprovaram a 3a por consenso; 203 testes no Windows e 143 no WSL. **A CI não rodou** no código desta sessão: no `m3a` ela só roda por
-`workflow_dispatch`, e o `gh` não estava autenticado. Detalhes em
+revisores aprovaram a 3a por consenso; 203 testes no Windows e 143 no WSL. **CI verde nos três no `97235d9`**
+(Windows 47831550126, Linux 47831555470, macOS 47831561682, por `workflow_dispatch`). O
+`deny (advisories)` do Linux, que não bloqueia, falhou por RUSTSEC-2026-0649 e 0650 no
+`serde_json` 1.0.154, que não atingem o Taskbeat (só com a feature `raw_value`). Subir
+para `>= 1.0.157` fica para um PR próprio de dependência, fora da 3a. Detalhes em
 `docs/etapas/relatorios/etapa-03a-relatorio.md`.
 
 ## 5. Decisões do dono que valem

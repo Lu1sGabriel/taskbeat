@@ -4,8 +4,10 @@
   correções pedidas pela sessão pai: a leitura do diff, aprovada pelo dono, e as duas
   rodadas dos 3 revisores dela, que aprovaram a 3a na segunda. Mais os commits de docs. Tudo enviado por
   fast-forward de `c463fc7`, sem forçar. Nada de PR, merge, tag ou release.
-- **A CI não rodou** no código desta sessão: no `m3a` ela só roda disparada à mão, e o
-  `gh` daqui não está autenticado. A suíte local está verde nos dois lados.
+- **CI verde nos três sistemas no `97235d9`** (o código é o do `b87cc1f`), disparada à mão
+  pela sessão pai depois do `gh auth login` do dono. O `deny (advisories)` do Linux, que
+  não bloqueia, falhou por dois avisos do `serde_json` que não atingem o Taskbeat (ver
+  "CI no `m3a`"). A suíte local está verde nos dois lados.
 - **A 3a está feita e espera o aceite do dono.** A sessão 2 (06 e 07/12/2026) fez o
   PR-41b; a sessão 1 (30/11/2026) está mais abaixo, como foi escrita.
 - Marcas: [medido] saiu de execução nesta máquina; [conta] foi calculado; [dedução] não
@@ -325,19 +327,17 @@ tentavam refutar. 16 agentes.
 - Ninguém olhou o app rodando com os olhos; as medições rodaram o app, mas só contaram
   quadros.
 - 120 e 144 Hz só em teste (a máquina é de 60 Hz).
-- **CI dos três sistemas** no código desta sessão (`4ba5693` a `b87cc1f`): não rodou
-  (ver "CI no `m3a`").
 - As correções depois do `d0d824a` não passaram pelas capturas nem pela medição de
   custo: o despejo das poses mostra que o movimento não muda, e o caminho de desenho é
   o mesmo.
-- **Capturas do Mac contra a base:** não comparadas (sem CI nesta sessão; os artefatos
-  também pedem o `gh` autenticado).
+- **Capturas do Mac contra a base:** não comparadas. A CI do Mac rodou, mas ninguém
+  baixou os artefatos dela para comparar com os da base.
 
 ### Decisões minhas além da letra do pedido
 
 - Enviei primeiro o `4ba5693` ao `m3a` e o commit dos docs depois, para a ponta do push
-  de código não ter `[skip ci]`. Não fez diferença: o push no `m3a` não dispara a CI
-  (ver "CI no `m3a`").
+  de código não ter `[skip ci]`. Não fez diferença: o push no `m3a` não dispara a CI,
+  que só roda à mão (ver "CI no `m3a`").
 - A identidade do git não está configurada nesta máquina; os commits usam
   `-c user.name/user.email` com o mesmo autor do histórico, sem gravar na config.
 - A miniatura das configurações começa no cartão fechado do estilo, como a base (o
@@ -345,21 +345,36 @@ tentavam refutar. 16 agentes.
 
 ### CI no `m3a`
 
-**Não rodou no código desta sessão (`4ba5693` a `b87cc1f`).** Os workflows do Windows, do Linux e do macOS rodam por push só
-em `main`, `linux` e `macos`, por pull request ou por `workflow_dispatch`; as rodadas do
-`m3a` no `c463fc7` foram todas por `workflow_dispatch` [conferido pela API pública do
-GitHub]. Aqui o `gh` não está autenticado (`gh auth status`: sem login), e o `gh auth
-login` é do dono, então não disparei. O push do `m3a` não disparou nenhuma rodada
-[conferido: nenhuma rodada com o `4ba5693` vários minutos depois].
+No `m3a` a CI só roda à mão. Os workflows do Windows, do Linux e do macOS rodam por push
+só em `main`, `linux` e `macos`, por pull request ou por `workflow_dispatch`; o push do
+`m3a` não dispara nada [conferido pela API pública do GitHub]. Nesta sessão o `gh` não
+estava autenticado. Depois do `gh auth login` do dono, a sessão pai disparou os três por
+`workflow_dispatch` no `97235d9`. O código dele é o do `b87cc1f`: os commits depois são só
+de docs.
 
-Para rodar, com o `gh` autenticado:
+**Resultado no `97235d9`** [conferido pela sessão pai com `gh run view`]:
+
+| Sistema | Run | Resultado |
+|---|---|---|
+| Windows | 47831550126 | success (build) |
+| Linux | 47831555470 | success: build, shots e `deny (bans licenses sources)` passaram; `deny (advisories)` falhou (job com `continue-on-error`) |
+| macOS | 47831561682 | success (build); o job `release` foi pulado, como deve ser num branch |
+
+**O `deny (advisories)`:** RUSTSEC-2026-0649 e RUSTSEC-2026-0650, no `serde_json`
+1.0.154; a correção é a 1.0.157 ou mais nova.
+- **Não atingem o Taskbeat** [lido pela sessão pai no fonte da crate]. O caminho do
+  `$serde_json::private::RawValue` no `de.rs` (linhas 1726 e 2292) está atrás de
+  `#[cfg(feature = "raw_value")]`. O projeto usa `serde_json = "1"` só com as features
+  padrão e não usa `RawValue` em `src/`.
+- **Fica para depois:** subir para `>= 1.0.157` (`cargo update -p serde_json`) num PR
+  próprio de dependência, fora da 3a. Valeria também para a `hotfix/1.4.3`, pelo host da
+  extensão que lê JSON do navegador; é decisão do dono.
+
+Para rodar de novo:
 
 ```powershell
 gh workflow run windows.yml --ref m3a; gh workflow run linux.yml --ref m3a; gh workflow run macos.yml --ref m3a
 ```
-
-Última CI verde no `m3a`: `c463fc7` (Windows 46462948280, Linux 46462963007, macOS
-46466059231).
 
 ## Sessão 1: PR-40, 42, 41a e o protótipo (30/11/2026)
 
