@@ -293,6 +293,7 @@ impl Overlay {
             volume: ((pb.volume * 1000.0) as u16, pb.muted),
             mixer: (self.shared.mixer_version.load(Ordering::Relaxed), (self.mixer_anim * 1000.0) as u16),
             tip: (tip_a * 255.0) as u8,
+            anim: self.flyout_anim.moving(),
         };
         if !moving && self.flyout.shown && self.flyout_sig == Some(sig) {
             // Parado, com as barras tocando: até ~30 quadros por segundo, cada

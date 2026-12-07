@@ -384,4 +384,8 @@ struct FlyoutSig {
     mixer: (u64, u16),
     /// Opacidade da dica do botão sob o mouse.
     tip: u8,
+    /// Abrindo ou fechando. Muda no quadro em que o card assenta, para a pose parada
+    /// ser desenhada: a mola para a até `eps` do alvo, e o último quadro em movimento
+    /// ainda pode estar escalado ou quase opaco.
+    anim: bool,
 }
