@@ -126,6 +126,11 @@ impl CardMotion {
         m
     }
 
+    /// Fechado e parado, no estilo `style` (o "Deslizar" fica atrás da barra).
+    pub fn closed(style: CardAnim) -> Self {
+        Self { style, ..Self::default() }
+    }
+
     /// Quanto leva (s) para assentar aberto, ou para sumir.
     pub fn time(open: bool, style: CardAnim, speed: AnimSpeed, which: Which) -> f32 {
         let done = |t| Self::at(open, t, style, speed, which).at != At::Moving;
@@ -291,7 +296,7 @@ pub fn timed_pose(style: CardAnim, speed: AnimSpeed, which: Which, t: f32, total
     let close = CardMotion::time(false, style, speed, which).min(total * 0.4);
     let leave = total - close;
     if t >= total {
-        return CardMotion { style, ..CardMotion::default() }.pose(ctx);
+        return CardMotion::closed(style).pose(ctx);
     }
     let mut m = CardMotion::at(true, t.min(leave), style, speed, which);
     if t > leave {

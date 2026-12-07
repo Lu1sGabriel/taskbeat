@@ -1171,7 +1171,7 @@ pub(super) fn demo_pose(cfg: &Config, t: f32, ctx: anim::Ctx) -> Pose {
     let closing = DEMO_GAP + CardMotion::time(true, style, speed, which) + DEMO_HOLD;
     // No instante do clique, o card ainda não andou.
     if t <= DEMO_GAP {
-        CardMotion::default().pose(ctx)
+        CardMotion::closed(style).pose(ctx)
     } else if t <= closing {
         CardMotion::at(true, t - DEMO_GAP, style, speed, which).pose(ctx)
     } else {
@@ -1293,6 +1293,8 @@ mod tests {
                 let cfg = Config { card_anim, anim_speed, ..Config::default() };
                 let closing = DEMO_GAP + CardMotion::time(true, card_anim, anim_speed, anim::Which::Card) + DEMO_HOLD;
                 let len = demo_len(&cfg);
+                // A volta começa e termina com o mesmo cartão fechado.
+                assert_eq!(demo_pose(&cfg, 0.0, ctx), demo_pose(&cfg, len, ctx), "{card_anim:?}");
                 for fps in [60.0f32, 144.0] {
                     // Os quadros do monitor, mais um em cada clique (o clique acorda o laço).
                     let mut times: Vec<f32> = (0..=(len * fps).ceil() as usize).map(|k| k as f32 / fps).chain([DEMO_GAP, closing]).collect();
