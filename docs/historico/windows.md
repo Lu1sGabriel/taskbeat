@@ -197,7 +197,11 @@ o "Estourar") dá a posição e a velocidade em qualquer `dt`, então um passo d
 curva. `respond(s)` põe 95% do caminho em `s` segundos, saindo do repouso (ω =
 4,744 / s). Mudar o alvo mantém a posição e a velocidade. Para quando a amplitude que
 falta (distância e velocidade juntas) é menor que o ε do canal; `dt` não finito ou
-≤ 0 não anda, e nada vira NaN.
+≤ 0 não anda, e nada vira NaN. Depois da leitura da sessão pai (`d5e6179`,
+`7e65421`): resposta não finita vale "na hora", a resposta vai até 10 s (ω mínimo),
+`eps` tem mínimo de 1e-6, os campos são privados e nenhuma entrada deixa NaN, e o corte
+do passo longo é em ζ·ω·dt; assim o repouso sempre chega. O movimento aprovado não
+mudou (as poses deram iguais).
 
 **PR-41b `feat(animacao): movimento por molas nos estilos do card`.** O `Toggle`
 (tempo normalizado com uma curva por estilo por cima) saiu. No lugar, o

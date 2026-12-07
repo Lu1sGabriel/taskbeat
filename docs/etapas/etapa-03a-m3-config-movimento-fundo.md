@@ -188,8 +188,7 @@ pose no mesmo instante; prévia = card quadro a quadro. O
 - [x] **Docs:** `docs/historico/`, regras no `CLAUDE.md`, este plano e as linhas
       erradas dos dois planos gerais (foco do card, `Toggle`, alias, `Mip`, páginas no
       M6, `idle_after_min`, `sources.toml`).
-- [ ] `graphify update .` (**não rodou:** o `graphify` não está instalado nesta máquina);
-      [x] commits `tipo(área): …` com o `Co-Authored-By`; `docs` com
+- [x] `graphify update .` (no `7e65421`); commits `tipo(área): …` com o `Co-Authored-By`; `docs` com
       `[skip ci]`.
 - [x] **Revisão:** um `Workflow` com 4 revisores e até 3 verificadores por achado, só
       leitura e sem testes: (1) compatibilidade da config e panics de dados externos;

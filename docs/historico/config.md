@@ -74,7 +74,8 @@ sobrescrito, NaN e infinito, `version = 6` mantida, migração já sanitizada,
   faixa). A memória e o arquivo agora ficam iguais e na faixa.
 - `fix(config): restaurar padrões não rebaixa a version`: `Config::reset_keeping`
   guarda a `version`, o `login_default_applied` e o `onboarding_done`. No Mac o
-  idioma também continua.
+  idioma também continua. Os dois botões passam por `Config::restore_defaults`
+  (`17da099`), para o teste pegar o caminho deles; o `reset_keeping` é privado.
 - `fix(config): arquivo ilegível não vira instalação nova`: só `NotFound` do
   arquivo **e** do nome antigo do app conta como instalação nova. Outro erro
   (travado, sem permissão): os padrões valem na memória, com `unread` (fora do

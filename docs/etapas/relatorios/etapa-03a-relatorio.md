@@ -1,9 +1,10 @@
 # Etapa 3a (PR-40, 42, 41a, 41b): relatório
 
-- Branch `m3a` = `4ba5693` (código) mais o commit dos docs desta sessão, enviados por
+- Branch `m3a`: o último código é o `7e65421` (três correções pedidas pela sessão pai
+  depois de ler o diff, aprovadas pelo dono), mais os commits de docs. Tudo enviado por
   fast-forward de `c463fc7`, sem forçar. Nada de PR, merge, tag ou release.
-- **A CI não rodou no `4ba5693`**: no `m3a` ela só roda disparada à mão, e o `gh` daqui
-  não está autenticado. A suíte local está verde nos dois lados.
+- **A CI não rodou** no código desta sessão: no `m3a` ela só roda disparada à mão, e o
+  `gh` daqui não está autenticado. A suíte local está verde nos dois lados.
 - **A 3a está feita e espera o aceite do dono.** A sessão 2 (06 e 07/12/2026) fez o
   PR-41b; a sessão 1 (30/11/2026) está mais abaixo, como foi escrita.
 - Marcas: [medido] saiu de execução nesta máquina; [conta] foi calculado; [dedução] não
@@ -21,7 +22,11 @@ meio mais longa que a de antes. Os parâmetros são os do protótipo, sem ajuste
 | `121de0f` | feat(animacao): movimento por molas nos estilos do card |
 | `d0d824a` | fix(animacao): prévia começa com o card fechado do estilo |
 | `4ba5693` | fix(animacao): card desenha a pose parada ao assentar (achado da revisão) |
-| (este) | docs: histórico, `CLAUDE.md`, planos, medições, `CONTINUACAO.md` e este relatório `[skip ci]` |
+| `de604d7` | docs: histórico, `CLAUDE.md`, planos, medições, `CONTINUACAO.md` e este relatório `[skip ci]` |
+| `17da099` | fix(config): botões de restaurar padrões passam por uma função testada |
+| `d5e6179` | fix(animacao): a mola sempre chega ao repouso |
+| `7e65421` | fix(animacao): nenhuma entrada deixa NaN na mola |
+| (este) | docs: graphify, as três correções e o relatório `[skip ci]` |
 
 ### O que mudou, por item
 
@@ -63,15 +68,48 @@ meio mais longa que a de antes. Os parâmetros são os do protótipo, sem ajuste
    (abrir e fechar dos cartões só pelo `card_motion`; mudar curva ou tempo pede GIFs e
    aprovação), plano da 3a marcado, os dois planos gerais (PR-41 e F5 feitos),
    `docs/medicoes/2.0-m3a.md` e o `CONTINUACAO.md` (6.1 resolvido, branches e etapas).
-6. **Suíte** (no `4ba5693`, uma por vez) [medido]:
-   - Windows: `cargo fmt --all --check`; `cargo test --locked` 199/199 em debug e em
-     `--release`; `cargo clippy --all-targets --locked` com `CARGO_BUILD_WARNINGS=deny`
-     sem aviso, também com `--features e2e` e com `--target aarch64-apple-darwin`.
-   - WSL (Ubuntu, `CARGO_TARGET_DIR` no ext4): `cargo test --locked` 139/139 em debug e
-     release; clippy sem aviso; fmt.
+6. **Suíte**, uma etapa por vez [medido]:
+   - no `4ba5693`: Windows 199/199 e WSL 139/139, em debug e release;
+   - no `7e65421` (o código final): Windows `cargo fmt --all --check`, `cargo test
+     --locked` **203/203** em debug e em `--release`, `cargo clippy --all-targets
+     --locked` com `CARGO_BUILD_WARNINGS=deny` sem aviso, também com `--features e2e` e
+     com `--target aarch64-apple-darwin`; WSL (Ubuntu, `CARGO_TARGET_DIR` no ext4)
+     `cargo test --locked` **143/143** em debug e release, clippy sem aviso, fmt.
 7. **Revisão** (abaixo).
-8. **`graphify update .`: não rodou.** O `graphify` não está instalado nesta máquina, a
-   tarefa proibia instalar e a sessão pai não mandou outra instrução.
+8. **`graphify update .`: rodou** no `7e65421`, depois das medições: o `graphify` foi
+   instalado pela sessão pai (pacote `graphifyy` 0.9.105, por pipx). 5.941 nós,
+   13.515 arestas, 277 comunidades; a saída fica em `graphify-out/`, fora do git.
+
+### Correções pedidas depois da leitura do diff (aprovadas pelo dono)
+
+A sessão pai leu o diff `origin/m2c..origin/m3a` e mandou três correções, cada uma num
+commit com teste que falha antes. Todas falharam com o código antigo [medido]:
+
+1. **`17da099`, restaurar padrões.** O teste do `6b566aa` só exercitava o
+   `reset_keeping`; os botões do Windows (`settings/input.rs`) e do Mac
+   (`mac/settings.rs`) montavam a config cada um no seu lugar. Os dois chamam agora
+   `Config::restore_defaults` (o Mac guarda a língua, como antes; o Windows volta ao
+   automático, como antes), e o `reset_keeping` ficou privado.
+   `botao_restaurar_mantem_a_version` falhou com o corpo antigo do botão (`Config {
+   login_default_applied: true, ..Config::default() }`) posto na função.
+2. **`d5e6179`, a mola sempre para.** Resposta não finita vale "na hora", como zero,
+   negativa ou NaN (ω infinito, que para no primeiro passo nos dois ramos); resposta de
+   no máximo 10 s e ω do `tune` de no mínimo 0,4744 rad/s; `eps` zero, negativo ou não
+   finito vira 1e-6. `mola_sempre_para` falhou com o código antigo em "respond(inf),
+   ζ 1: não parou".
+3. **`7e65421`, nada de NaN por fora.** Campos `x`, `v`, `target` privados (o
+   `card_motion` lê por `x()`); `new` com `x` não finito começa em 0; `snap` não finito
+   para no alvo; ζ NaN vira 1 (crítico). O corte do `U_END` passou de ω·dt para ζ·ω·dt,
+   o envelope dos dois ramos: com ζ = 0,05, o corte antigo em ω·dt = 40 ainda deixava
+   e^(−2) ≈ 14% do caminho. `mola_recusa_nan_por_fora` e `mola_passo_longo_sem_salto`
+   falharam com o código antigo.
+
+**O movimento aprovado não mudou** [medido]: um despejo das poses (fora do git) no
+`17da099` e no `7e65421` deu igual, texto por texto. São 1.382.400 poses dos 8 estilos ×
+3 velocidades × card e "A seguir" × barra embaixo e em cima, a 60 e a 144 Hz, com
+fechar e reabrir em 8 pontos, mais a grade de 1 ms do `CardMotion::at`, os tempos do
+`CardMotion::time`, o `timed_pose` e passos longos (0,3 a 60 s). Os limites novos ficam
+longe dos valores do app (resposta abaixo de 2 s, `eps` de 5e-4 para cima) [conta].
 
 ### Provas
 
@@ -143,6 +181,11 @@ tentavam refutar. 16 agentes.
 - **Corrigido** no `4ba5693`: a `FlyoutSig` leva `anim` (abrindo ou fechando), que muda
   no quadro em que o card assenta.
 - O `4ba5693` teve **revisor próprio**: ok, nada a corrigir.
+- Os `17da099`, `d5e6179` e `7e65421` tiveram **revisor próprio**: ok, nada a corrigir. Ele
+  conferiu que os botões fazem o mesmo de antes e que nenhum limite novo alcança os
+  valores do app. O corte em ζ·ω·dt só difere do antigo na escala do "Estourar" ao abrir,
+  com o que falta abaixo de 2e-9 contra o `eps` de 5e-4 [conta], e o resultado é o mesmo
+  `snap`. O ramo do Mac do `restore_defaults` só se prova na CI do Mac.
 
 ### Bugs fora do escopo (registrados, não corrigidos)
 
@@ -153,6 +196,13 @@ tentavam refutar. 16 agentes.
 - (Revisor do `4ba5693`) `vol_fill`/`mix_fill` também estão fora da assinatura; a
   diferença fica abaixo de um pixel. Já existia.
 - O `card_launchers` não é determinístico (lê os apps instalados).
+- (Sessão pai, dedução da leitura; risco baixo) `Shared::save_config`
+  (`src/shared.rs`, perto das linhas 387 a 398) roda o `sanitize` na config da memória
+  sem subir o `config_version`: quem copiou a config naquela versão fica com o valor
+  antigo.
+- (Sessão pai, dedução da leitura; risco baixo) `lyrics_bg::fill_rect` não limita `r` ao
+  tamanho do canvas: um retângulo enorme que cruze o recorte alocaria `rows` e `dither`
+  pela largura inteira. Hoje só o `fill` chama, com o tamanho do canvas.
 
 ### Não verificado
 
@@ -163,10 +213,12 @@ tentavam refutar. 16 agentes.
 - Ninguém olhou o app rodando com os olhos; as medições rodaram o app, mas só contaram
   quadros.
 - 120 e 144 Hz só em teste (a máquina é de 60 Hz).
-- **CI dos três sistemas no `4ba5693`:** não rodou (ver "CI no `m3a`").
+- **CI dos três sistemas** no código desta sessão (`4ba5693` e `7e65421`): não rodou
+  (ver "CI no `m3a`").
+- As três correções não passaram pelas capturas nem pela medição de custo: o despejo
+  das poses mostra que o movimento não muda, e o caminho de desenho é o mesmo.
 - **Capturas do Mac contra a base:** não comparadas (sem CI nesta sessão; os artefatos
   também pedem o `gh` autenticado).
-- `graphify update .` (não instalado).
 
 ### Decisões minhas além da letra do pedido
 
@@ -180,7 +232,7 @@ tentavam refutar. 16 agentes.
 
 ### CI no `m3a`
 
-**Não rodou no `4ba5693`.** Os workflows do Windows, do Linux e do macOS rodam por push só
+**Não rodou no `4ba5693` nem no `7e65421`.** Os workflows do Windows, do Linux e do macOS rodam por push só
 em `main`, `linux` e `macos`, por pull request ou por `workflow_dispatch`; as rodadas do
 `m3a` no `c463fc7` foram todas por `workflow_dispatch` [conferido pela API pública do
 GitHub]. Aqui o `gh` não está autenticado (`gh auth status`: sem login), e o `gh auth
