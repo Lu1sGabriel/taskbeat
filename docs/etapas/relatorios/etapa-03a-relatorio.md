@@ -1,8 +1,8 @@
 # Etapa 3a (PR-40, 42, 41a, 41b): relatório
 
-- Branch `m3a`: o último código é o `07359e1`. Depois do PR-41b vieram duas rodadas de
-  correções pedidas pela sessão pai: a leitura do diff, aprovada pelo dono, e os 3
-  revisores dela. Mais os commits de docs. Tudo enviado por
+- Branch `m3a`: o último código é o `b87cc1f`. Depois do PR-41b vieram três rodadas de
+  correções pedidas pela sessão pai: a leitura do diff, aprovada pelo dono, e as duas
+  rodadas dos 3 revisores dela, que aprovaram a 3a na segunda. Mais os commits de docs. Tudo enviado por
   fast-forward de `c463fc7`, sem forçar. Nada de PR, merge, tag ou release.
 - **A CI não rodou** no código desta sessão: no `m3a` ela só roda disparada à mão, e o
   `gh` daqui não está autenticado. A suíte local está verde nos dois lados.
@@ -31,7 +31,10 @@ meio mais longa que a de antes. Os parâmetros são os do protótipo, sem ajuste
 | `1848671` | fix(animacao): dt inválido não tira o card do repouso |
 | `2948757` | test(animacao): folga da velocidade do dy pelo deslocamento do estilo |
 | `07359e1` | test(config): restaurar padrões testa com CONFIG_VERSION + 1 |
-| (este) | docs: medições e relatório depois dos revisores da sessão pai `[skip ci]` |
+| `37d55a9` | docs: medições e relatório depois dos revisores da sessão pai `[skip ci]` |
+| `015e1e3` | fix(animacao): pedido de abrir ou fechar conta com dt inválido |
+| `b87cc1f` | test(config): versão mais nova como CONFIG_VERSION + 1 nos testes de carga |
+| (este) | docs: rodada 2 dos revisores no relatório `[skip ci]` |
 
 ### O que mudou, por item
 
@@ -199,9 +202,53 @@ iguais, texto por texto [medido]. Suíte no `07359e1` [medido]: no Windows, fmt 
 sem aviso (normal, `e2e` e `aarch64-apple-darwin`); no WSL, 143/143 em debug e release, mais clippy e
 fmt. Revisor próprio dos três commits: ok. Ele conferiu que
 todo `step` do app recebe `dt` > 0 (`frame_loop`: 0,001 a 0,1 s; `demo_gif`; o teste da
-prévia) e que nenhum caminho perde o primeiro quadro. Deixou um risco latente, sem
-efeito hoje: se o `clamp` do `frame_loop` sair e chegar um `dt` 0 com o card fechado, o
-card fica `Hidden`, o `update_flyout` zera o `flyout_open` e o clique de abrir se perde.
+prévia) e que nenhum caminho perde o primeiro quadro. Deixou um risco latente: se o
+`clamp` do `frame_loop` saísse e chegasse um `dt` 0 com o card fechado, o card ficaria
+`Hidden`, o `update_flyout` zeraria o `flyout_open` e o clique de abrir se perderia.
+**Resolvido no `015e1e3`** (abaixo).
+
+### Rodada 2 dos revisores da sessão pai
+
+Os 3 revisores aprovaram a 3a por consenso. Dois recomendaram dois ajustes baratos, e a
+sessão pai mandou fazer os dois, cada um num commit:
+
+1. **`015e1e3`, o pedido conta com `dt` inválido.**
+   - No `1848671`, o card parado com `dt` inválido voltava sem mudar o estado. Isso
+     deixava o risco acima e uma assimetria: em movimento, a inversão já valia.
+   - Agora o `dt` inválido vale 0 nos dois casos. O `run` faz a transição (sai do repouso
+     na pose de partida, invisível ou atrás da barra no "Deslizar"; o "Nenhuma" abre na
+     hora) e volta antes de andar. Não depende mais do limite do `frame_loop` (comentário
+     no `step`).
+   - O `parado_desenha_direto` confere, nos dois repousos, que o card fica igual ao
+     `CardMotion::at(open, 0.0)` (a mola recém-criada, sem andar), que o pedido contou e
+     que outro `dt` inválido não o faz andar. Falhou com o código do `1848671`
+     ("Smooth true com 0") [medido].
+2. **`b87cc1f`, `CONFIG_VERSION + 1` nos testes de carga.**
+   `version_maior_nunca_e_rebaixada`, o caso do `idle_widget` desconhecido (em
+   `voltar_para_a_1_4_e_de_novo_para_a_2_0`) e
+   `arquivo_com_erro_nao_e_regravado_pelo_padrao_de_login` geram o TOML com `format!`. O
+   `version_in(…version = 7…)` testa só o leitor e ficou. Não há teste que falhe antes:
+   o efeito só apareceria com o `CONFIG_VERSION` em 7.
+
+No `b87cc1f` [medido]:
+- poses: as 1.382.400 continuam iguais às do `17da099`, texto por texto;
+- suíte no Windows: fmt ok, test 203/203 em debug e release, clippy sem aviso (normal, `e2e`
+  e `aarch64-apple-darwin`);
+- suíte no WSL: 143/143 em debug e release, mais clippy e fmt;
+- `graphify update .`: 5.966 nós, 13.525 arestas.
+
+Revisor próprio do `015e1e3`: ok. Ele deixou uma ressalva teórica, de gravidade baixa,
+que fica só registrada:
+- um `dt` inválido tira o card do repouso para `Moving` sem andar. No passo seguinte o
+  card já está em `Moving`, e o limite de 1/60 s do primeiro passo não vale.
+  Exemplo: `step(true, 0.0)` e depois `step(true, 0.25)` começam a animação 0,25 s
+  adiantada.
+- é o mesmo comportamento de antes do `1848671` (com `dt` 0 o `min` já dava 0) e não
+  muda pose aprovada;
+- no app não acontece: o `frame_loop` manda 0,001 a 0,1 s, o `demo_gif` usa
+  `slow / fps` e o teste da prévia tira os intervalos menores que 1e-6;
+- dá para fechar com uma marca de "acabou de sair do repouso", se a sessão pai ou o dono
+  quiserem.
 
 **Só registrados, sem corrigir** (pedido da sessão pai):
 - A cauda do "Estourar" desenha uns 3 quadros a mais a 60 Hz, ou uns 7 a 144 Hz, pela
@@ -214,10 +261,8 @@ card fica `Hidden`, o `update_flyout` zera o `flyout_open` e o clique de abrir s
   e a mola para.
 - Os botões de restaurar não são testados eles mesmos: o teste cobre
   `Config::restore_defaults`, que os dois chamam.
-- Achado meu, não corrigido (fora do pedido): outros testes do `config.rs` usam o
-  literal `7` como "versão mais nova" nos textos TOML (`version_maior_nunca_e_rebaixada`,
-  o da chave `idle_widget` desconhecida e `arquivo_com_erro_nao_e_regravado_pelo_padrao_de_login`).
-  Eles têm o mesmo problema quando o `CONFIG_VERSION` chegar a 7.
+- Achado meu: outros 3 testes do `config.rs` usavam o literal `7` como "versão mais
+  nova" nos textos TOML. Corrigido depois, no `b87cc1f`.
 
 **Medições** (`docs/medicoes/2.0-m3a.md`, corrigido):
 - quais commits de código vieram depois da medição e por que o caminho por quadro não
@@ -280,7 +325,7 @@ tentavam refutar. 16 agentes.
 - Ninguém olhou o app rodando com os olhos; as medições rodaram o app, mas só contaram
   quadros.
 - 120 e 144 Hz só em teste (a máquina é de 60 Hz).
-- **CI dos três sistemas** no código desta sessão (`4ba5693` a `07359e1`): não rodou
+- **CI dos três sistemas** no código desta sessão (`4ba5693` a `b87cc1f`): não rodou
   (ver "CI no `m3a`").
 - As correções depois do `d0d824a` não passaram pelas capturas nem pela medição de
   custo: o despejo das poses mostra que o movimento não muda, e o caminho de desenho é
@@ -300,7 +345,7 @@ tentavam refutar. 16 agentes.
 
 ### CI no `m3a`
 
-**Não rodou no código desta sessão (`4ba5693` a `07359e1`).** Os workflows do Windows, do Linux e do macOS rodam por push só
+**Não rodou no código desta sessão (`4ba5693` a `b87cc1f`).** Os workflows do Windows, do Linux e do macOS rodam por push só
 em `main`, `linux` e `macos`, por pull request ou por `workflow_dispatch`; as rodadas do
 `m3a` no `c463fc7` foram todas por `workflow_dispatch` [conferido pela API pública do
 GitHub]. Aqui o `gh` não está autenticado (`gh auth status`: sem login), e o `gh auth
