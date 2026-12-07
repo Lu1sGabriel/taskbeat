@@ -1,7 +1,8 @@
 # Etapa 3a (PR-40, 42, 41a, 41b): relatório
 
-- Branch `m3a`: o último código é o `7e65421` (três correções pedidas pela sessão pai
-  depois de ler o diff, aprovadas pelo dono), mais os commits de docs. Tudo enviado por
+- Branch `m3a`: o último código é o `07359e1`. Depois do PR-41b vieram duas rodadas de
+  correções pedidas pela sessão pai: a leitura do diff, aprovada pelo dono, e os 3
+  revisores dela. Mais os commits de docs. Tudo enviado por
   fast-forward de `c463fc7`, sem forçar. Nada de PR, merge, tag ou release.
 - **A CI não rodou** no código desta sessão: no `m3a` ela só roda disparada à mão, e o
   `gh` daqui não está autenticado. A suíte local está verde nos dois lados.
@@ -26,7 +27,11 @@ meio mais longa que a de antes. Os parâmetros são os do protótipo, sem ajuste
 | `17da099` | fix(config): botões de restaurar padrões passam por uma função testada |
 | `d5e6179` | fix(animacao): a mola sempre chega ao repouso |
 | `7e65421` | fix(animacao): nenhuma entrada deixa NaN na mola |
-| (este) | docs: graphify, as três correções e o relatório `[skip ci]` |
+| `c43dbbe` | docs: graphify, as três correções e o relatório `[skip ci]` |
+| `1848671` | fix(animacao): dt inválido não tira o card do repouso |
+| `2948757` | test(animacao): folga da velocidade do dy pelo deslocamento do estilo |
+| `07359e1` | test(config): restaurar padrões testa com CONFIG_VERSION + 1 |
+| (este) | docs: medições e relatório depois dos revisores da sessão pai `[skip ci]` |
 
 ### O que mudou, por item
 
@@ -163,6 +168,68 @@ widget e da ilha parados continuam passando [medido].
 
 **Binário** (informativo, com o gancho): 3.897.344 → 3.899.392 bytes.
 
+### Correções dos 3 revisores da sessão pai
+
+Os revisores leram `58f19c8..7e65421` e aprovaram nas três lentes: movimento e regras;
+segurança, compatibilidade e testes; consumo e desenho. Os achados eram todos de
+severidade baixa. Cada correção foi num commit próprio:
+
+1. **`1848671`, `dt` inválido com o card parado.**
+   - Antes, `dt.min(1.0 / 60.0)` com NaN andava 1/60 s, porque o `f32::min` devolve o
+     outro argumento.
+   - Com `dt` zero, negativo ou infinito o card não andava, mas o `run` já o passava para
+     `Moving`.
+   - Agora, parado (fechado ou aberto), `dt` não finito ou ≤ 0 não muda nada. O
+     `frame_loop` manda 0,001 a 0,1 s, então isso não acontecia no app.
+   - O `parado_desenha_direto` passou a conferir os dois repousos e falhou com o código
+     antigo ("Smooth saiu do repouso com 0") [medido].
+2. **`2948757`, folga do `dy` em `inverter_nao_pula_nem_da_tranco`.**
+   - Antes, a folga era o `travel` de 220 px do "Deslizar", para todos os estilos.
+   - Agora sai do quanto o `dy` do estilo anda na tela, medido na própria trajetória.
+   - Conferido à mão com o `dy` zerado no `aim` [medido]: o teste antigo passava com a
+     regressão no Suave, no Subir e no Descer, e o novo falha em cada um
+     ("Smooth Fast true 1: dy -291.97 -> 0.92"; Subir e Descer ±443 px/s → ±1,09).
+     Depois a regressão foi desfeita.
+3. **`07359e1`, `CONFIG_VERSION + 1`** no lugar do literal `7` nos dois testes de
+   restaurar. Conferido à mão com `CONFIG_VERSION = 7` e um `reset_keeping` que perde a
+   `version` [medido]: os testes antigos passavam e os novos falham.
+
+O movimento aprovado continua igual: as 1.382.400 poses do `17da099` e do `07359e1` deram
+iguais, texto por texto [medido]. Suíte no `07359e1` [medido]: no Windows, fmt ok, test 203/203 em debug e release, e clippy
+sem aviso (normal, `e2e` e `aarch64-apple-darwin`); no WSL, 143/143 em debug e release, mais clippy e
+fmt. Revisor próprio dos três commits: ok. Ele conferiu que
+todo `step` do app recebe `dt` > 0 (`frame_loop`: 0,001 a 0,1 s; `demo_gif`; o teste da
+prévia) e que nenhum caminho perde o primeiro quadro. Deixou um risco latente, sem
+efeito hoje: se o `clamp` do `frame_loop` sair e chegar um `dt` 0 com o card fechado, o
+card fica `Hidden`, o `update_flyout` zera o `flyout_open` e o clique de abrir se perde.
+
+**Só registrados, sem corrigir** (pedido da sessão pai):
+- A cauda do "Estourar" desenha uns 3 quadros a mais a 60 Hz, ou uns 7 a 144 Hz, pela
+  camada escalada a cada abertura [conta]. O `EPS_SCALE` é 5e-4 e o limite de
+  `transforms()` é 1e-4. Faz parte do movimento aprovado.
+- `timed_pose` e `demo_pose` refazem a bisseção do `CardMotion::time` (25 poses calculadas)
+  por quadro: alguns µs, sem alocar.
+- Um `Spring` com `x` e `target` enormes e de sinais opostos (perto de ±1e38) faz
+  `x - target` dar infinito, e a mola vai ao alvo com um salto. O estado continua finito
+  e a mola para.
+- Os botões de restaurar não são testados eles mesmos: o teste cobre
+  `Config::restore_defaults`, que os dois chamam.
+- Achado meu, não corrigido (fora do pedido): outros testes do `config.rs` usam o
+  literal `7` como "versão mais nova" nos textos TOML (`version_maior_nunca_e_rebaixada`,
+  o da chave `idle_widget` desconhecida e `arquivo_com_erro_nao_e_regravado_pelo_padrao_de_login`).
+  Eles têm o mesmo problema quando o `CONFIG_VERSION` chegar a 7.
+
+**Medições** (`docs/medicoes/2.0-m3a.md`, corrigido):
+- quais commits de código vieram depois da medição e por que o caminho por quadro não
+  muda;
+- o `4ba5693` dá um quadro a mais **só ao abrir**, e não "por abrir ou fechar": ao
+  fechar, o card é escondido sem desenhar [lido];
+- os limites do método: p50 e p95 misturam o quadro direto e o escalado, e com 2
+  execuções e um A/A de até ~20% só uma regressão maior que isso seria vista;
+- o card aberto e assentado não foi medido parado; pela leitura do código, ele não pede
+  quadro [lido];
+- como reproduzir: o gancho e o player mudo, escritos no doc.
+
 ### Revisão por workflow
 
 `wf_4cd7d5e2-72c`, só leitura e sem testes: 4 revisores ((1) config e panics de dados
@@ -207,16 +274,17 @@ tentavam refutar. 16 agentes.
 ### Não verificado
 
 - **O `4ba5693` não passou pelas capturas nem pela medição** (rodaram no `d0d824a`). Ele
-  só redesenha um quadro a mais por abrir ou fechar, o da pose parada [dedução]. Passou
-  pela suíte inteira e pelo revisor próprio, mas **não foi conferido pixel a pixel no app
-  rodando**.
+  só redesenha um quadro a mais ao abrir, o da pose parada [lido]. Passou pela suíte
+  inteira e pelo revisor próprio, mas **não foi conferido pixel a pixel no app rodando**.
+- O card aberto e assentado não foi medido parado (só o fechado).
 - Ninguém olhou o app rodando com os olhos; as medições rodaram o app, mas só contaram
   quadros.
 - 120 e 144 Hz só em teste (a máquina é de 60 Hz).
-- **CI dos três sistemas** no código desta sessão (`4ba5693` e `7e65421`): não rodou
+- **CI dos três sistemas** no código desta sessão (`4ba5693` a `07359e1`): não rodou
   (ver "CI no `m3a`").
-- As três correções não passaram pelas capturas nem pela medição de custo: o despejo
-  das poses mostra que o movimento não muda, e o caminho de desenho é o mesmo.
+- As correções depois do `d0d824a` não passaram pelas capturas nem pela medição de
+  custo: o despejo das poses mostra que o movimento não muda, e o caminho de desenho é
+  o mesmo.
 - **Capturas do Mac contra a base:** não comparadas (sem CI nesta sessão; os artefatos
   também pedem o `gh` autenticado).
 
@@ -232,7 +300,7 @@ tentavam refutar. 16 agentes.
 
 ### CI no `m3a`
 
-**Não rodou no `4ba5693` nem no `7e65421`.** Os workflows do Windows, do Linux e do macOS rodam por push só
+**Não rodou no código desta sessão (`4ba5693` a `07359e1`).** Os workflows do Windows, do Linux e do macOS rodam por push só
 em `main`, `linux` e `macos`, por pull request ou por `workflow_dispatch`; as rodadas do
 `m3a` no `c463fc7` foram todas por `workflow_dispatch` [conferido pela API pública do
 GitHub]. Aqui o `gh` não está autenticado (`gh auth status`: sem login), e o `gh auth

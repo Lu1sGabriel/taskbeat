@@ -29,7 +29,7 @@ pela sessão que implementou, sem ser refeito; **[dedução]** = ninguém mediu.
 | `release/2.0` | `1004ef8` | etapas 1, 2a e 2b, aceitas |
 | `m2a`, `m2b` | `e801524`, `1004ef8` | históricos, já na `release/2.0` |
 | `m2c` | `4926885` | 2c: código conferido, **sem aceite** |
-| `m3a` | ponta do branch (último código `7e65421`) | 3a inteira: PR-40, 42, 41a e 41b; **sem aceite** |
+| `m3a` | ponta do branch (último código `07359e1`) | 3a inteira: PR-40, 42, 41a e 41b; **sem aceite** |
 | `continuacao/2.0` | `58f19c8` | `m3a` antigo + protótipo + documentação da passagem; o `m3a` de agora o contém |
 
 **Para retomar o código:** o `m3a`. O PR-41b foi feito em cima do `continuacao/2.0`
@@ -91,8 +91,8 @@ debug e release; capturas iguais à base fora dos quadros do meio das animaçõe
 custo do quadro dentro do A/A; revisão por workflow com um defeito confirmado e
 corrigido (`4ba5693`). Depois, três correções pedidas pela sessão pai e aprovadas
 pelo dono: restaurar padrões testado pelo caminho dos botões, a mola sempre para e
-nenhuma entrada deixa NaN nela (`17da099`, `d5e6179`, `7e65421`); 203 testes no Windows e
-143 no WSL. **A CI não rodou** no código desta sessão: no `m3a` ela só roda por
+nenhuma entrada deixa NaN nela (`17da099`, `d5e6179`, `7e65421`), e três pequenas dos revisores da sessão pai
+(`1848671`, `2948757`, `07359e1`); 203 testes no Windows e 143 no WSL. **A CI não rodou** no código desta sessão: no `m3a` ela só roda por
 `workflow_dispatch`, e o `gh` não estava autenticado. Detalhes em
 `docs/etapas/relatorios/etapa-03a-relatorio.md`.
 
