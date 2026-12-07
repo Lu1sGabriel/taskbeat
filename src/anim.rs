@@ -20,7 +20,8 @@ pub struct Spring {
     omega: f32,
     /// Amortecimento: 1 = crítico (não passa do alvo); menos que 1 passa e volta.
     zeta: f32,
-    /// Distância do alvo (na unidade do canal) que já conta como parada.
+    /// Distância do alvo (na unidade do canal) que já conta como parada; no
+    /// mínimo `EPS_MIN`.
     eps: f32,
 }
 
@@ -30,22 +31,33 @@ impl Spring {
     const U95: f32 = 4.744;
     /// Daqui em diante (ω·dt), e^(−ω·dt) é menor que 1e-17: já chegou.
     const U_END: f32 = 40.0;
+    /// A resposta mais lenta (s): mais que isso vira isso, para a mola sempre parar
+    /// (o movimento mais lento do app fica abaixo de 2 s).
+    const MAX_RESPONSE: f32 = 10.0;
+    /// A menor frequência, a da `MAX_RESPONSE`.
+    const OMEGA_MIN: f32 = Self::U95 / Self::MAX_RESPONSE;
+    /// O menor `eps`: o quadrado dele ainda é um `f32` normal.
+    const EPS_MIN: f32 = 1e-6;
 
-    /// Parada em `x`, crítica, com 95% do caminho em `response` s.
+    /// Parada em `x`, crítica, com 95% do caminho em `response` s. `eps` zero,
+    /// negativo ou não finito vira `EPS_MIN`.
     pub fn new(x: f32, response: f32, eps: f32) -> Self {
-        let mut s = Self { x, v: 0.0, target: x, omega: 0.0, zeta: 1.0, eps };
+        let eps = if eps.is_finite() && eps > Self::EPS_MIN { eps } else { Self::EPS_MIN };
+        let mut s = Self { x, v: 0.0, target: x, omega: f32::INFINITY, zeta: 1.0, eps };
         s.respond(response);
         s
     }
 
-    /// Muda a resposta (s). Zero, negativa ou NaN: na hora.
+    /// Muda a resposta (s). Zero, negativa ou não finita: na hora; acima de
+    /// `MAX_RESPONSE`, ela.
     pub fn respond(&mut self, response: f32) {
-        self.omega = if response > 0.0 { Self::U95 / response } else { f32::INFINITY };
+        self.omega = if response > 0.0 && response.is_finite() { Self::U95 / response.min(Self::MAX_RESPONSE) } else { f32::INFINITY };
     }
 
-    /// Frequência (rad/s) e amortecimento à mão.
+    /// Frequência (rad/s) e amortecimento à mão. ω zero, negativo ou NaN: na hora;
+    /// abaixo de `OMEGA_MIN`, ele.
     pub fn tune(&mut self, omega: f32, zeta: f32) {
-        self.omega = if omega > 0.0 { omega } else { f32::INFINITY };
+        self.omega = if omega > 0.0 { omega.max(Self::OMEGA_MIN) } else { f32::INFINITY };
         self.zeta = if zeta > 0.05 { zeta.min(1.0) } else { 0.05 };
     }
 
@@ -74,6 +86,8 @@ impl Spring {
     }
 
     /// Avança `dt` s. `true`: ainda se mexendo; ao parar, fica exatamente no alvo.
+    /// Com ω em [`OMEGA_MIN`, ∞] e `eps` ≥ `EPS_MIN`, o repouso sempre chega (ω
+    /// infinito para no primeiro passo, nos dois ramos).
     pub fn step(&mut self, dt: f32) -> bool {
         if !dt.is_finite() || dt <= 0.0 {
             return self.moving();
@@ -380,9 +394,61 @@ mod tests {
                 s.step(0.016);
                 assert!(s.x.is_finite() && s.v.is_finite(), "{response}: {s:?}");
             }
-            if response <= 0.0 || response.is_nan() {
+            if response <= 0.0 || !response.is_finite() {
                 assert_eq!((s.x, s.v, s.moving()), (7.0, 0.0, false));
             }
+        }
+    }
+
+    /// Anda até parar, em passos de 0,1 s; `None` se não parou em 2.000 s.
+    fn settle(mut s: Spring) -> Option<Spring> {
+        for _ in 0..20_000 {
+            if !s.step(0.1) {
+                return Some(s);
+            }
+            assert!(s.x.is_finite() && s.v.is_finite(), "{s:?}");
+        }
+        None
+    }
+
+    /// Resposta infinita ou enorme, ω zero, negativo, minúsculo ou infinito, e ε
+    /// zero, negativo ou não finito: a mola chega ao alvo e para, nos dois ramos.
+    #[test]
+    fn mola_sempre_para() {
+        let moving = |zeta: f32| {
+            let mut s = from_rest(zeta);
+            s.step(0.05);
+            assert!(s.v > 0.0);
+            s
+        };
+        for zeta in [1.0f32, 0.465, 0.05] {
+            for response in [f32::INFINITY, f32::MAX, 1e30] {
+                let mut s = moving(zeta);
+                s.respond(response);
+                let end = settle(s).unwrap_or_else(|| panic!("respond({response}), ζ {zeta}: não parou"));
+                assert_eq!((end.x, end.v), (1.0, 0.0));
+            }
+            for omega in [0.0f32, -1.0, 1e-30, f32::MIN_POSITIVE, f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+                let mut s = moving(zeta);
+                s.tune(omega, zeta);
+                let end = settle(s).unwrap_or_else(|| panic!("tune({omega}, {zeta}): não parou"));
+                assert_eq!((end.x, end.v), (1.0, 0.0));
+            }
+            for eps in [0.0f32, -1.0, f32::MIN_POSITIVE, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                let mut s = Spring::new(0.0, 0.2, eps);
+                s.tune(Spring::U95 / 0.2, zeta);
+                s.set(1.0);
+                let end = settle(s).unwrap_or_else(|| panic!("eps {eps}, ζ {zeta}: não parou"));
+                assert_eq!((end.x, end.v), (1.0, 0.0));
+            }
+        }
+        // Sem frequência (resposta infinita) os dois ramos fazem o mesmo: param no alvo
+        // no primeiro passo.
+        for zeta in [1.0f32, 0.465] {
+            let mut s = moving(zeta);
+            s.respond(f32::INFINITY);
+            assert!(!s.step(1.0 / 60.0));
+            assert_eq!((s.x, s.v, s.moving()), (1.0, 0.0, false), "ζ {zeta}");
         }
     }
 
