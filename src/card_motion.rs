@@ -395,6 +395,11 @@ mod tests {
     fn inverter_nao_pula_nem_da_tranco() {
         for style in ALL.into_iter().filter(|s| *s != CardAnim::None) {
             for speed in SPEEDS {
+                // Quanto o `dy` deste estilo anda na tela (px), abrindo e fechando: a
+                // folga da velocidade sai dele, e não do `travel` do "Deslizar".
+                let span = (0..=300)
+                    .flat_map(|i| [true, false].map(|o| CardMotion::at(o, i as f32 * 0.01, style, speed, Which::Card).pose(CTX).dy.abs()))
+                    .fold(0.0f32, f32::max);
                 for open in [true, false] {
                     let total = CardMotion::time(open, style, speed, Which::Card);
                     for i in 1..=20 {
@@ -417,7 +422,7 @@ mod tests {
                         let v = |p: f32, q: f32| (q - p) / h;
                         let top = |x: f32| x / duration(style, Phase::Close, speed, Which::Card);
                         assert!(
-                            (v(a.dy, b.dy) - v(c.dy, d.dy)).abs() < top(CTX.travel) * 0.6,
+                            (v(a.dy, b.dy) - v(c.dy, d.dy)).abs() <= top(span) * 0.6 + 1e-3,
                             "{style:?} {speed:?} {open} {i}: dy {} -> {}",
                             v(a.dy, b.dy),
                             v(c.dy, d.dy)
