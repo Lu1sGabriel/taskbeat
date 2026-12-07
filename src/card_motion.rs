@@ -145,8 +145,12 @@ impl CardMotion {
         hi
     }
 
-    /// Avança `dt` segundos rumo a aberto ou fechado.
+    /// Avança `dt` segundos rumo a aberto ou fechado. `dt` não finito ou ≤ 0 não anda;
+    /// com o card parado, também não o tira do repouso.
     pub fn step(&mut self, open: bool, dt: f32, style: CardAnim, speed: AnimSpeed, which: Which) {
+        if self.at != At::Moving && !(dt.is_finite() && dt > 0.0) {
+            return;
+        }
         // Saindo do repouso, o primeiro passo vale no máximo um quadro: o anterior
         // pode ter sido há muito (parado, o app desenha a 4 fps) e a animação
         // começaria pela metade.
@@ -556,6 +560,12 @@ mod tests {
             for dt in [0.0f32, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
                 m.step(true, dt, style, AnimSpeed::Normal, Which::Card);
                 assert_eq!(m, before, "{style:?} andou com {dt}");
+                // Parado, fechado ou aberto, também não sai do repouso.
+                for (open, rest) in [(true, CardMotion::closed(style)), (false, CardMotion::at(true, 9.0, style, AnimSpeed::Normal, Which::Card))] {
+                    let mut r = rest;
+                    r.step(open, dt, style, AnimSpeed::Normal, Which::Card);
+                    assert_eq!(r, rest, "{style:?} saiu do repouso com {dt}");
+                }
             }
             // Os que só mexem posição e opacidade não pedem a camada escalada nunca.
             if matches!(style, CardAnim::Smooth | CardAnim::Slide | CardAnim::Rise | CardAnim::Drop | CardAnim::Fade) {
