@@ -63,7 +63,7 @@ pub(super) fn run(shared: Arc<Shared>) -> windows::core::Result<()> {
         started: now,
         flyout: Layer::new(flyout),
         flyout_open: false,
-        flyout_anim: anim::Toggle::default(),
+        flyout_anim: CardMotion::default(),
         flyout_tmp: Vec::new(),
         flyout_src_y: 0,
         flyout_last_hover: now,

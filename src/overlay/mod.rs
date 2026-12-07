@@ -11,6 +11,7 @@
 
 use crate::anim::{self, Ctx, Pose, Stage, Which};
 use crate::audio::log;
+use crate::card_motion::{self, CardMotion};
 use crate::clock;
 use crate::config::{Config, OsdAnim, OsdPosition};
 use crate::dsp::{Analyzer, FFT_SIZE};
@@ -190,8 +191,8 @@ struct Overlay {
     // card expandido
     flyout: Layer,
     flyout_open: bool,
-    /// Abrindo/fechando: quanto e com qual curva (ver `anim`).
-    flyout_anim: anim::Toggle,
+    /// Abrindo, aberto ou fechando: as molas do movimento (ver `card_motion`).
+    flyout_anim: CardMotion,
     /// O card desenhado parado, para escalar (estilos "Estourar" e "Zoom");
     /// só existe durante a animação.
     flyout_tmp: Vec<u32>,

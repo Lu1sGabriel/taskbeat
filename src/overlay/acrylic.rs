@@ -470,7 +470,7 @@ impl Overlay {
         let body = ui::upnext_card(s);
         let below = dir > 0;
         let travel = travel_to(edge, below, y as f32 + body.y, y as f32 + body.bottom(), s);
-        let pose = anim::timed_pose(self.cfg.card_anim, self.cfg.anim_speed, Which::UpNext, t, total, Ctx { bar_below: below, travel });
+        let pose = card_motion::timed_pose(self.cfg.card_anim, self.cfg.anim_speed, Which::UpNext, t, total, Ctx { bar_below: below, travel });
         let backdrop = if ui::card_wants_backdrop(&self.cfg) {
             let c = ui::upnext_card(s);
             let rect = (x + c.x.round() as i32, y + c.y.round() as i32, c.w.round() as i32, c.h.round() as i32);

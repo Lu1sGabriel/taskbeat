@@ -26,6 +26,9 @@ static ALLOC: alloc_count::CountingAlloc = alloc_count::CountingAlloc;
 // Animações do widget da barra e do card: no Mac e no Linux, só nos testes.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod anim;
+// Só o card e o "A seguir" do Windows animam assim (a ilha e o notch têm os seus).
+#[cfg(any(windows, test))]
+mod card_motion;
 #[cfg(any(not(target_os = "linux"), test))]
 mod clock;
 mod config;
@@ -67,8 +70,6 @@ mod update;
 #[cfg_attr(target_os = "linux", path = "linux/text.rs")]
 mod text;
 
-#[cfg(test)]
-mod card_motion;
 #[cfg(test)]
 mod demo_gif;
 

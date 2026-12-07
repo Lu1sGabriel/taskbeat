@@ -233,8 +233,7 @@ impl CardMotion {
         self.at != At::Hidden
     }
 
-    // Só o protótipo existe por ora; a troca do `Toggle` passa a usá-la.
-    #[allow(dead_code)]
+    /// Abrindo ou fechando (pede quadros seguidos).
     pub fn moving(&self) -> bool {
         self.at == At::Moving
     }
@@ -288,8 +287,6 @@ fn glow(t: f32) -> (f32, f32) {
 
 /// Pose de um cartão que entra, fica e sai sozinho ("A seguir"), `t` segundos depois
 /// de aparecer: some em `total`.
-// Só o protótipo existe por ora; a troca do `Toggle` passa a usá-la.
-#[allow(dead_code)]
 pub fn timed_pose(style: CardAnim, speed: AnimSpeed, which: Which, t: f32, total: f32, ctx: Ctx) -> Pose {
     let close = CardMotion::time(false, style, speed, which).min(total * 0.4);
     let leave = total - close;
@@ -304,10 +301,10 @@ pub fn timed_pose(style: CardAnim, speed: AnimSpeed, which: Which, t: f32, total
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
 
-    pub(crate) const CTX: Ctx = Ctx { bar_below: true, travel: 220.0 };
+    const CTX: Ctx = Ctx { bar_below: true, travel: 220.0 };
     const ALL: [CardAnim; 8] =
         [CardAnim::Smooth, CardAnim::Slide, CardAnim::Rise, CardAnim::Drop, CardAnim::Pop, CardAnim::Zoom, CardAnim::Fade, CardAnim::None];
     const SPEEDS: [AnimSpeed; 3] = [AnimSpeed::Fast, AnimSpeed::Normal, AnimSpeed::Slow];
@@ -426,6 +423,189 @@ pub(crate) mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Avança `t` s a `fps` quadros por segundo, rumo a aberto ou fechado.
+    fn run_for(m: &mut CardMotion, open: bool, t: f32, fps: f32, style: CardAnim) {
+        let mut left = t;
+        while left > 1e-6 {
+            let dt = left.min(1.0 / fps);
+            m.step(open, dt, style, AnimSpeed::Normal, Which::Card);
+            left -= dt;
+        }
+    }
+
+    /// Sem saltos: de um quadro (60 fps) para o outro nada anda demais.
+    #[test]
+    fn curvas_continuas() {
+        for style in ALL.into_iter().filter(|s| *s != CardAnim::None) {
+            for open in [true, false] {
+                let mut m = if open { CardMotion::default() } else { CardMotion::at(true, 9.0, style, AnimSpeed::Fast, Which::Card) };
+                let mut last: Option<Pose> = None;
+                for i in 0..200 {
+                    m.step(open, 1.0 / 60.0, style, AnimSpeed::Fast, Which::Card);
+                    if !m.visible() {
+                        break;
+                    }
+                    let p = m.pose(CTX);
+                    // Saindo de invisível, o primeiro quadro pode estar em qualquer lugar.
+                    if let Some(last) = last.filter(|l| l.alpha >= 0.01) {
+                        // O deslizar da barra anda mais por quadro: até 35% do caminho.
+                        let max_dy = if style == CardAnim::Slide { CTX.travel * 0.35 } else { 20.0 };
+                        assert!((p.dy - last.dy).abs() <= max_dy, "{style:?} abrindo={open} pulou em {i}: {last:?} -> {p:?}");
+                        assert!((p.scale - last.scale).abs() <= 0.08, "{style:?} abrindo={open} escala pulou em {i}");
+                        assert!((p.alpha - last.alpha).abs() <= 0.65, "{style:?} abrindo={open} opacidade pulou em {i}");
+                    }
+                    last = Some(p);
+                }
+                assert!(!m.moving(), "{style:?} abrindo={open} não parou");
+            }
+        }
+    }
+
+    /// Deslizar: entra pela barra e sai por ela; com a barra no topo, o contrário.
+    /// Subir e descer têm sentidos próprios, com a barra onde for, e voltam para o
+    /// lado de onde vieram se fecharem antes de assentar.
+    #[test]
+    fn sentidos() {
+        let top = Ctx { bar_below: false, ..CTX };
+        let mid = |style, open, ctx| {
+            let d = duration(style, if open { Phase::Open } else { Phase::Close }, AnimSpeed::Normal, Which::Card);
+            CardMotion::at(open, d * 0.5, style, AnimSpeed::Normal, Which::Card).pose(ctx).dy
+        };
+        assert!(mid(CardAnim::Slide, true, CTX) > 0.0 && mid(CardAnim::Slide, false, CTX) > 0.0);
+        assert!(mid(CardAnim::Slide, true, top) < 0.0 && mid(CardAnim::Slide, false, top) < 0.0);
+        assert_eq!(CardMotion::at(true, 0.0, CardAnim::Slide, AnimSpeed::Normal, Which::Card).pose(CTX).dy, CTX.travel);
+        for ctx in [CTX, top] {
+            // Sobe: vem de baixo (dy > 0) e sai por cima (dy < 0).
+            assert!(mid(CardAnim::Rise, true, ctx) > 0.0 && mid(CardAnim::Rise, false, ctx) < 0.0);
+            assert!(mid(CardAnim::Drop, true, ctx) < 0.0 && mid(CardAnim::Drop, false, ctx) > 0.0);
+        }
+        // Fechar no meio da abertura: volta por onde veio, e some.
+        for (style, sign) in [(CardAnim::Rise, 1.0), (CardAnim::Drop, -1.0)] {
+            let mut m = CardMotion::at(true, 0.08, style, AnimSpeed::Normal, Which::Card);
+            run_for(&mut m, false, 0.1, 60.0, style);
+            assert!(m.pose(CTX).dy * sign > 0.0, "{style:?}: {:?}", m.pose(CTX));
+            run_for(&mut m, false, 1.0, 60.0, style);
+            assert!(!m.visible(), "{style:?}");
+        }
+    }
+
+    /// Estourar: passa um pouco do tamanho (até ~4%), volta e assenta; o brilho
+    /// acende e apaga dentro da abertura.
+    #[test]
+    fn estourar_passa_e_volta() {
+        let d = duration(CardAnim::Pop, Phase::Open, AnimSpeed::Normal, Which::Card);
+        let at = |i: usize| CardMotion::at(true, d * i as f32 / 100.0, CardAnim::Pop, AnimSpeed::Normal, Which::Card).pose(CTX);
+        let scales: Vec<f32> = (0..=125).map(|i| at(i).scale).collect();
+        let max = scales.iter().cloned().fold(0.0, f32::max);
+        assert!(max > 1.02 && max < 1.045, "exagero {max}");
+        assert!(scales[0] < 0.85 && scales[125] == 1.0);
+        let peak = scales.iter().position(|v| *v == max).unwrap_or(0);
+        assert!((20..45).contains(&peak), "pico em {peak}%");
+        assert!(scales[85..].iter().all(|v| (v - 1.0).abs() < 0.004), "não assentou");
+        let glow: Vec<f32> = (0..=125).map(|i| at(i).glow).collect();
+        assert!(glow[0] == 0.0 && glow[125] == 0.0 && glow.iter().cloned().fold(0.0, f32::max) > 0.95);
+        // Fechar não acende o brilho.
+        assert!((0..=20).all(|i| CardMotion::at(false, 0.01 * i as f32, CardAnim::Pop, AnimSpeed::Normal, Which::Card).pose(CTX).glow == 0.0));
+    }
+
+    /// "Nenhuma" é seca; nos outros, o primeiro passo saindo do repouso vale um
+    /// quadro, mesmo depois de muito tempo parado.
+    #[test]
+    fn nenhuma_e_primeiro_passo() {
+        let mut m = CardMotion::default();
+        m.step(true, 0.001, CardAnim::None, AnimSpeed::Slow, Which::Card);
+        assert!(m.visible() && !m.moving() && m.pose(CTX) == Pose::REST);
+        m.step(false, 0.001, CardAnim::None, AnimSpeed::Slow, Which::Card);
+        assert!(!m.visible() && !m.moving());
+        for style in ALL.into_iter().filter(|s| *s != CardAnim::None) {
+            for open in [true, false] {
+                let rest = if open { CardMotion::default() } else { CardMotion::at(true, 9.0, style, AnimSpeed::Normal, Which::Card) };
+                let mut m = rest;
+                m.step(open, 0.5, style, AnimSpeed::Normal, Which::Card);
+                let want = CardMotion::at(open, 1.0 / 60.0, style, AnimSpeed::Normal, Which::Card);
+                assert_eq!(m, want, "{style:?} abrindo={open}");
+                // No meio, o passo é o que veio.
+                m.step(open, 0.05, style, AnimSpeed::Normal, Which::Card);
+                let (p, q) = (m.pose(CTX), CardMotion::at(open, 1.0 / 60.0 + 0.05, style, AnimSpeed::Normal, Which::Card).pose(CTX));
+                assert!(
+                    (p.dy - q.dy).abs() < 1e-3 && (p.scale - q.scale).abs() < 1e-5 && (p.alpha - q.alpha).abs() < 1e-5,
+                    "{style:?} abrindo={open}: {p:?} {q:?}"
+                );
+            }
+        }
+    }
+
+    /// Parado, aberto: desenha direto (sem escala nem brilho); `dt` esquisito não anda.
+    #[test]
+    fn parado_desenha_direto() {
+        for style in ALL {
+            let mut m = CardMotion::at(true, 9.0, style, AnimSpeed::Normal, Which::Card);
+            assert!(m.visible() && !m.moving() && !m.pose(CTX).transforms(), "{style:?}");
+            m.step(true, 1.0, style, AnimSpeed::Normal, Which::Card);
+            assert_eq!(m.pose(CTX), Pose::REST);
+            let mut m = CardMotion::at(true, 0.05, style, AnimSpeed::Normal, Which::Card);
+            let before = m;
+            for dt in [0.0f32, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                m.step(true, dt, style, AnimSpeed::Normal, Which::Card);
+                assert_eq!(m, before, "{style:?} andou com {dt}");
+            }
+            // Os que só mexem posição e opacidade não pedem a camada escalada nunca.
+            if matches!(style, CardAnim::Smooth | CardAnim::Slide | CardAnim::Rise | CardAnim::Drop | CardAnim::Fade) {
+                for i in 0..40 {
+                    let t = i as f32 * 0.01;
+                    for open in [true, false] {
+                        assert!(!CardMotion::at(open, t, style, AnimSpeed::Normal, Which::Card).pose(CTX).transforms(), "{style:?} {t}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// "A seguir": entra, fica parado e sai dentro do tempo dele.
+    #[test]
+    fn a_seguir_no_tempo() {
+        for style in ALL {
+            for speed in SPEEDS {
+                let total = 5.5;
+                assert_eq!(timed_pose(style, speed, Which::UpNext, 2.0, total, CTX), Pose::REST, "{style:?}");
+                for t in [total, total + 1.0] {
+                    let end = timed_pose(style, speed, Which::UpNext, t, total, CTX);
+                    assert!(end.alpha <= 0.0 || (end.clip && end.dy >= CTX.travel), "{style:?} {speed:?} {t}: {end:?}");
+                }
+                // Um quadro antes do fim já quase sumiu ("Nenhuma" some de uma vez).
+                if style == CardAnim::None {
+                    continue;
+                }
+                let end = timed_pose(style, speed, Which::UpNext, total - 1.0 / 60.0, total, CTX);
+                assert!(end.alpha < 0.05 || (end.clip && end.dy >= CTX.travel * 0.85), "{style:?} {speed:?}: {end:?}");
+                // Começa invisível e é o mesmo movimento do card.
+                let p0 = timed_pose(style, speed, Which::UpNext, 0.0, total, CTX);
+                assert!(p0.alpha <= 0.0 || p0.clip || style == CardAnim::None, "{style:?}: {p0:?}");
+                for t in [0.05f32, 0.1, 0.2] {
+                    assert_eq!(timed_pose(style, speed, Which::UpNext, t, total, CTX), CardMotion::at(true, t, style, speed, Which::UpNext).pose(CTX));
+                }
+            }
+        }
+    }
+
+    /// Andar e pedir a pose não aloca nada.
+    #[test]
+    fn nao_aloca() {
+        for style in ALL {
+            let (_, n) = crate::alloc_count::count(|| {
+                let mut m = CardMotion::default();
+                let mut acc = 0.0;
+                for i in 0..120 {
+                    m.step(i < 50, 1.0 / 60.0, style, AnimSpeed::Normal, Which::Card);
+                    acc += std::hint::black_box(m.pose(CTX)).alpha;
+                }
+                acc += timed_pose(style, AnimSpeed::Normal, Which::UpNext, 5.3, 5.5, CTX).alpha;
+                std::hint::black_box(acc)
+            });
+            assert_eq!(n, 0, "{style:?}");
         }
     }
 }

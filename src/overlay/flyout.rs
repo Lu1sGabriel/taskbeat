@@ -169,13 +169,13 @@ impl Overlay {
         self.flyout_decorative = false;
         let opening = self.flyout_open && placement.is_some();
         self.flyout_anim.step(opening, dt, self.cfg.card_anim, self.cfg.anim_speed, Which::Card);
-        let Some(p) = placement.filter(|_| self.flyout_anim.v > 0.0) else {
+        let Some(p) = placement.filter(|_| self.flyout_anim.visible()) else {
             if self.flyout.shown {
                 ui::forget_layers(ui::LayerTag::Card);
             }
             self.flyout.hide();
             self.hover_f = None;
-            self.flyout_anim = anim::Toggle::default();
+            self.flyout_anim = CardMotion::default();
             self.flyout_tmp = Vec::new();
             self.flyout_src_y = 0;
             self.flyout_open = false;
@@ -268,7 +268,7 @@ impl Overlay {
         // Como ele está agora na animação de abrir/fechar (o estilo escolhido).
         let edge = bar_edge(&p);
         let travel = travel_to(edge, p.taskbar_bottom_edge, y as f32 + l.card.y, y as f32 + l.card.bottom(), s);
-        let pose = self.flyout_anim.pose(self.cfg.card_anim, Which::Card, Ctx { bar_below: p.taskbar_bottom_edge, travel });
+        let pose = self.flyout_anim.pose(Ctx { bar_below: p.taskbar_bottom_edge, travel });
         let wy = y as f32 + pose.dy * s;
         // Parado (aberto, sem animação): só redesenha se algo mudou.
         let hint_on = self.hint.is_some_and(|(t, _)| (now - t).as_secs_f32() < 2.8);

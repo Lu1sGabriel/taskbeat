@@ -1159,28 +1159,23 @@ pub(super) fn requirement(c: &Config, key: Key) -> Option<&'static str> {
 
 /// Uma volta da miniatura da animação do card (s).
 fn demo_len(cfg: &Config) -> f32 {
-    let d = |ph| anim::duration(cfg.card_anim, ph, cfg.anim_speed, anim::Which::Card);
-    DEMO_GAP + d(Phase::Open) + DEMO_HOLD + d(Phase::Close) + DEMO_GAP
+    let t = |open| CardMotion::time(open, cfg.card_anim, cfg.anim_speed, anim::Which::Card);
+    DEMO_GAP + t(true) + DEMO_HOLD + t(false) + DEMO_GAP
 }
 
-/// Pose da miniatura `t` segundos depois de começar a volta.
+/// Pose da miniatura `t` segundos depois de começar a volta: o mesmo movimento do
+/// card, com o clique de abrir em `DEMO_GAP` e o de fechar quando ele já assentou
+/// há `DEMO_HOLD`.
 pub(super) fn demo_pose(cfg: &Config, t: f32, ctx: anim::Ctx) -> Pose {
-    let (style, which) = (cfg.card_anim, anim::Which::Card);
-    let d_open = anim::duration(style, Phase::Open, cfg.anim_speed, which);
-    let d_close = anim::duration(style, Phase::Close, cfg.anim_speed, which);
-    let closed = anim::pose(style, Phase::Close, 1.0, which, ctx);
-    let opened = DEMO_GAP + d_open;
-    let closing = opened + DEMO_HOLD;
-    if t < DEMO_GAP {
-        closed
-    } else if t < opened {
-        anim::pose(style, Phase::Open, (t - DEMO_GAP) / d_open, which, ctx)
-    } else if t < closing {
-        Pose::REST
-    } else if t < closing + d_close {
-        anim::pose(style, Phase::Close, (t - closing) / d_close, which, ctx)
+    let (style, speed, which) = (cfg.card_anim, cfg.anim_speed, anim::Which::Card);
+    let closing = DEMO_GAP + CardMotion::time(true, style, speed, which) + DEMO_HOLD;
+    // No instante do clique, o card ainda não andou.
+    if t <= DEMO_GAP {
+        CardMotion::default().pose(ctx)
+    } else if t <= closing {
+        CardMotion::at(true, t - DEMO_GAP, style, speed, which).pose(ctx)
     } else {
-        closed
+        CardMotion::at(false, t - closing, style, speed, which).pose(ctx)
     }
 }
 
@@ -1285,6 +1280,49 @@ pub(super) fn adv_summary(page: usize, item: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A miniatura é o card quadro a quadro: um card que recebe os mesmos cliques
+    /// (abrir em `DEMO_GAP`, fechar depois de assentar e esperar `DEMO_HOLD`), a 60
+    /// e a 144 quadros por segundo, está na mesma pose em cada quadro.
+    #[test]
+    fn previa_igual_ao_card() {
+        let ctx = anim::Ctx { bar_below: true, travel: 180.0 };
+        let styles = [CardAnim::Smooth, CardAnim::Slide, CardAnim::Rise, CardAnim::Drop, CardAnim::Pop, CardAnim::Zoom, CardAnim::Fade, CardAnim::None];
+        for card_anim in styles {
+            for anim_speed in [AnimSpeed::Fast, AnimSpeed::Normal, AnimSpeed::Slow] {
+                let cfg = Config { card_anim, anim_speed, ..Config::default() };
+                let closing = DEMO_GAP + CardMotion::time(true, card_anim, anim_speed, anim::Which::Card) + DEMO_HOLD;
+                let len = demo_len(&cfg);
+                for fps in [60.0f32, 144.0] {
+                    // Os quadros do monitor, mais um em cada clique (o clique acorda o laço).
+                    let mut times: Vec<f32> = (0..=(len * fps).ceil() as usize).map(|k| k as f32 / fps).chain([DEMO_GAP, closing]).collect();
+                    times.sort_by(f32::total_cmp);
+                    times.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+                    let mut card = CardMotion::default();
+                    for w in times.windows(2) {
+                        let (t0, t) = (w[0], w[1]);
+                        let open = (DEMO_GAP..closing).contains(&t0);
+                        card.step(open, t - t0, card_anim, anim_speed, anim::Which::Card);
+                        let (p, q) = (card.pose(ctx), demo_pose(&cfg, t, ctx));
+                        let hidden = |p: &Pose| p.alpha <= 0.003 || (p.clip && p.dy >= ctx.travel - 0.25);
+                        let near = (p.dy - q.dy).abs() <= 0.25
+                            && (p.scale - q.scale).abs() <= 1e-3
+                            && (p.alpha - q.alpha).abs() <= 5e-3
+                            && (p.glow - q.glow).abs() <= 0.02
+                            && p.clip == q.clip
+                            && p.origin == q.origin;
+                        assert!(if card.visible() { near } else { hidden(&q) }, "{card_anim:?} {anim_speed:?} {fps} em {t}: card {p:?} prévia {q:?}");
+                    }
+                    assert!(!card.visible() && hidden_end(&cfg, len, ctx), "{card_anim:?} {anim_speed:?}: a volta não terminou fechada");
+                }
+            }
+        }
+    }
+
+    fn hidden_end(cfg: &Config, len: f32, ctx: anim::Ctx) -> bool {
+        let p = demo_pose(cfg, len, ctx);
+        p.alpha <= 0.003 || (p.clip && p.dy >= ctx.travel - 0.25)
+    }
 
     #[test]
     fn every_label_is_translated() {

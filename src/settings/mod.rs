@@ -15,7 +15,8 @@
 //! só o componente é refeito. As animações seguem o vblank do monitor
 //! (`vsync.rs`) e param quando nada mexe (0% de CPU).
 
-use crate::anim::{self, Phase, Pose};
+use crate::anim::{self, Pose};
+use crate::card_motion::CardMotion;
 use crate::config::*;
 use crate::i18n::tr;
 use crate::look::Style as LookStyle;
