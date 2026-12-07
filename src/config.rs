@@ -1747,22 +1747,23 @@ version = 5
         let _ = std::fs::remove_dir_all(&dir2);
     }
 
-    /// Um arquivo de uma versão mais nova (`version = 7`, com valores que esta não
-    /// conhece): o número é mantido, na carga e na próxima gravação.
+    /// Um arquivo de uma versão mais nova (`CONFIG_VERSION + 1`, com valores que esta
+    /// não conhece): o número é mantido, na carga e na próxima gravação.
     #[test]
     fn version_maior_nunca_e_rebaixada() {
-        let (dir, p) = sandbox("v7", Some("version = 7\nwidth = 50\ncard_style = \"animated\"\nchave_nova = true\n"));
+        let newer = super::CONFIG_VERSION + 1;
+        let (dir, p) = sandbox("v-nova", Some(&format!("version = {newer}\nwidth = 50\ncard_style = \"animated\"\nchave_nova = true\n")));
         let (c, rep) = Config::load_from(&p, None);
-        assert_eq!((c.version, c.width), (7, 50));
+        assert_eq!((c.version, c.width), (newer, 50));
         assert!(!rep.saved);
         c.save_to(&p);
         let (c, rep) = Config::load_from(&p, None);
-        assert_eq!(c.version, 7);
+        assert_eq!(c.version, newer);
         assert!(!rep.tolerant && !rep.saved);
-        // Uma config v7 válida também não é "migrada" nem regravada.
-        let (dir2, p2) = sandbox("v7ok", Some("version = 7\nwidth = 51\n"));
+        // Uma config mais nova válida também não é "migrada" nem regravada.
+        let (dir2, p2) = sandbox("v-nova-ok", Some(&format!("version = {newer}\nwidth = 51\n")));
         let (c, rep) = Config::load_from(&p2, None);
-        assert_eq!((c.version, c.width, rep.saved), (7, 51, false));
+        assert_eq!((c.version, c.width, rep.saved), (newer, 51, false));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&dir2);
     }
@@ -1844,9 +1845,10 @@ version = 5
         assert_eq!((c.idle_widget, c.always_show_widget), (IdleWidget::Hidden, false));
         let _ = std::fs::remove_dir_all(&dir);
         // Um valor que esta versão não conhece conta como ausente.
-        let (dir, p) = sandbox("idle-novo", Some("always_show_widget = false\nidle_widget = \"tiny\"\nversion = 7\n"));
+        let newer = super::CONFIG_VERSION + 1;
+        let (dir, p) = sandbox("idle-novo", Some(&format!("always_show_widget = false\nidle_widget = \"tiny\"\nversion = {newer}\n")));
         let (c, rep) = Config::load_from(&p, None);
-        assert_eq!((c.idle_widget, c.always_show_widget, c.version), (IdleWidget::Hidden, false, 7));
+        assert_eq!((c.idle_widget, c.always_show_widget, c.version), (IdleWidget::Hidden, false, newer));
         assert_eq!(rep.dropped, vec!["idle_widget".to_string()]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2003,10 +2005,11 @@ version = 5
     /// chama não grava por cima nem religa no Mac), e a `version` do texto fica.
     #[test]
     fn arquivo_com_erro_nao_e_regravado_pelo_padrao_de_login() {
-        let (dir, p) = sandbox("login", Some("version = 7\nlogin_default_applied = false\nwidth = = 3\n"));
+        let newer = super::CONFIG_VERSION + 1;
+        let (dir, p) = sandbox("login", Some(&format!("version = {newer}\nlogin_default_applied = false\nwidth = = 3\n")));
         let (mut c, rep) = Config::load_from(&p, None);
         assert!(rep.tolerant && !rep.saved);
-        assert_eq!(c.version, 7);
+        assert_eq!(c.version, newer);
         assert!(c.login_default_applied);
         let mut ligou = false;
         assert!(!c.apply_login_default(false, true, || false, || ligou = true));
