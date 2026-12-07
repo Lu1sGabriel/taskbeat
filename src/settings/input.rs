@@ -205,7 +205,7 @@ pub(super) fn activate(u: &mut Ui, hit: Hit) -> Action {
                     Action::Menu { ri, names, current: get(&cfg, key), at: RECT { left: tl.x, top: tl.y, right: br.x, bottom: br.y } }
                 }
                 Kind::Button(_) if key == Key::Reset => {
-                    u.shared.update_config(|c| *c = c.reset_keeping());
+                    u.shared.update_config(Config::restore_defaults);
                     crate::i18n::apply(Language::Auto);
                     // O padrão também é iniciar com o Windows.
                     system::set_autostart(true);

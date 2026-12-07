@@ -927,7 +927,7 @@ pub fn button(sender: Option<&AnyObject>) {
     let Some(key) = with(|s| s.rows.get(c.tag() as usize).map(|r| r.key)).flatten() else { return };
     match key {
         Key::Reset => {
-            shared().update_config(|cfg| *cfg = Config { language: cfg.language, ..cfg.reset_keeping() });
+            shared().update_config(Config::restore_defaults);
             // O padrão também é abrir ao iniciar a sessão.
             system::set_autostart(true);
             super::config_changed();

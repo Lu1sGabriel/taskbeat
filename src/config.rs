@@ -1020,13 +1020,26 @@ impl Config {
     /// de que o "abrir ao iniciar a sessão" e o tutorial já passaram. (Um arquivo que
     /// não deu para ler continua sem gravação.)
     #[cfg(any(windows, target_os = "macos", test))]
-    pub fn reset_keeping(&self) -> Self {
+    fn reset_keeping(&self) -> Self {
         Self {
             version: self.version,
             login_default_applied: self.login_default_applied,
             onboarding_done: self.onboarding_done,
             unread: self.unread,
             ..Self::default()
+        }
+    }
+
+    /// O botão "Restaurar padrões" das configurações, no Windows e no Mac: os padrões
+    /// com o que `reset_keeping` guarda. O Mac guarda também a língua escolhida; no
+    /// Windows ela volta ao automático. Os dois botões passam por aqui para o teste
+    /// pegar o caminho deles.
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub fn restore_defaults(&mut self) {
+        let language = self.language;
+        *self = self.reset_keeping();
+        if cfg!(target_os = "macos") {
+            self.language = language;
         }
     }
 
@@ -1344,7 +1357,7 @@ fn tolerant(table: toml::Table, dropped: &mut Vec<String>) -> toml::Table {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, IdleWidget, SourceFilter, SourceMode};
+    use super::{Config, IdleWidget, Language, SourceFilter, SourceMode};
     use std::cell::Cell;
 
     /// Uma config fora da faixa, vinda de quem chama, nunca chega ao disco: nem
@@ -1382,6 +1395,19 @@ mod tests {
         let c = Config { onboarding_done: true, idle_widget: IdleWidget::Hidden, ..Config::default() };
         let r = c.reset_keeping();
         assert_eq!((r.onboarding_done, r.login_default_applied, r.idle_widget), (true, false, IdleWidget::Compact));
+    }
+
+    /// O caminho dos botões "Restaurar padrões" (Windows e Mac): antes eles faziam
+    /// `Config { login_default_applied: true, ..Config::default() }`, que rebaixava a
+    /// `version` e religava o tutorial.
+    #[test]
+    fn botao_restaurar_mantem_a_version() {
+        let mut c = Config { version: 7, onboarding_done: true, width: 300, language: Language::Es, ..Config::default() };
+        c.restore_defaults();
+        let language = if cfg!(target_os = "macos") { Language::Es } else { Language::Auto };
+        assert_eq!(c, Config { version: 7, onboarding_done: true, language, ..Config::default() });
+        // Sem a marca do "abrir ao iniciar", ela não aparece ligada.
+        assert!(!c.login_default_applied);
     }
 
     /// Um arquivo que existe mas não deu para ler (travado por outro programa, sem
