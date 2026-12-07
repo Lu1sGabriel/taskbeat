@@ -1,6 +1,9 @@
 # Etapa 3a: config v6, movimento e fundo animado (M3, PR-40 a PR-42)
 
-**Estado:** aceito pelo dono em 30/11/2026.
+**Estado:** plano aceito pelo dono em 30/11/2026. Executado: PR-40, 42 e 41a em 30/11;
+PR-41b em 06 e 07/12/2026, com os 8 estilos aprovados pelo dono olhando os GIFs
+(06/12). **O resultado espera o aceite do dono.** Relatório:
+`docs/etapas/relatorios/etapa-03a-relatorio.md`.
 
 **Base:** `origin/m2c` = `4926885` (depois do `965fb8d`, só docs). A 2c ainda não foi aceita (espera o soak da
 base `1004ef8`), então a `release/2.0` fica em `1004ef8` e o trabalho vai para o
@@ -172,25 +175,28 @@ pose no mesmo instante; prévia = card quadro a quadro. O
 
 - [ ] **Suíte inteira verde, uma por vez:** `cargo fmt --all --check`; testes em debug
       e release no Windows; clippy sem aviso no Windows (também `--features e2e`) e no
-      `aarch64-apple-darwin`; WSL em debug e release, e clippy; CI dos três no `m3a`.
-- [ ] Capturas determinísticas (método da 2c): iguais às da base em tudo, menos nos
+      `aarch64-apple-darwin`; WSL em debug e release, e clippy; CI dos três no `m3a`
+      (a suíte local está verde; **a CI não rodou**: no `m3a` ela só roda por
+      `workflow_dispatch`, que pede o `gh` autenticado; ver o relatório).
+- [x] Capturas determinísticas (método da 2c): iguais às da base em tudo, menos nos
       quadros **do meio** das animações. O card parado não muda um pixel.
-- [ ] Custo do quadro e p95 ao abrir e fechar, antes e depois, com A/A; alocações
+- [x] Custo do quadro e p95 ao abrir e fechar, antes e depois, com A/A; alocações
       não sobem; CPU parado não sobe (o app parado não tem quadro de animação).
-- [ ] **Compatibilidade:** uma config v6 gravada aqui abre na 1.4.2 e na 1.4.3 sem
+- [x] **Compatibilidade:** uma config v6 gravada aqui abre na 1.4.2 e na 1.4.3 sem
       perder o que elas conhecem (lendo o código dessas versões e com fixture; sem
       abrir o app do dono).
-- [ ] **Docs:** `docs/historico/`, regras no `CLAUDE.md`, este plano e as linhas
+- [x] **Docs:** `docs/historico/`, regras no `CLAUDE.md`, este plano e as linhas
       erradas dos dois planos gerais (foco do card, `Toggle`, alias, `Mip`, páginas no
       M6, `idle_after_min`, `sources.toml`).
-- [ ] `graphify update .`; commits `tipo(área): …` com o `Co-Authored-By`; `docs` com
+- [ ] `graphify update .` (**não rodou:** o `graphify` não está instalado nesta máquina);
+      [x] commits `tipo(área): …` com o `Co-Authored-By`; `docs` com
       `[skip ci]`.
-- [ ] **Revisão:** um `Workflow` com 4 revisores e até 3 verificadores por achado, só
+- [x] **Revisão:** um `Workflow` com 4 revisores e até 3 verificadores por achado, só
       leitura e sem testes: (1) compatibilidade da config e panics de dados externos;
       (2) consumo por quadro e parado; (3) matemática da mola, interrupção e fim da
       animação; (4) regra de negócio, prévia igual ao card, textos e telas. Um commit
       de código depois da revisão recebe revisor próprio.
-- [ ] **Relatório:** o que mudou por item, provas com números, achados, o que não foi
+- [x] **Relatório:** o que mudou por item, provas com números, achados, o que não foi
       verificado, hashes e CI.
 
 ## Máquina e soak

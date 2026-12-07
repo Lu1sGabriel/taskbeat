@@ -1,16 +1,217 @@
-# Etapa 3a (PR-40, 42, 41a, 41b): relatório parcial, parada do protótipo
+# Etapa 3a (PR-40, 42, 41a, 41b): relatório
+
+- Branch `m3a` = `4ba5693` (código) mais o commit dos docs desta sessão, enviados por
+  fast-forward de `c463fc7`, sem forçar. Nada de PR, merge, tag ou release.
+- **A CI não rodou no `4ba5693`**: no `m3a` ela só roda disparada à mão, e o `gh` daqui
+  não está autenticado. A suíte local está verde nos dois lados.
+- **A 3a está feita e espera o aceite do dono.** A sessão 2 (06 e 07/12/2026) fez o
+  PR-41b; a sessão 1 (30/11/2026) está mais abaixo, como foi escrita.
+- Marcas: [medido] saiu de execução nesta máquina; [conta] foi calculado; [dedução] não
+  foi conferido.
+
+## Sessão 2: PR-41b, movimento por molas (06 e 07/12/2026)
+
+O dono aprovou em 06/12/2026 os 8 estilos como no protótipo, inclusive a interrupção no
+meio mais longa que a de antes. Os parâmetros são os do protótipo, sem ajuste.
+
+### Commits (sobre o `58f19c8`)
+
+| Commit | O quê |
+|---|---|
+| `121de0f` | feat(animacao): movimento por molas nos estilos do card |
+| `d0d824a` | fix(animacao): prévia começa com o card fechado do estilo |
+| `4ba5693` | fix(animacao): card desenha a pose parada ao assentar (achado da revisão) |
+| (este) | docs: histórico, `CLAUDE.md`, planos, medições, `CONTINUACAO.md` e este relatório `[skip ci]` |
+
+### O que mudou, por item
+
+1. **`Toggle` → `CardMotion`, uma fonte só.** O card (`overlay`, `step` por quadro), o
+   "A seguir" (`card_motion::timed_pose`), a miniatura das configurações
+   (`settings::model::demo_pose`/`demo_len`) e o GIF (`demo_gif::anim_grid`) usam o
+   `card_motion`. "Nenhuma" continua seca; o primeiro passo saindo do repouso vale no
+   máximo 1/60 s; sem transformação o card desenha direto. Fora, como pedido:
+   `mixer_anim`, hover, ilha e vsync de 120/144 Hz.
+   - `CardMotion::closed(estilo)` (commit `d0d824a`): o cartão fechado do estilo (no
+     "Deslizar", atrás da barra). A prévia começa nele antes do clique, como a base, e
+     o "A seguir" termina nele.
+   - Na prévia, o instante exato do clique (`t <= DEMO_GAP`, `t <= fechar`) ainda é o
+     card parado, como no card de verdade, em que a pose do clique só anda no quadro
+     seguinte.
+2. **Limpeza:** saíram os dois `allow(dead_code)` de `card_motion.rs`, os dois do
+   `Spring`, o `cfg(test)` do módulo (agora `cfg(any(windows, test))`: a ilha e o notch
+   têm os seus), o `type ProtoStep` e todo o protótipo lado a lado do `demo_gif`
+   (`proto_*`, `SPEED_NAMES`). Do `anim` saíram `Toggle`, `pose`, `spring`, `smooth`,
+   `accelerate` e o `timed_pose` antigo. O `indice.py` diz que os GIFs de comparação só
+   saem do `58f19c8`.
+3. **Testes:** 199 no Windows (base `58f19c8`: 198), 139 no WSL.
+   - `card_motion`: começa e termina no lugar, curvas contínuas (sem salto entre
+     quadros), sentidos ("Subir"/"Descer" voltam pelo lado de onde vieram), "Estourar"
+     passa de 1 e volta, repouso dentro de 1,25 × a duração de antes, a mesma pose a
+     60/120/144 Hz, inverter em 20 pontos sem salto de posição nem de velocidade,
+     "Nenhuma" e primeiro passo, desenho direto parado, "A seguir" no tempo, **zero
+     alocação** (`nao_aloca`).
+   - `settings::model::previa_igual_ao_card`: a miniatura contra um card que recebe os
+     mesmos cliques, quadro a quadro, a 60 e a 144 Hz, com quadros extras em cada
+     clique; o começo igual ao fim do laço.
+   - `anim`: os 5 `mola_*` e `velocidades`.
+   - **Saiu `padrao_igual_ao_de_antes`** (dito no commit `121de0f`): ele prendia o
+     "Suave" às curvas de antes (24 px com "decelerate" ao abrir, 12 px com
+     "accelerate" ao fechar), e o movimento aprovado é outro de propósito. As durações
+     de antes continuam como base da resposta, conferidas em `repouso_no_limite`.
+4. **Provas** (abaixo).
+5. **Docs:** `docs/historico/windows.md` (PR-41a e 41b), regra nova no `CLAUDE.md`
+   (abrir e fechar dos cartões só pelo `card_motion`; mudar curva ou tempo pede GIFs e
+   aprovação), plano da 3a marcado, os dois planos gerais (PR-41 e F5 feitos),
+   `docs/medicoes/2.0-m3a.md` e o `CONTINUACAO.md` (6.1 resolvido, branches e etapas).
+6. **Suíte** (no `4ba5693`, uma por vez) [medido]:
+   - Windows: `cargo fmt --all --check`; `cargo test --locked` 199/199 em debug e em
+     `--release`; `cargo clippy --all-targets --locked` com `CARGO_BUILD_WARNINGS=deny`
+     sem aviso, também com `--features e2e` e com `--target aarch64-apple-darwin`.
+   - WSL (Ubuntu, `CARGO_TARGET_DIR` no ext4): `cargo test --locked` 139/139 em debug e
+     release; clippy sem aviso; fmt.
+7. **Revisão** (abaixo).
+8. **`graphify update .`: não rodou.** O `graphify` não está instalado nesta máquina, a
+   tarefa proibia instalar e a sessão pai não mandou outra instrução.
+
+### Provas
+
+Detalhes e tabelas: `docs/medicoes/2.0-m3a.md`. Base = `58f19c8`, compilada numa pasta de
+`target` separada, a partir de um `git archive`. As capturas e as medições rodaram no
+`d0d824a`; o `4ba5693` veio depois (ver "Não verificado").
+
+**Capturas determinísticas (método da 2c)** [medido]. Os 25 testes de captura
+(`--ignored`), base duas vezes e novo duas vezes, 149 arquivos por rodada:
+- iguais byte a byte em tudo, menos nos GIFs e quadros do `card_anims` e nas saídas do
+  arnês de quadros (esperado);
+- o `card_launchers` lê os apps da máquina: a 1ª rodada da base deu diferente, e base 2 =
+  novo 1 = novo 2. Não é determinístico, fica fora.
+- Arnês do card (60 Hz, 8 estilos × 3 velocidades): 1.424 quadros abertos e 1.494
+  fechados nos dois lados, **todos iguais**; 0 diferenças entre quadros parados. Diferem
+  os 636 quadros do meio. 36 quadros estão abertos na base e ainda andando no novo, e 10
+  estão no meio na base e fechados no novo (5 iguais, 5 diferentes): é a duração nova.
+- "A seguir": 7.151 poses abertas nos dois lados, 0 diferenças; 765 fechadas. As únicas
+  trocas de classe são no começo e no fim do abrir (37 base aberta/novo andando, 8 o
+  contrário).
+- Prévia: 0 diferenças nos quadros parados; 6 trocas no instante exato do clique, em
+  "Nenhuma" (quadros 15 e 57).
+- Laço da prévia, "Normal" [conta]: "Deslizar" 1,760 → 1,831 s; "Estourar" 1,840 →
+  1,878 s; "Suave" 1,640 → 1,639 s.
+
+**Durações** (`repouso_no_limite`, "Normal", × a de antes) [conta]: abrir "Suave" 284 ms
+(1,01; no "A seguir" 1,02), "Deslizar" 411 ms (1,21), "Subir"/"Descer" 346 ms (1,08),
+"Estourar" 503 ms (1,09), "Zoom" 263 ms (1,01), "Esmaecer" 223 ms (1,01). Fechar: 0,97 em
+todos, "Deslizar" 1,00. Limite 1,25.
+
+**Custo ao abrir e fechar** (app de verdade, gancho que abre e fecha o card a cada 1,5 s,
+`TASKBEAT_FRAMESTATS=1`, player de teste no mudo, 200 s por execução, ordem base, novo,
+base, novo) [medido]:
+
+| Estilo | desenho p50 base | p50 novo | p95 base | p95 novo | A/A p50 / p95 |
+|---|---|---|---|---|---|
+| Suave | 318 e 358 µs | 353 e 322 µs | 574 e 716 µs | 696 e 554 µs | +12,6% / +24,7% |
+| Estourar | 3.578 e 3.352 µs | 3.136 e 3.134 µs | 5.350 e 4.272 µs | 4.276 e 4.205 µs | −6,3% / −20,1% |
+
+- "Suave": o novo fica dentro da faixa da base.
+- "Estourar": p50 6,5% abaixo da menor base; p95 dentro da faixa. São 6,8% mais quadros
+  por minuto (1.080/1.090 → 1.155/1.162), o que bate com a abertura 1,09 × mais longa
+  [conta]. Desenho por minuto [conta]: base ≈ 3,76 s, novo ≈ 3,63 s.
+
+**Parado** (`tools/measure.ps1 parado`, 3 min cada) [medido]: CPU base 0,05 e 0,06%, novo
+0,04 e 0,05%; 4,0 despertares/s nos quatro; nenhum quadro desenhado; working set
+9,5 a 9,8 MB. **Não sobe.**
+
+**Alocações:** `nao_aloca` = 0 (o `Toggle` também não alocava: 0 → 0); os tetos do
+widget e da ilha parados continuam passando [medido].
+
+**Binário** (informativo, com o gancho): 3.897.344 → 3.899.392 bytes.
+
+### Revisão por workflow
+
+`wf_4cd7d5e2-72c`, só leitura e sem testes: 4 revisores ((1) config e panics de dados
+externos, (2) consumo por quadro e parado, (3) matemática da mola, interrupção e fim,
+(4) regra de negócio, prévia, textos e telas) e até 3 verificadores por achado, que
+tentavam refutar. 16 agentes.
+
+| Revisor | Achado | Resultado |
+|---|---|---|
+| (1) config/panic | nenhum | — |
+| (2) consumo | bisseção por quadro no `timed_pose` do "A seguir" | refutado 3 de 3: custo de µs, saída certa |
+| (2) consumo | `demo_key` → `demo_len` faz 2 bisseções | refutado 2 de 3 |
+| (3) mola | o quadro em que a mola assenta não é desenhado: fica na tela o último em movimento ("Estourar": escala ≈ 1,0003 pela camada escalada, opacidade 253/254) | **confirmado**, 0 de 3 refutaram |
+| (4) negócio | o mesmo | **confirmado**, 0 de 3 refutaram |
+
+- **Corrigido** no `4ba5693`: a `FlyoutSig` leva `anim` (abrindo ou fechando), que muda
+  no quadro em que o card assenta.
+- O `4ba5693` teve **revisor próprio**: ok, nada a corrigir.
+
+### Bugs fora do escopo (registrados, não corrigidos)
+
+- `preview_follows_every_visual_option` (captura, `--ignored`) falha **igual na base e
+  no novo** em "Letras › Botão no card / Onde fica / Monitor". Já existia.
+- (Revisor do `4ba5693`) A dica do card pode ficar na tela com 2 a 4% de opacidade: o
+  `hint_on` não entra na `FlyoutSig`. Já existia.
+- (Revisor do `4ba5693`) `vol_fill`/`mix_fill` também estão fora da assinatura; a
+  diferença fica abaixo de um pixel. Já existia.
+- O `card_launchers` não é determinístico (lê os apps instalados).
+
+### Não verificado
+
+- **O `4ba5693` não passou pelas capturas nem pela medição** (rodaram no `d0d824a`). Ele
+  só redesenha um quadro a mais por abrir ou fechar, o da pose parada [dedução]. Passou
+  pela suíte inteira e pelo revisor próprio, mas **não foi conferido pixel a pixel no app
+  rodando**.
+- Ninguém olhou o app rodando com os olhos; as medições rodaram o app, mas só contaram
+  quadros.
+- 120 e 144 Hz só em teste (a máquina é de 60 Hz).
+- **CI dos três sistemas no `4ba5693`:** não rodou (ver "CI no `m3a`").
+- **Capturas do Mac contra a base:** não comparadas (sem CI nesta sessão; os artefatos
+  também pedem o `gh` autenticado).
+- `graphify update .` (não instalado).
+
+### Decisões minhas além da letra do pedido
+
+- Enviei primeiro o `4ba5693` ao `m3a` e o commit dos docs depois, para a ponta do push
+  de código não ter `[skip ci]`. Não fez diferença: o push no `m3a` não dispara a CI
+  (ver "CI no `m3a`").
+- A identidade do git não está configurada nesta máquina; os commits usam
+  `-c user.name/user.email` com o mesmo autor do histórico, sem gravar na config.
+- A miniatura das configurações começa no cartão fechado do estilo, como a base (o
+  plano não falava disso; sem isso a prévia do "Deslizar" mudava antes do clique).
+
+### CI no `m3a`
+
+**Não rodou no `4ba5693`.** Os workflows do Windows, do Linux e do macOS rodam por push só
+em `main`, `linux` e `macos`, por pull request ou por `workflow_dispatch`; as rodadas do
+`m3a` no `c463fc7` foram todas por `workflow_dispatch` [conferido pela API pública do
+GitHub]. Aqui o `gh` não está autenticado (`gh auth status`: sem login), e o `gh auth
+login` é do dono, então não disparei. O push do `m3a` não disparou nenhuma rodada
+[conferido: nenhuma rodada com o `4ba5693` vários minutos depois].
+
+Para rodar, com o `gh` autenticado:
+
+```powershell
+gh workflow run windows.yml --ref m3a; gh workflow run linux.yml --ref m3a; gh workflow run macos.yml --ref m3a
+```
+
+Última CI verde no `m3a`: `c463fc7` (Windows 46462948280, Linux 46462963007, macOS
+46466059231).
+
+## Sessão 1: PR-40, 42, 41a e o protótipo (30/11/2026)
+
+Escrita quando a sessão parou esperando o dono. O que ela diz do `Toggle` e do protótipo
+foi resolvido na sessão 2.
 
 - Branch `m3a` = `c463fc7` (de `4926885`), enviado. Só push do `m3a`.
 - **Parado** no PR-41b, esperando a resposta do dono por estilo. O `Toggle` continua em uso; o protótipo não tem commit
   (`src/card_motion.rs` e trechos de `demo_gif.rs`/`main.rs`, só `cfg(test)`; cópia em `build/m3a-prototipo.patch`).
 
-## Para o dono ver (no worktree m3a-impl-1bf11c, pasta ignorada pelo git, 159 MB)
+### Para o dono ver (no worktree m3a-impl-1bf11c, pasta ignorada pelo git, 159 MB)
 `C:\Users\USUARIO\codes\Rust\taskbeat\.claude\worktrees\m3a-impl-1bf11c\build\m3a-movimento\index.html` (abre direto no navegador)
 - 24 GIFs `<estilo>-<rapida|normal|lenta>.gif` (antes à esquerda, depois à direita; abrir, fechar, abrir e fechar no meio, fechar e
   reabrir no meio), 7 `-normal-camera-lenta.gif`, gráficos de deslocamento, escala e opacidade, e a tabela de tempos.
 - Nomes: smooth = Suave, slide = Deslizar, rise = Subir, drop = Descer, pop = Estourar, zoom = Zoom, fade = Esmaecer, none = Nenhuma.
 
-## Tempos da proposta (calculados pela mola, não cronometrados), × a duração de hoje
+### Tempos da proposta (calculados pela mola, não cronometrados), × a duração de hoje
 Abrir: Suave, Zoom e Esmaecer 1,01; Subir e Descer 1,08; Estourar 1,09; Deslizar 1,21. Fechar: 0,97 em todos, Deslizar 1,00. Limite 1,25.
 (Iguais nas 3 velocidades. No "A seguir" o Suave abre em 1,02.)
 O que muda de sensação, para o dono decidir:
@@ -21,7 +222,7 @@ O que muda de sensação, para o dono decidir:
   Suave 113 → 155 ms, Deslizar 139 → 222 ms, Estourar 191 → 174 ms. É o preço de não trocar a velocidade na hora; dá para encurtar.
 - Estourar mantém o passar e voltar de hoje (mesma frequência e amortecimento da curva atual); passa de 1 em 3,9%, como hoje.
 
-## Itens 2 a 4
+### Itens 2 a 4
 | Item | Commit |
 |---|---|
 | Hash dourado do `fill`, com o código da base | da2cd5d |
@@ -47,15 +248,15 @@ Provas (código `183c804`; `c463fc7` é só docs):
 - CI no `c463fc7`: Windows 46462948280 verde, Linux 46462963007 verde. macOS 46462956341 **não rodou** (o GitHub não conseguiu runner,
   cancelado); novo disparo 46466059231 verde, com o job `release` pulado. Capturas do Mac ainda não comparadas com a base (ficam para o código final). Nenhum job publica de um branch (`release` só com tag ou release).
 
-## Decisões minhas além da letra do plano
+### Decisões minhas além da letra do plano
 - `unread` no `Config` (fora do arquivo): com o arquivo ilegível nada grava até uma carga que dê certo, e não só naquela abertura.
 - `Config::path()` em `cfg(test)` nunca é a pasta da pessoa.
 - A miniatura da tela cheia das configurações também tem o seu `BgCache` (o plano falava das janelas da letra).
 - Repouso da mola por energia (distância e velocidade juntas, menor que ε): mais estrito que a regra do plano e não volta a se mexer.
 
-## Onde o plano não bateu
+### Onde o plano não bateu
 - "Nada muda em `padroes_do_mac_sao_os_de_antes`": o teste comparava a `version = 5`; ela sai da comparação, os padrões continuam.
 - As fixtures v0 a v4 são reconstruídas: o repositório público começa na v5.
 
-## Não verificado
+### Não verificado
 - O app em execução (Taskbeat do dono aberto). GIF é 50 fps. Revisão por workflow: depois da troca.

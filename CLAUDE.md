@@ -106,6 +106,10 @@ combinado com o dono, o que espera decisão e o que não está no git).
   esconde; nada de cache único por thread.
 - **Animação:** `anim::Spring` integra pela forma fechada (qualquer `dt`); mudar o alvo
   mantém a velocidade. Nada de somar `dt` numa mola à mão.
+- **Abrir e fechar dos cartões** só pelo `card_motion` (`CardMotion::at`/`step`,
+  `timed_pose`): o card, o "A seguir", a prévia das configurações e o GIF usam a mesma
+  pose. Os parâmetros de cada estilo foram aprovados pelo dono olhando GIFs: mudar
+  curva ou tempo pede GIFs e aprovação de novo.
 
 ## Windows: recursos e COM
 

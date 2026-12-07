@@ -187,3 +187,51 @@ foi aberto, e nenhum `pub(crate)` novo. Arquivos além dos do plano:
 `LyrStyle`, `AreaSpec`, `Dash`, `Spin` (letras); `NavItem`, `Segments`, `Wall`,
 `CardSpot`, `LyricsPreview` (configurações); `Switch` (`look`). As chamadas foram
 trocadas por script, argumento a argumento, e conferidas pelas capturas.
+
+## 2.0 (branch `m3a`, etapa 3a, M3)
+
+**PR-41a `feat(anim): mola com integração exata`.** `anim::Spring { x, v, target }`,
+com ω e amortecimento: a forma fechada da mola crítica (e da subamortecida, só para
+o "Estourar") dá a posição e a velocidade em qualquer `dt`, então um passo de 5 s
+(o PC dormiu) é tão certo quanto 300 de 1/60 s, e 60, 120 e 144 Hz passam pela mesma
+curva. `respond(s)` põe 95% do caminho em `s` segundos, saindo do repouso (ω =
+4,744 / s). Mudar o alvo mantém a posição e a velocidade. Para quando a amplitude que
+falta (distância e velocidade juntas) é menor que o ε do canal; `dt` não finito ou
+≤ 0 não anda, e nada vira NaN.
+
+**PR-41b `feat(animacao): movimento por molas nos estilos do card`.** O `Toggle`
+(tempo normalizado com uma curva por estilo por cima) saiu. No lugar, o
+`card_motion::CardMotion`: uma mola por canal da pose (deslocamento, escala e
+opacidade) e, no "Estourar", o brilho e o anel num relógio disparado ao abrir.
+- **Uma fonte só.** `CardMotion::at(open, t, …)` é a pose `t` segundos depois de
+  sair do repouso, num passo só (a mola é exata). O card (`step` a cada quadro), o
+  "A seguir" (`timed_pose`), a miniatura das configurações (`demo_pose`) e o GIF
+  (`demo_gif::anim_grid`) usam as mesmas funções. Um teste confere a miniatura
+  contra um card que recebe os mesmos cliques, quadro a quadro, a 60 e a 144 Hz.
+- **Parâmetros** aprovados pelo dono em 06/12/2026, olhando os GIFs do protótipo
+  (8 estilos × 3 velocidades, gerados do `58f19c8`), sem ajuste. A resposta de cada
+  canal é uma fração da duração de antes (`anim::duration`, que continua): 0,6 na
+  maioria; "Deslizar" 0,58 ao abrir e 2,07 ao fechar, com o alvo além da borda para
+  cruzá-la com velocidade; opacidade de "Subir"/"Descer" 0,45 e do "Estourar" 0,2.
+  O "Estourar" abre com ω·duração = 11,82 e amortecimento 0,465, a frequência e o
+  amortecimento da curva de antes: passa de 1 em cerca de 3,9% e volta.
+- **Duração**, do clique até assentar (aberto) ou sumir (fechado), calculada pela
+  mola, × a de antes: abrir 1,01 a 1,21 (o pior é o "Deslizar"); fechar 0,97 a 1,00.
+  O limite do plano era 1,25 (`repouso_no_limite`).
+- **Interromper** só muda o alvo: o cartão segue de onde está, com a velocidade que
+  tem. "Subir" e "Descer" voltam para o lado de onde vieram enquanto não assentaram.
+  Reabrir no meio leva mais que antes (a mola faz a resposta inteira; o `Toggle`
+  refazia só o pedaço andado): aprovado assim.
+- **Fechar** termina quando o cartão sumiu de verdade: opacidade ≤ 0,004 (1 de 255)
+  ou, no "Deslizar", quando passou da borda da barra.
+- **Assentar redesenha.** A mola para a até ε do alvo, e o último quadro em movimento
+  pode estar ainda escalado (≈1,0003) ou quase opaco (253 de 255). O `FlyoutSig` tem o
+  `anim` (abrindo ou fechando), que muda no quadro em que o card assenta, e a pose
+  parada é desenhada (achado da revisão, `4ba5693`).
+- Continua: "Nenhuma" é seca; o primeiro passo saindo do repouso vale no máximo
+  1/60 s (parado, o app desenha a 4 fps); `draw_posed` e as camadas não mudam; sem
+  transformação (escala 1, sem brilho) o card desenha direto, como antes.
+- Fora: `mixer_anim`, hover, ilha e vsync de 120/144 Hz (PR-60).
+- Saíram também o protótipo lado a lado (`proto_*` do `demo_gif`, só em teste) e o
+  `cfg(test)` do módulo. Os GIFs de comparação saem do `58f19c8`
+  (`docs/etapas/prototipo-movimento/`).

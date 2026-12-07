@@ -1,4 +1,8 @@
-"""indice.py <pasta>: monta o index.html a partir dos .json e .gif do protótipo."""
+"""indice.py <pasta>: monta o index.html a partir dos .json e .gif do protótipo.
+
+Os arquivos saem do teste `proto_movimento`, que só existe no commit 58f19c8 (o
+protótipo saiu quando o movimento aprovado entrou no card).
+"""
 import glob, json, os, sys
 
 d = sys.argv[1]

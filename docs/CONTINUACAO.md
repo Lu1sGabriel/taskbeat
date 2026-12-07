@@ -15,8 +15,9 @@ pela sessão que implementou, sem ser refeito; **[dedução]** = ninguém mediu.
 - É uma **linha reta** sobre o `m3a`, e o `m3a` contém todos os outros branches do
   projeto [conferido].
 - A versão continua `1.4.2` no `Cargo.toml`. Nada da 2.0 foi publicado.
-- **Duas coisas esperam o dono:** aprovar o movimento por estilo (3a) e aceitar a 2c
-  depois do soak de comparação.
+- **Duas coisas esperam o dono:** aceitar a 2c depois do soak de comparação e aceitar
+  o resultado da 3a. O movimento foi aprovado por estilo (06/12/2026) e trocado no
+  `m3a` (6.1).
 - **O dono ainda não aceitou a 2c nem o resultado da 3a.** Juntar tudo aqui não é aceite.
 
 ## 2. Branches
@@ -28,12 +29,12 @@ pela sessão que implementou, sem ser refeito; **[dedução]** = ninguém mediu.
 | `release/2.0` | `1004ef8` | etapas 1, 2a e 2b, aceitas |
 | `m2a`, `m2b` | `e801524`, `1004ef8` | históricos, já na `release/2.0` |
 | `m2c` | `4926885` | 2c: código conferido, **sem aceite** |
-| `m3a` | `c463fc7` | 3a: PR-40, 42 e 41a prontos; PR-41b parado no protótipo |
-| `continuacao/2.0` | ponta deste branch | `m3a` + protótipo + documentação da passagem |
+| `m3a` | ponta do branch (último código `4ba5693`) | 3a inteira: PR-40, 42, 41a e 41b; **sem aceite** |
+| `continuacao/2.0` | `58f19c8` | `m3a` antigo + protótipo + documentação da passagem; o `m3a` de agora o contém |
 
-**Para retomar o código:** o `m3a` é o branch limpo da etapa; o `continuacao/2.0` é o
-retrato de tudo. Perguntar ao dono em qual dos dois a 3a continua (o mais simples é
-seguir no `continuacao/2.0`).
+**Para retomar o código:** o `m3a`. O PR-41b foi feito em cima do `continuacao/2.0`
+(`58f19c8`) e enviado ao `m3a` por fast-forward, então o `m3a` tem tudo; o
+`continuacao/2.0` ficou como o retrato da passagem.
 
 A `release/2.0` só anda por fast-forward, com aceite explícito, na ordem 2c → 3a, e
 chega à `main` por **merge commit** (nunca squash nem rebase): o
@@ -71,7 +72,7 @@ chega à `main` por **merge commit** (nunca squash nem rebase): o
 | 2a | PR-20 a 28: recursos, vazamentos e consumo | aceita |
 | 2b | PR-29 a 33: lints, `SAFETY`, `crash.log`, atualizador; e2e do atualizador isolado (23 de 23) | aceita |
 | 2c | PR-34 a 39: rustfmt 160, divisão de `ui`, `overlay`, `lyrics_overlay` e `settings`, `DrawCtx` em 57 funções | conferida, sem aceite |
-| 3a | PR-40 config v6, PR-42 fundo recortável, PR-41a mola; PR-41b só protótipo | em andamento |
+| 3a | PR-40 config v6, PR-42 fundo recortável, PR-41a mola, PR-41b movimento por molas | feita, sem aceite |
 
 Planos: `docs/etapas/`. Relatórios das sessões: `docs/etapas/relatorios/`. Por área:
 `docs/historico/`. Medições: `docs/medicoes/`.
@@ -83,6 +84,14 @@ antigas; CI verde nos três no `965fb8d`. O resto da 2c é [relato].
 **3a [relato]:** 194 testes no Windows e 135 no WSL, em debug e release; CI verde nos
 três no `c463fc7`; 200 configs v6 sorteadas abrem no código da 1.4.2 e da 1.4.3. A
 sessão pai **ainda não conferiu o diff da 3a**.
+
+**3a, PR-41b [relato]:** o `Toggle` saiu; o card, o "A seguir", a prévia e o GIF usam
+o `card_motion` com os parâmetros aprovados. 199 testes no Windows e 139 no WSL, em
+debug e release; capturas iguais à base fora dos quadros do meio das animações;
+custo do quadro dentro do A/A; revisão por workflow com um defeito confirmado e
+corrigido (`4ba5693`). **A CI não rodou no `4ba5693`**: no `m3a` ela só roda por
+`workflow_dispatch`, e o `gh` não estava autenticado. Detalhes em
+`docs/etapas/relatorios/etapa-03a-relatorio.md`.
 
 ## 5. Decisões do dono que valem
 
@@ -102,38 +111,17 @@ sessão pai **ainda não conferiu o diff da 3a**.
 
 ## 6. O que falta, na ordem
 
-### 6.1 Movimento por estilo (3a, PR-41b): decisão do dono
+### 6.1 Movimento por estilo (3a, PR-41b): resolvido
 
-O protótipo está em `src/card_motion.rs` e no fim de `src/demo_gif.rs`, só em
-`cfg(test)`. O card continua com o `Toggle`. Para gerar os GIFs (cerca de 160 MB, fora
-do git) e a página:
+O dono aprovou os 8 estilos como no protótipo em 06/12/2026, inclusive a interrupção
+no meio mais longa que a de antes. A troca está no `m3a` (`121de0f`, `d0d824a`,
+`4ba5693`): o `Toggle` saiu, e o card, o "A seguir", a prévia das configurações e o
+GIF usam o `card_motion`. Mudar curva ou tempo de um estilo pede GIFs e aprovação de
+novo (regra no `CLAUDE.md`).
 
-```powershell
-$env:TASKBEAT_LANG = 'pt'; $env:TASKBEAT_SHOTS_DIR = "$PWD\build\m3a-movimento"
-cargo test --release proto_movimento -- --ignored --nocapture
-python docs\etapas\prototipo-movimento\indice.py build\m3a-movimento
-```
-
-Abrir `build\m3a-movimento\index.html`: 24 GIFs (8 estilos × 3 velocidades; hoje à
-esquerda, proposta à direita), 7 em câmera lenta, gráficos e tempos. Cada um mostra
-abrir, fechar e interromper no meio. Estes comandos vêm do código e do relatório; não
-foram executados de novo na passagem.
-
-O que o dono precisa saber para decidir [relato]:
-- **Duração:** dentro de 1,25 × a de hoje; o pior é abrir o Deslizar (1,21 ×). Calculada
-  pela mola, não cronometrada.
-- **Abrir** sai da velocidade zero; **fechar** parte rápido e amacia.
-- **Interromper demora mais que hoje** quase sempre. Reabrir com metade do fechar andada:
-  Suave 50 → 233 ms, Deslizar 104 → 354 ms, Estourar 68 → 343 ms. Dá para encurtar.
-
-Perguntar por estilo: aprova, ajusta ou recusa. **Recusado só fica como hoje se ele
-disser.** Depois: a troca, suíte, `graphify update .`, revisão por workflow, correções,
-CI e relatório (lista "Pronto" do plano da 3a). Faltam também as capturas do Mac contra
-a base e o app em execução.
-
-Ao trocar, tirar os dois `allow(dead_code)` de `card_motion.rs` e o `cfg(test)` do
-módulo. Eles e o `type ProtoStep` foram postos na passagem, só para o clippy passar com
-o protótipo no git.
+Os GIFs de antes × depois do protótipo só se geram no `58f19c8` (o teste
+`proto_movimento` saiu com a troca); o `indice.py` diz como. Ficaram sem conferir as
+capturas do Mac contra a base e o app em execução com os olhos (ver o relatório).
 
 ### 6.2 Soak de comparação e aceite da 2c
 
@@ -210,7 +198,7 @@ não sai, a 1.4.2 pode fechar sozinha pelo menu da bandeja.
   repositório por desenho (`tools/new-update-key.ps1`). **Sem a chave, nenhuma versão nova
   chega pelo atualizador a quem já usa o Taskbeat.** O dono guarda a cópia. Perguntar se
   foi restaurada, sem pedir a chave nem a senha no chat.
-- GIFs do protótipo (regeráveis, 6.1).
+- GIFs do protótipo (regeráveis no `58f19c8`, 6.1).
 - Logs do soak e despejos de falha (podem ter dados pessoais).
 - `graphify-out/` (regerável).
 

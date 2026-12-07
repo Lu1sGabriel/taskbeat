@@ -303,6 +303,8 @@ Todos com default e com migração de `version < 6` em `load()`:
   estilo já aplica uma curva por cima.
 - Uma animação interrompida no meio muda de alvo sem solavanco.
 - É a base dos itens 4, 7, 8 e 9.
+- **Feito na etapa 3a** no card e no "A seguir" (`card_motion`); mixer, hover e ilha
+  ficam no PR-60.
 
 ---
 

@@ -527,6 +527,8 @@ podem correr em paralelo (Windows, Mac e Linux não se tocam).
   (PR-41b). **Dentro do `Toggle` não serve:** o `v` dele é tempo normalizado, e cada
   estilo aplica a própria curva por cima; a mola suavizaria duas vezes. No lugar dele,
   um `CardMotion` com uma mola por canal da pose.
+- **Feito na etapa 3a** (`anim::Spring` e `card_motion`), no card, no "A seguir", na
+  prévia e no GIF, com os parâmetros aprovados pelo dono olhando GIFs (06/12/2026).
 - **Testes:**
   - converge;
   - sem overshoot;
